@@ -35,12 +35,21 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
    table(row('Miscellaneous')),table(row('MOB1','ORIFICE FLANGE SET CL 300 RF','DN 15-20','ORIFICE ALLOY'),
     row('MYB1','STRAINER Y-TYPE BW CL 150','DN 15-20','SIEVE ALLOY'),row('MYF1','STRAINER Y-TYPE FL CL 150','DN 15-20','Body: ALLOY  Sieve: SCREEN'),
     row('MGA1','GASKET SPW CL 150','DN 15-20','GASKET ALLOY'),row('MMR1','METERRUN CL 150 LJ/ WN RF','DN 15-20','METER ALLOY'),
-    row('MPL1','PLUG HEX. HEAD NPT','DN 15-20','PLUG ALLOY'),row('MUN1','UNMAPPED SPECIAL','DN 15-20','UNKNOWN ALLOY')),
+    row('MPL1','PLUG HEX. HEAD NPT','DN 15-20','PLUG ALLOY'),row('MUN1','UNMAPPED SPECIAL','DN 15-20','UNKNOWN ALLOY'),
+    row('TBOLT','Studbolt with nuts','-','TEST COATED ALLOY'),row('TSTD','Studbolt with nuts','-','TEST OTHER ALLOY')),
    table(row('Miscellaneous','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),
     row('ORIFICE FLANGE SET CL 300 RF','064001','0001','-'),row('STRAINER Y-TYPE BW CL 150','064002','-','0002'),
     row('STRAINER Y-TYPE FL CL 150','064003','0003','-'),row('GASKET SPW CL 150','064004','0004','-'),
     row('METERRUN CL 150 LJ/ WN RF','064005','0005','-'),row('PLUG HEX. HEAD NPT','064006','0006','-'),
     row('UNMAPPED SPECIAL','064007','0007','-')),
+   table(row('BOLTING')),
+   table(row('Coated boltset test flange')),table(row('DN','nr','inch','x','mm','MESC number')),
+   table(row('15','4','&#189;','x','70','0123498781'),row('20','4','&#189;','x','70','0123498781'),
+    row('25','4','&#189;','x','999','0123498782')),
+   table(row('Coated boltset test blind',''),row('DN','nr','inch','x','mm','MESC number'),
+    row('15','8','&#189;','x','70','0123498781')),
+   table(row('Std boltset test flange',''),row('DN','nr','inch','x','mm','MESC number'),
+    row('15','4','&#189;','x','70','0123498783')),
    table(row('Instruments')),table(
     row('TWGEN','Thermowell flgd DN 50 (NPS2)','DN 50-50','TEST ALLOY'),
     row('TW230','Thermowell flgd DN 50 L=230 mm','DN 50-50','TEST ALLOY'),
@@ -162,6 +171,27 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  const therm=fs.readFileSync(await(await csvDownload).path(),'utf8');
  assert.match(therm,/"TWGEN".*"0123498765"/);assert.match(therm,/"TW230".*"0123498765"/);
  assert.doesNotMatch(therm,/012349876[789]/);
+ await p.getByText('2.6 Bolting',{exact:true}).click();await p.locator('[data-caps-family=coated]').click();
+ await review.click();
+ assert.match(await p.locator('.family-review').innerText(),/0 exportable .*4 to review/);
+ await p.getByLabel('Word studbolt short name').fill('TBOLT');
+ await p.getByLabel('Coated boltset test flange CAPS code',{exact:true}).fill('TESTFL');
+ await p.getByLabel('Coated boltset test blind CAPS code',{exact:true}).fill('TESTBL');
+ await review.click();
+ assert.match(await p.locator('.family-review').innerText(),/3 exportable .*1 to review/);
+ assert.match((await p.locator('.family-review li').allTextContents()).join(' '),/nominal inch length is not supported/);
+ csvDownload=p.waitForEvent('download');
+ await p.getByRole('button',{name:'Download Coated Boltsets CSV'}).click();
+ const coatedCsv=fs.readFileSync(await(await csvDownload).path(),'utf8');
+ assert.match(coatedCsv,/"TBOLT","TESTFL".*"0123498781".*"TEST COATED ALLOY"/);
+ assert.match(coatedCsv,/"TBOLT","TESTBL".*"0123498781"/);
+ assert.doesNotMatch(coatedCsv,/012349878[23]/);
+ await p.getByLabel('Coated boltset test blind CAPS code',{exact:true}).fill('TESTFL');
+ assert.equal(await p.getByRole('button',{name:'Download Coated Boltsets CSV'}).count(),0);
+ await review.click();
+ assert.match(await p.locator('.family-review').innerText(),/0 exportable .*4 to review/);
+ await p.getByLabel('Coated boltset test blind CAPS code',{exact:true}).fill('TESTBL');
+ await review.click();
  await p.locator('[data-caps-family=pipe]').click();assert.equal(await precision.inputValue(),'2');
  await p.locator('[data-family-page=verify]').click();assert.match(await p.locator('#family-comparison').innerText(),/Pipe\s+1 exportable · 0 issues · CSV downloaded/);
  const reference=await p.evaluate(async()=>{
@@ -196,6 +226,10 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  assert.ok(tw.every(r=>r.cells[11]==='LI'&&r.cells[12]===50&&r.cells.slice(14,26).every(v=>v===null)&&
     r.derived.title&&r.derived.stemLength&&r.derived.headers.every(Boolean)));
  assert.equal(audit.outputs.thermowell.rows,3);
+ const bolt=audit.families.coated.accepted;
+ assert.equal(new Set(bolt.map(r=>r.key)).size,3);
+ assert.ok(bolt.every(r=>r.cells[26]==='0123498781'&&r.cells[23]===70&&r.cells[24]==='2\u00be'&&
+    r.cells.slice(12,20).every(v=>v===null)&&r.derived.variantCode.authority==='user profile'&&r.derived.boltLengthIn.millimetres));
  const decision=audit.families.pipe.corrosion;
  assert.equal(Number(decision.sourceMm),3);assert.equal(decision.inchesPlaces,2);
  assert.equal(decision.rounding,'decimal half-up');assert.equal(decision.outputInches,0.12);
