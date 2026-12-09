@@ -17,11 +17,22 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     row=(...xs)=>'<w:tr>'+xs.map(cell).join('')+'</w:tr>',table=(...rs)=>'<w:tbl>'+rs.join('')+'</w:tbl>';
   const xml=[
    table(row('Carbon steel','Plant'),row('Class no.','11999'),row('Revision letter','P'),row('ASME rating','Class 150'),row('Corrosion allowance','3 mm')),
-   table(row('Table of Schedules')),table(row('DN','Schedule')),table(row('15','160'),row('20','80')),
+   table(row('Table of Schedules')),table(row('DN','Schedule')),table(row('15','160'),row('20','80'),row('25','40'),row('40','20')),
    table(row('Pipes')),table(row('TESTP','PIPE SML BE','DN 15-20','TEST ALLOY')),
    table(row('Flanges')),table(row('BLTEST','BLIND FLANGE CL 150 RF','DN 15-20','TEST STEEL')),
    table(row('Pipes','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),row('PIPE SML BE','0123456','001','-')),
-   table(row('Flanges','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),row('BLIND FLANGE CL 150 RF','102345','0001','0002'))
+   table(row('Flanges','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),row('BLIND FLANGE CL 150 RF','102345','0001','0002')),
+   table(row('Fittings')),table(row('CAPB','CAP SML BW','DN 15-20','GRADE-BW')),
+   table(row('Reducing Fittings')),table(row('REDA','REDUCER TEST BW','DN 20-40','GRADE-STD')),
+   table(row('Fittings','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),row('CAP SML BW','172345','0001','-')),
+   table(row('Run','x','Branch','','REDA'),row('(DN)','','(DN)','',''),row('20','x','15','','1000000001'),row('20','x','10','','1000000002')),
+   table(row('ALTERNATIVE COMPONENT MATERIAL DESCRIPTION (SOCKET WELDED)')),
+   table(row('Fittings')),table(row('CAPS','CAP CL 3000 SW','DN 15-20','GRADE-SW')),
+   table(row('Reducing Fittings')),table(row('REDA','REDUCER TEST BW','DN 20-40','GRADE-ALT')),
+   table(row('ALTERNATIVE PIPING COMPONENTS (SOCKET WELDED)')),
+   table(row('Fittings','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),row('CAP CL 3000 SW','182345','0001','-')),
+   table(row('ALTERNATIVE REDUCING/BRANCH COMPONENTS (SOCKET WELDED)')),
+   table(row('Branch','Run min.','-','Run max.','','REDA'),row('(DN)','(DN)','','(DN)','',''),row('15','20','-','40','','1000000003'))
   ];
   z.file('word/document.xml','<w:document xmlns:w="'+XYInventory.W+'"><w:body>'+xml.join('')+'</w:body></w:document>');
   return await z.generateAsync({type:'base64'});
@@ -41,6 +52,25 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  await precision.selectOption('2');await review.click();
  assert.match(await p.locator('.family-review').innerText(),/2 exportable · 0 to review/);
  assert.equal(await p.locator('.family-review td').nth(5).innerText(),'');
+ await p.locator('[data-caps-family=fittings]').click();
+ await precision.selectOption('2');await review.click();
+ assert.match(await p.locator('.family-review').innerText(),/2 exportable · 0 to review/);
+ let csvDownload=p.waitForEvent('download');
+ await p.getByRole('button',{name:'Download Fittings CSV'}).click();
+ const fittings=fs.readFileSync(await(await csvDownload).path(),'utf8');
+ assert.match(fittings,/"160","160".*"1723450001".*"GRADE-BW"/);
+ assert.match(fittings,/,"½",,,{10,}"1823450001".*"GRADE-SW"/);
+ await p.locator('[data-caps-family=reducing]').click();
+ await precision.selectOption('2');await review.click();
+ assert.match(await p.locator('.family-review').innerText(),/1 exportable · 2 to review/);
+ await p.getByRole('checkbox',{name:/Expand run ranges/}).check();await review.click();
+ assert.match(await p.locator('.family-review').innerText(),/4 exportable · 1 to review/);
+ csvDownload=p.waitForEvent('download');
+ await p.getByRole('button',{name:'Download Reducing Fittings CSV'}).click();
+ const reducing=fs.readFileSync(await(await csvDownload).path(),'utf8');
+ assert.match(reducing,/,25,"1",15,"½","40","40","160","160".*"1000000003".*"GRADE-ALT"/);
+ assert.match(reducing,/,20,"¾",15,"½","80","80","160","160".*"1000000001".*"GRADE-STD"/);
+ assert.doesNotMatch(reducing,/1000000002/);
  await p.locator('[data-caps-family=pipe]').click();assert.equal(await precision.inputValue(),'2');
  await p.locator('[data-family-page=verify]').click();assert.match(await p.locator('#family-comparison').innerText(),/Pipe\s+1 exportable · 0 issues · CSV downloaded/);
  const reference=await p.evaluate(async()=>{
@@ -58,11 +88,12 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  await p.locator('[data-family-page=caps]').click();
  await precision.selectOption('3');
  await p.locator('[data-family-page=verify]').click();
- assert.doesNotMatch(await p.locator('#family-comparison').innerText(),/CSV downloaded/);
+ assert.doesNotMatch(await p.locator('#family-comparison').innerText(),/Pipe\s+1 exportable/);
+ assert.match(await p.locator('#family-comparison').innerText(),/Reducing Fittings\s+4 exportable · 1 issues · CSV downloaded/);
  await p.getByRole('button',{name:'Open advanced mapping'}).click();
  assert.equal(await p.locator('#conversion-show-all').isVisible(),true);
  await p.getByRole('button',{name:'Open family conversion'}).click();
  assert.equal(await p.locator('#family-reference').isVisible(),true);
- assert.deepEqual(errors,[]);console.log('PASS nested CAPS navigation, explicit precision, two CSV scopes, leading zeros, revision mismatch, independent state and stale export invalidation');
+ assert.deepEqual(errors,[]);console.log('PASS nested CAPS navigation, explicit precision, four CSV scopes, scoped material, explicit run expansion and independent schedules, leading zeros, revision mismatch, independent state and stale export invalidation');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -101,7 +101,7 @@
         return {matrixIds:discovery.matrices[family].map(t=>t.id),
             contextIds:discovery.contexts.filter(t=>t.family===family).map(t=>t.id),
             scheduleId:discovery.schedules.length===1?discovery.schedules[0].id:'',
-            inchesPlaces:null};
+            inchesPlaces:null,expandRanges:false};
     }
     function renderEditor(){
         const family=activeFamily, nav=root.querySelectorAll('[data-caps-family]');
@@ -122,7 +122,7 @@
             if(!items.length)group.append(make('p','No matching preserved table found.'));
             for(const t of items){
                 const x=make('input');x.type='checkbox';x.value=t.id;x.checked=selected[prop].includes(t.id);
-                const label=make('label');label.append(x,' Table '+t.number+' · '+t.title+(t.dns?' · '+t.dns.length+' DN columns':''));
+                const label=make('label');label.append(x,' Table '+t.number+' · '+t.section+' · '+t.title+(t.dns?' · '+t.dns.length+' DN columns':''));
                 x.onchange=()=>{selected[prop]=x.checked?[...selected[prop],t.id]:selected[prop].filter(i=>i!==t.id);invalidate();};
                 group.append(label);
                 const details=make('details');details.append(make('summary','Preview Table '+t.number));
@@ -141,12 +141,24 @@
         sch.append(option('','Select the schedule table'));
         discovery.schedules.forEach(t=>sch.append(option(t.id,'Table '+t.number+' · DN and Schedule')));
         sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();};label.append(sch);parent.append(label);
+        if(family==='reducing'){
+            const expand=make('input');expand.type='checkbox';expand.checked=selected.expandRanges;
+            const policy=make('label');policy.append(expand,' Expand run ranges using only the DNs listed in the selected schedule table');
+            expand.onchange=()=>{selected.expandRanges=expand.checked;invalidate();};
+            parent.append(policy,make('p','Exact Run × Branch rows and point ranges do not need expansion. Ranges retain their original bounds in the audit.'));
+        }
         const precision=make('select'), pl=make('label','Corrosion allowance in inches ');
         precision.append(option('','Exact only'),...[0,1,2,3,4,5,6].map(x=>option(String(x),x+' decimal places')));
         precision.value=selected.inchesPlaces??'';
         precision.onchange=()=>{selected.inchesPlaces=precision.value===''?null:+precision.value;invalidate();};
         pl.append(precision);parent.append(pl);
-        parent.append(make('p','Schedule applies to pipe, weld-neck and socket-weld flanges in this profile; blind, spade, spectacle blind and spacer ring rows intentionally leave it blank. Application, material and component codes are not taken from the reference.'));
+        const guidance={
+            pipe:'Each pipe uses the selected schedule at its exact DN.',
+            flanges:'Weld-neck and socket-weld flanges use the schedule. Blind, spade, spectacle blind and spacer ring rows leave it blank.',
+            fittings:'Butt-weld fittings use the schedule. Socket-weld fittings leave it blank.',
+            reducing:'For scheduled reducing and branch fittings, run and branch schedules are read independently. Socket-weld reducing couplings, inserts and tees leave both blank.'
+        };
+        parent.append(make('p',guidance[family]+' Application, material and component codes are not taken from the reference.'));
         const action=make('button','Review mapped rows');
         action.type='button';parent.append(action);
         const review=make('div');review.className='family-review';parent.append(review);
@@ -172,9 +184,10 @@
             };
             review.append(csv);
             const table=make('table');
-            const header=make('tr');for(const i of [5,6,9,12,13,16,17,26,28]){const th=make('th',result.columns[i]);th.scope='col';header.append(th);}table.append(header);
+            const shown=family==='reducing'?[5,6,9,12,13,14,15,16,17,18,19,26,28]:[5,6,9,12,13,16,17,26,28];
+            const header=make('tr');for(const i of shown){const th=make('th',result.columns[i]);th.scope='col';header.append(th);}table.append(header);
             for(const r of result.accepted){
-                const tr=make('tr');for(const i of [5,6,9,12,13,16,17,26,28])tr.append(make('td',r.cells[i]??''));
+                const tr=make('tr');for(const i of shown)tr.append(make('td',r.cells[i]??''));
                 const locator=make('td','Table '+r.at.table+' / row '+r.at.row+' / column '+r.at.column);tr.append(locator);table.append(tr);
             }
             const scroll=make('div');scroll.className='family-scroll';scroll.append(table);review.append(scroll);
@@ -203,8 +216,8 @@
             node.append(make('p',r.accepted.length+' exportable · '+r.issues.length+' issues · '+(out?'CSV downloaded':'CSV not downloaded')));
             r.accepted.forEach(row=>{const found=across.get(row.key)||new Set();found.add(family);across.set(row.key,found);});
             if(!match)continue;
-            node.append(make('p',match.matched+' matched by short name, DN and MESC · '+match.missing.length+' missing · '+match.extra.length+
-                ' extra · '+match.conflicts.length+' conflicts · '+match.invalid.length+' invalid or other-class reference rows · '+match.otherScope.length+' Lap Joint rows reserved for their own tab'));
+            node.append(make('p',match.matched+' matched by '+(family==='reducing'?'short name, run DN, branch DN and MESC':'short name, DN and MESC')+' · '+match.missing.length+' missing · '+match.extra.length+
+                ' extra · '+match.conflicts.length+' conflicts · '+match.invalid.length+' invalid or other-class reference rows'+(family==='flanges'?' · '+match.otherScope.length+' Lap Joint rows reserved for their own tab':'')));
             for(const [rev,count] of Object.entries(match.revisionDifferences))
                 node.append(make('p','Revision differs: DOCX '+r.revision+' vs reference '+rev+' ('+count+' matched rows). Source revision is retained.'));
             const notes=make('ul');
