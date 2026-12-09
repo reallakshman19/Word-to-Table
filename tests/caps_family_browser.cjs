@@ -1,0 +1,68 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
+(async()=>{
+ const browser=await chromium.launch({channel:'chrome'});
+ try{
+ const p=await browser.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ await p.route('**/*',r=>{
+  const u=new URL(r.request().url()),base='/Word-to-Table/';
+  if(u.hostname!=='localhost'||!u.pathname.startsWith(base))return r.abort();
+  const f=path.resolve(root,decodeURIComponent(u.pathname.slice(base.length))||'index.html');
+  return f.startsWith(root+path.sep)&&fs.existsSync(f)&&fs.statSync(f).isFile()?r.fulfill({body:fs.readFileSync(f),contentType:f.endsWith('.js')?'application/javascript':f.endsWith('.css')?'text/css':'text/html'}):r.fulfill({status:404});
+ });
+ await p.goto('http://localhost/Word-to-Table/');
+ await p.getByRole('button',{name:'Docx to CAPS conversion'}).click();
+ const sample=await p.evaluate(async()=>{
+  const z=new JSZip(),cell=x=>'<w:tc><w:p><w:r><w:t>'+x+'</w:t></w:r></w:p></w:tc>',
+    row=(...xs)=>'<w:tr>'+xs.map(cell).join('')+'</w:tr>',table=(...rs)=>'<w:tbl>'+rs.join('')+'</w:tbl>';
+  const xml=[
+   table(row('Carbon steel','Plant'),row('Class no.','11999'),row('Revision letter','P'),row('ASME rating','Class 150'),row('Corrosion allowance','3 mm')),
+   table(row('Table of Schedules')),table(row('DN','Schedule')),table(row('15','160'),row('20','80')),
+   table(row('Pipes')),table(row('TESTP','PIPE SML BE','DN 15-20','TEST ALLOY')),
+   table(row('Flanges')),table(row('BLTEST','BLIND FLANGE CL 150 RF','DN 15-20','TEST STEEL')),
+   table(row('Pipes','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),row('PIPE SML BE','0123456','001','-')),
+   table(row('Flanges','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),row('BLIND FLANGE CL 150 RF','102345','0001','0002'))
+  ];
+  z.file('word/document.xml','<w:document xmlns:w="'+XYInventory.W+'"><w:body>'+xml.join('')+'</w:body></w:document>');
+  return await z.generateAsync({type:'base64'});
+ });
+ await p.locator('#fileInput').setInputFiles({name:'family-fixture.docx',mimeType:'application/octet-stream',buffer:Buffer.from(sample,'base64')});
+ await p.locator('#family-convert').click();await p.locator('#family-next').click();
+ assert.equal(await p.locator('[data-caps-family]').count(),10);
+ const precision=p.getByLabel('Corrosion allowance in inches');
+ const review=p.getByRole('button',{name:'Review mapped rows'});
+ await review.click();assert.match(await p.locator('.family-review').innerText(),/0 exportable/);
+ await precision.selectOption('2');await review.click();
+ assert.match(await p.locator('.family-review').innerText(),/1 exportable · 0 to review · 1 not applicable/);
+ const downloaded=p.waitForEvent('download');await p.getByRole('button',{name:'Download Pipe CSV'}).click();
+ const csv=fs.readFileSync(await(await downloaded).path(),'utf8');
+ assert.match(csv,/"0123456001"/);assert.match(csv,/"P","TESTP"/);assert.match(csv,/,3,0\.12,150,/);
+ await p.locator('[data-caps-family=flanges]').click();assert.equal(await precision.inputValue(),'');
+ await precision.selectOption('2');await review.click();
+ assert.match(await p.locator('.family-review').innerText(),/2 exportable · 0 to review/);
+ assert.equal(await p.locator('.family-review td').nth(5).innerText(),'');
+ await p.locator('[data-caps-family=pipe]').click();assert.equal(await precision.inputValue(),'2');
+ await p.locator('[data-family-page=verify]').click();assert.match(await p.locator('#family-comparison').innerText(),/Pipe\s+1 exportable · 0 issues · CSV downloaded/);
+ const reference=await p.evaluate(async()=>{
+    const columns=['Class number','Class Material description','Ca (mm)','Ca (in)','Rating','Rev.','Short name','Short name bolts','Appl code (NOT REQUIRED)','Comp Description','Comp Description bolts','Comp Group(NOT REQUIRED)','Size 1 (DN)','Size 1 (NPS)','Size 2 (DN)','Size 2 (NPS)','Wlth 1 (Schedule / mm)','Wlth 1 (Schedule / in)','Wlth 2 (Schedule / mm)','Wlth 2 (Schedule / in)','Pipe dia (DN)','Pipe dia (NPS)','Bolt dia (in)','Bolt length (mm)','Bolt length (in)','Number of bolts','MESC number','Mat. Code (Not required)','Mat Description','Comp. code  (Not required)'];
+    const row=['11999','Carbon steel','3','0.12','150','N','TESTP','','','PIPE SML BE','','PI','15','½','','','160','160','','','','','','','','','0123456001','','TEST ALLOY',''];
+    const zip=new JSZip();
+    zip.file('xl/workbook.xml','<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet r:id="rId1"/></sheets></workbook>');
+    zip.file('xl/_rels/workbook.xml.rels','<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>');
+    zip.file('xl/worksheets/sheet1.xml','<worksheet><sheetData>'+[columns,row].map((r,y)=>'<row r="'+(y+1)+'">'+r.map((v,i)=>'<c r="'+(i<26?String.fromCharCode(65+i):'A'+String.fromCharCode(39+i))+(y+1)+'" t="inlineStr"><is><t>'+v+'</t></is></c>').join('')+'</row>').join('')+'</sheetData></worksheet>');
+    return zip.generateAsync({type:'base64'});
+ });
+ await p.locator('#family-reference').setInputFiles({name:'reference.xlsx',mimeType:'application/octet-stream',buffer:Buffer.from(reference,'base64')});
+ await p.getByText(/DOCX P vs reference N/).waitFor();
+ assert.match(await p.locator('#family-comparison').innerText(),/1 matched .*0 missing · 0 extra · 0 conflicts/);
+ await p.locator('[data-family-page=caps]').click();
+ await precision.selectOption('3');
+ await p.locator('[data-family-page=verify]').click();
+ assert.doesNotMatch(await p.locator('#family-comparison').innerText(),/CSV downloaded/);
+ await p.getByRole('button',{name:'Open advanced mapping'}).click();
+ assert.equal(await p.locator('#conversion-show-all').isVisible(),true);
+ await p.getByRole('button',{name:'Open family conversion'}).click();
+ assert.equal(await p.locator('#family-reference').isVisible(),true);
+ assert.deepEqual(errors,[]);console.log('PASS nested CAPS navigation, explicit precision, two CSV scopes, leading zeros, revision mismatch, independent state and stale export invalidation');
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,0 +1,254 @@
+(() => {
+    'use strict';
+    const root=document.getElementById('tab-docx-caps');
+    const el=id=>document.getElementById(id);
+    const legacy=document.createElement('div');
+    legacy.append(...root.childNodes);
+    root.innerHTML='<div class="family-workspace"><header class="conversion-intro"><h2>Docx to CAPS conversion</h2>'+
+        '<button type="button" id="family-mode">Open advanced mapping</button></header>'+
+        '<div id="family-workflow"><nav class="conversion-steps" aria-label="Family conversion steps">'+
+        '<button type="button" data-family-page="source">1. DOCX → HTML</button>'+
+        '<button type="button" data-family-page="caps">2. HTML → CAPS</button>'+
+        '<button type="button" data-family-page="verify">3. Verify</button></nav>'+
+        '<section id="family-source" aria-label="DOCX to HTML"><h3>Review the source</h3>'+
+        '<button type="button" id="family-open">Choose Word file</button> '+
+        '<button type="button" id="family-convert">Convert to structured HTML</button> '+
+        '<button type="button" id="family-next" disabled>Continue to HTML → CAPS</button>'+
+        '<p id="family-source-status" role="status"></p><div id="family-audit"></div></section>'+
+        '<section id="family-caps" aria-label="HTML to CAPS" hidden>'+
+        '<div class="family-grid"><nav aria-label="Component families" class="family-links">'+
+        '<details open><summary>2.1 Piping Components</summary>'+
+        '<button type="button" data-caps-family="pipe">2.1.1 Pipe</button>'+
+        '<button type="button" data-caps-family="flanges">2.1.2 Flanges</button>'+
+        '<button type="button" data-caps-family="fittings">2.1.3 Fittings</button></details>'+
+        '<button type="button" data-caps-family="valves">2.2 Valves</button>'+
+        '<button type="button" data-caps-family="misc">2.3 Miscellaneous</button>'+
+        '<button type="button" data-caps-family="reducing">2.4 Reducing Fittings</button>'+
+        '<button type="button" data-caps-family="thermowell">2.5 Flanged Thermowells</button>'+
+        '<details><summary>2.6 Bolting</summary>'+
+        '<button type="button" data-caps-family="coated">2.6.1 Coated boltsets</button>'+
+        '<button type="button" data-caps-family="standard">2.6.2 Standard boltsets</button></details>'+
+        '<button type="button" data-caps-family="lap">2.7 Lap Joint Flanges</button></nav>'+
+        '<div><h3 id="family-heading" tabindex="-1"></h3><div id="family-editor"></div></div></div></section>'+
+        '<section id="family-verify" aria-label="Verify family exports" hidden><h3>Verify family exports</h3>'+
+        '<p>The reference workbook is used only here. It never supplies data to a CSV.</p>'+
+        '<label>Reference CAPS workbook <input id="family-reference" type="file" accept=".xlsx"></label>'+
+        '<p id="family-reference-status" role="status"></p><div id="family-comparison"></div>'+
+        '<button type="button" id="family-download-receipt" disabled>Download audit receipt</button> '+
+        '<button type="button" id="family-download-word" disabled>Download highlighted Word copy</button>'+
+        '<p id="family-verify-status" role="status"></p></section></div></div>';
+    root.append(legacy);
+    legacy.hidden=true;
+    const auditHome=document.createComment('Source audit home');
+    const audit=el('conversion-source-slot');
+    audit.before(auditHome);
+    function showLegacy(on){
+        legacy.hidden=!on;el('family-workflow').hidden=on;
+        el('family-mode').textContent=on?'Open family conversion':'Open advanced mapping';
+        if(on)auditHome.after(audit);else el('family-audit').append(audit);
+    }
+    showLegacy(false);
+    el('family-mode').onclick=()=>showLegacy(legacy.hidden);
+    let source=null, currentRun=null, discovery=null, reference=null, referenceNonce=0, conversionNonce=0;
+    let activeFamily='pipe', selections=new Map(), results=new Map(), outputs=new Map();
+    const make=(tag,text)=>{
+        const n=document.createElement(tag);if(text!=null)n.textContent=text;
+        return n;
+    };
+    function openPage(page){
+        for(const id of ['source','caps','verify'])el('family-'+id).hidden=id!==page;
+        for(const b of root.querySelectorAll('[data-family-page]')){
+            if(b.dataset.familyPage===page)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
+        }
+        if(page==='caps')renderEditor();
+        if(page==='verify')renderVerify();
+    }
+    for(const b of root.querySelectorAll('[data-family-page]'))b.onclick=()=>openPage(b.dataset.familyPage);
+    for(const b of root.querySelectorAll('[data-caps-family]'))b.onclick=()=>{activeFamily=b.dataset.capsFamily;renderEditor();el('family-heading').focus();};
+    openPage('source');
+    el('family-open').onclick=()=>el('fileInput').click();
+    el('family-next').onclick=()=>openPage('caps');
+    function clearSource(){
+        ++conversionNonce;++referenceNonce;
+        source=currentRun=discovery=reference=null;selections=new Map();results=new Map();outputs=new Map();
+        el('family-reference').value='';el('family-reference-status').textContent='';
+        el('family-next').disabled=true;renderEditor();renderVerify();
+        el('family-source-status').textContent=WordPreservationUI.selected()?.name||'Choose a DOCX to begin.';
+    }
+    document.addEventListener('word-preservation-invalidated',clearSource);
+    el('family-convert').onclick=async()=>{
+        const file=WordPreservationUI.selected(), msg=el('family-source-status');
+        if(!file){msg.textContent='Choose a DOCX first.';return;}
+        el('family-convert').disabled=true;
+        try{
+            const pending=WordPreservationUI.prepare();
+            const token=++conversionNonce;
+            msg.textContent='Converting structured Word tables and audit locally…';
+            const run=await pending;
+            if(token!==conversionNonce||file!==WordPreservationUI.selected())return;
+            if(!run)throw Error(el('word-preserve-status').textContent);
+            const next=await CapsExplicit.readSource(run.converted.html,run.report);
+            if(token!==conversionNonce||run!==WordPreservationUI.get())return;
+            if(currentRun!==run){source=next;discovery=CapsFamily.discover(source);currentRun=run;}
+            el('family-next').disabled=false;
+            msg.textContent=source.tables.length+' preserved tables · '+(source.classIdentity?
+                'Class '+source.classIdentity.classId+' · Rev '+source.classIdentity.classRevision:'Class and revision are not uniquely stated');
+            renderEditor();
+        }catch(error){if(file===WordPreservationUI.selected())msg.textContent=error.message;}
+        finally{el('family-convert').disabled=false;}
+    };
+    function initial(family){
+        return {matrixIds:discovery.matrices[family].map(t=>t.id),
+            contextIds:discovery.contexts.filter(t=>t.family===family).map(t=>t.id),
+            scheduleId:discovery.schedules.length===1?discovery.schedules[0].id:'',
+            inchesPlaces:null};
+    }
+    function renderEditor(){
+        const family=activeFamily, nav=root.querySelectorAll('[data-caps-family]');
+        for(const b of nav)b.setAttribute('aria-pressed',String(b.dataset.capsFamily===family));
+        el('family-heading').textContent=[...nav].find(b=>b.dataset.capsFamily===family)?.textContent??'';
+        const parent=el('family-editor');parent.replaceChildren();
+        if(!CapsFamily.families[family]){
+            parent.append(make('p','No source-backed export is wired for this family yet. Use Advanced mapping to review any existing explicit rules.'));return;
+        }
+        if(!source){parent.append(make('p','Convert a Word document in Tab 1.'));return;}
+        if(!selections.has(family))selections.set(family,initial(family));
+        const selected=selections.get(family);
+        function invalidate(){
+            results.delete(family);outputs.delete(family);review.replaceChildren();renderVerify();
+        }
+        function scopes(legend, items, prop){
+            const group=make('fieldset');group.append(make('legend',legend));
+            if(!items.length)group.append(make('p','No matching preserved table found.'));
+            for(const t of items){
+                const x=make('input');x.type='checkbox';x.value=t.id;x.checked=selected[prop].includes(t.id);
+                const label=make('label');label.append(x,' Table '+t.number+' · '+t.title+(t.dns?' · '+t.dns.length+' DN columns':''));
+                x.onchange=()=>{selected[prop]=x.checked?[...selected[prop],t.id]:selected[prop].filter(i=>i!==t.id);invalidate();};
+                group.append(label);
+                const details=make('details');details.append(make('summary','Preview Table '+t.number));
+                const matrix=make('table');
+                for(const row of discovery.tables.get(t.id).slice(0,7)){
+                    const tr=make('tr');for(const column of row)tr.append(make('td',column.heading??'—'));matrix.append(tr);
+                }
+                const scroll=make('div');scroll.className='family-scroll';scroll.append(matrix);details.append(scroll);group.append(details);
+            }
+            parent.append(group);
+        }
+        scopes('MESC / DN matrices',discovery.matrices[family],'matrixIds');
+        scopes('Short name, size range and material',discovery.contexts.filter(t=>t.family===family),'contextIds');
+        const sch=make('select'), label=make('label','Schedule source ');
+        function option(value,label){const o=make('option',label);o.value=value;return o;}
+        sch.append(option('','Select the schedule table'));
+        discovery.schedules.forEach(t=>sch.append(option(t.id,'Table '+t.number+' · DN and Schedule')));
+        sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();};label.append(sch);parent.append(label);
+        const precision=make('select'), pl=make('label','Corrosion allowance in inches ');
+        precision.append(option('','Exact only'),...[0,1,2,3,4,5,6].map(x=>option(String(x),x+' decimal places')));
+        precision.value=selected.inchesPlaces??'';
+        precision.onchange=()=>{selected.inchesPlaces=precision.value===''?null:+precision.value;invalidate();};
+        pl.append(precision);parent.append(pl);
+        parent.append(make('p','Schedule applies to pipe, weld-neck and socket-weld flanges in this profile; blind, spade, spectacle blind and spacer ring rows intentionally leave it blank. Application, material and component codes are not taken from the reference.'));
+        const action=make('button','Review mapped rows');
+        action.type='button';parent.append(action);
+        const review=make('div');review.className='family-review';parent.append(review);
+        const msg=make('p');msg.setAttribute('role','status');parent.append(msg);
+        function renderReview(result){
+            review.replaceChildren(make('h4',result.accepted.length+' exportable · '+result.issues.length+' to review · '+result.excluded.length+' not applicable'));
+            if(result.issues.length){
+                const details=make('details'), ul=make('ul');
+                details.append(make('summary','Mapping issues'));
+                for(const x of result.issues)ul.append(make('li',(x.table?'Table '+x.table+(x.row?', row '+x.row:'')+(x.dn?', DN '+x.dn:'')+': ':'')+x.reason));
+                details.append(ul);review.append(details);
+            }
+            const csv=make('button','Download '+CapsFamily.families[family].title+' CSV');csv.type='button';csv.disabled=!result.accepted.length;
+            csv.onclick=async()=>{
+                try{
+                    const data=CapsTypedExport.csv(result), digest=await XYInventory.hash(data);
+                    if(results.get(family)!==result)return;
+                    const name=result.classId+'-'+result.revision+'-'+family+'-CAPS.csv';
+                    download(name,data,'text/csv;charset=utf-8');
+                    outputs.set(family,{name,sha256:digest,rows:result.accepted.length});renderVerify();
+                    msg.textContent='Downloaded '+name+' ('+result.accepted.length+' rows).';
+                }catch(error){msg.textContent=error.message;}
+            };
+            review.append(csv);
+            const table=make('table');
+            const header=make('tr');for(const i of [5,6,9,12,13,16,17,26,28]){const th=make('th',result.columns[i]);th.scope='col';header.append(th);}table.append(header);
+            for(const r of result.accepted){
+                const tr=make('tr');for(const i of [5,6,9,12,13,16,17,26,28])tr.append(make('td',r.cells[i]??''));
+                const locator=make('td','Table '+r.at.table+' / row '+r.at.row+' / column '+r.at.column);tr.append(locator);table.append(tr);
+            }
+            const scroll=make('div');scroll.className='family-scroll';scroll.append(table);review.append(scroll);
+        }
+        if(results.has(family))renderReview(results.get(family));
+        action.onclick=()=>{
+            invalidate();msg.textContent='';
+            try{
+                const result=CapsFamily.map(source,discovery,family,structuredClone(selected),selected.inchesPlaces);
+                results.set(family,result);renderReview(result);renderVerify();
+            }catch(error){msg.textContent=error.message;}
+        };
+    }
+    function download(name,data,type){
+        const url=URL.createObjectURL(new Blob([data],{type})),a=make('a');
+        a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }
+    const comparison=()=>Object.fromEntries(reference?[...results].map(([k,v])=>[k,CapsFamilyVerify.compare(v,reference)]):[]);
+    function renderVerify(){
+        const node=el('family-comparison');node.replaceChildren();
+        if(!results.size){node.append(make('p','Review mapped rows in Tab 2 first.')); }
+        const compared=comparison(), across=new Map();
+        for(const [family,r] of results){
+            const title=CapsFamily.families[family].title, out=outputs.get(family), match=compared[family];
+            node.append(make('h4',title));
+            node.append(make('p',r.accepted.length+' exportable · '+r.issues.length+' issues · '+(out?'CSV downloaded':'CSV not downloaded')));
+            r.accepted.forEach(row=>{const found=across.get(row.key)||new Set();found.add(family);across.set(row.key,found);});
+            if(!match)continue;
+            node.append(make('p',match.matched+' matched by short name, DN and MESC · '+match.missing.length+' missing · '+match.extra.length+
+                ' extra · '+match.conflicts.length+' conflicts · '+match.invalid.length+' invalid or other-class reference rows · '+match.otherScope.length+' Lap Joint rows reserved for their own tab'));
+            for(const [rev,count] of Object.entries(match.revisionDifferences))
+                node.append(make('p','Revision differs: DOCX '+r.revision+' vs reference '+rev+' ('+count+' matched rows). Source revision is retained.'));
+            const notes=make('ul');
+            for(const [field,count] of Object.entries(match.unresolvedOptional))notes.append(make('li',field+': '+count+' reference values not supplied by this mapping.'));
+            for(const row of match.conflicts)notes.append(make('li','Reference row(s) '+(row.referenceRows??[row.referenceRow]).join(', ')+': '+
+                (row.reason??row.differences.map(x=>x.field+' ['+x.source+' / '+x.reference+']').join(', '))));
+            for(const row of match.missing)notes.append(make('li','Missing reference row '+row.referenceRow+': '+row.key));
+            for(const row of match.extra)notes.append(make('li','Extra source Table '+row.at.table+' row '+row.at.row+': '+row.key));
+            if(notes.children.length){const d=make('details');d.append(make('summary','Review comparison details'),notes);node.append(d);}
+        }
+        const duplicates=[...across].filter(([,found])=>found.size>1).map(([k])=>k);
+        if(duplicates.length)node.append(make('p',duplicates.length+' duplicate row keys across family exports.'));
+        el('family-download-receipt').disabled=!results.size;
+        el('family-download-word').disabled=!currentRun||!results.size;
+        return duplicates;
+    }
+    el('family-reference').onchange=async e=>{
+        const file=e.target.files[0], token=++referenceNonce,msg=el('family-reference-status');
+        if(!file)return;
+        try{
+            const next=await CapsFamilyVerify.read(file);
+            if(token!==referenceNonce)return;
+            reference=next;msg.textContent=file.name+' · '+reference.rows.length+' reference rows';renderVerify();
+        }catch(error){if(token===referenceNonce)msg.textContent=error.message+(reference?' Previous reference retained.':'');}
+    };
+    el('family-download-receipt').onclick=()=>{
+        if(!source||!results.size)return;
+        const receipt={schema:'caps-family-trace/v1',wordSha:source.revision,htmlSha:source.htmlSha256,
+            referenceSha:reference?.sha256??null,families:Object.fromEntries(results),outputs:Object.fromEntries(outputs),
+            comparison:comparison(),crossFamilyDuplicateKeys:renderVerify()};
+        download('CAPS-family-audit.json',JSON.stringify(receipt,null,2),'application/json');
+    };
+    el('family-download-word').onclick=async()=>{
+        const run=currentRun,msg=el('family-verify-status');
+        try{
+            const exported=[],notExported=[],snapshot=[...results];
+            for(const [family,result] of snapshot){
+                (outputs.has(family)?exported:notExported).push(...result.accepted.flatMap(r=>r.direct));
+                notExported.push(...result.issues.flatMap(x=>x.notExported??(x.source?[x.source]:[])));
+            }
+            const marked=await run.converted.capsHighlighted({wordSha:source.revision,htmlSha:source.htmlSha256,exported,notExported},run.report);
+            if(currentRun!==run||results.size!==snapshot.length||snapshot.some(([key,value])=>results.get(key)!==value))return;
+            download(run.name+'-CAPS-family-review.docx',marked.bytes,'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+            msg.textContent=marked.counts.green+' green · '+marked.counts.yellow+' yellow · '+marked.counts.magenta+' pink.';
+        }catch(error){msg.textContent=error.message;}
+    };
+})();

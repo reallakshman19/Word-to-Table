@@ -172,7 +172,7 @@ const CapsExplicit = (() => {
     function inspect(source,table){
         return table.rows.map(row=>sectionCells(row).map(cell=>({
             text:cellFacts(source,cell)?.raw??null,
-            heading:cellFacts(source,cell,true)?.raw??null
+            heading:cellFacts(source,cell,true)?.raw??null, fact:cellFacts(source,cell), headingFact:cellFacts(source,cell,true)
         })));
     }
     function map(source, plan, db=null) {
