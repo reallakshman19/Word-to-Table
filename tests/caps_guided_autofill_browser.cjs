@@ -16,6 +16,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.deepEqual(await page.locator('.xy-tabs .xy-tab').allTextContents(),
     ['Tables','CAPS','Word/HTML diff','Docx to CAPS conversion']);
   await page.getByRole('button',{name:'Docx to CAPS conversion'}).click();
+  await page.getByRole('button',{name:'Open advanced mapping'}).click();
   assert.equal(await page.locator('#conversion-source-checkpoint').textContent(),'No source audited');
   const visibleSteps=()=>page.locator('.conversion-step:visible').count();
   assert.equal(await visibleSteps(),1);

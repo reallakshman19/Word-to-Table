@@ -1,0 +1,9 @@
+.family-workspace { margin-block-end: 1rem; }
+.family-workspace nav button[aria-current="step"], .family-links button[aria-pressed="true"] { outline: 2px solid currentColor; font-weight: 700; }
+.family-grid { display: grid; grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr); gap: 1.5rem; }
+.family-links button, .family-links details { display: block; margin: .4rem; }
+#family-editor label { display: block; margin: .4rem 0; }
+#family-editor fieldset { margin: .6rem 0; min-width: 0; }
+.family-scroll { overflow: auto; max-height: 28rem; }
+.family-scroll table { white-space: nowrap; width: max-content; }
+.family-scroll td, .family-scroll th { padding: .35rem .6rem; }
