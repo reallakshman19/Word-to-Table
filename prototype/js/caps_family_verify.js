@@ -3,8 +3,9 @@ const CapsFamilyVerify = (() => {
     'use strict';
     const norm = v => String(v??'').trim().replace(/\s+/g,' ');
     const headings = CapsFamily.columns;
-    const key = row => JSON.stringify([norm(row[6]),Number(row[12]),norm(row[26])]);
-    const valid = row => row.length===headings.length&&norm(row[6])&&/^[1-9]\d*$/.test(norm(row[12]))&&/^\d{10}$/.test(norm(row[26]));
+    const key = (family,row) => CapsFamily.rowKey(family,norm(row[6]),norm(row[12]),norm(row[14]),norm(row[26]));
+    const valid = (family,row) => row.length===headings.length&&norm(row[6])&&/^[1-9]\d*$/.test(norm(row[12]))&&
+        /^\d{10}$/.test(norm(row[26]))&&(family!=='reducing'||/^[1-9]\d*$/.test(norm(row[14])));
     const numColumns = new Set([0,2,3,4,12,14,20,23,24,25]);
     const optional = new Set([8,27,29]);
     function compare(result, reference){
@@ -14,8 +15,8 @@ const CapsFamilyVerify = (() => {
         for(const row of reference.rows){
             if(norm(row.cells[11])!==wanted)continue;
             if(result.family==='flanges'&&/^LAP JOINT FLANGE(?:\s|$)/i.test(norm(row.cells[9]))){otherScope.push(row.number);continue;}
-            if(!valid(row.cells)||norm(row.cells[0])!==norm(result.classId)){invalid.push(row.number);continue;}
-            const k=key(row.cells);
+            if(!valid(result.family,row.cells)||norm(row.cells[0])!==norm(result.classId)){invalid.push(row.number);continue;}
+            const k=key(result.family,row.cells);
             if(!expected.has(k))expected.set(k,[]);
             expected.get(k).push(row);
         }

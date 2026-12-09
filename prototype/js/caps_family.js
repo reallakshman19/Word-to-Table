@@ -1,11 +1,13 @@
-/* Source-backed wide-matrix profile for Pipe and Flanges. No workbook values are used to generate CAPS rows. */
+/* Source-backed family mappings for wide and reducing matrices. No workbook values are used to generate CAPS rows. */
 const CapsFamily = (() => {
     'use strict';
     const normalize = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
     const dn = value => /^[1-9]\d{0,4}$/.test(value);
     const families = Object.freeze({
         pipe: { title: 'Pipe', matrix: 'Pipes', group: 'PI' },
-        flanges: { title: 'Flanges', matrix: 'Flanges', group: 'FL' }
+        flanges: { title: 'Flanges', matrix: 'Flanges', group: 'FL' },
+        fittings: { title: 'Fittings', matrix: 'Fittings', group: 'FI' },
+        reducing: { title: 'Reducing Fittings', group: 'RF' }
     });
     const columns = Object.freeze([
         'Class number','Class Material description','Ca (mm)','Ca (in)','Rating','Rev.',
@@ -22,19 +24,37 @@ const CapsFamily = (() => {
             table, rows: CapsExplicit.inspect(source,table)
         }));
     }
+    function reducingLayout(rows){
+        const h=rows[0], units=rows[1];
+        const hasUnit=i=>/^\(?DN\)?$/i.test(val(units,i));
+        const layout=val(h,0)==='Run'&&/^[x×]$/i.test(val(h,1))&&val(h,2)==='Branch'&&val(h,3)===''&&
+            [0,2].every(hasUnit)?{kind:'pair',run:0,branch:2,first:4}:
+            val(h,0)==='Branch'&&val(h,1)==='Run min.'&&val(h,2)==='-'&&val(h,3)==='Run max.'&&val(h,4)===''&&
+            [0,1,3].every(hasUnit)?{kind:'range',branch:0,min:1,max:3,first:5}:null;
+        if(!layout)return null;
+        const components=h.slice(layout.first).map(x=>normalize(x.text));
+        return components.length&&components.every(x=>/^[A-Z0-9]{2,12}$/.test(x))&&new Set(components).size===components.length
+            ?{...layout,components}:null;
+    }
     function discover(source) {
         const tables=readTables(source);
-        const matrices={pipe:[],flanges:[]}, contexts=[], schedules=[];
-        let heading='';
+        const matrices=Object.fromEntries(Object.keys(families).map(k=>[k,[]])), contexts=[], schedules=[];
+        let heading='', section='Standard';
         for(const [i,{table,rows}] of tables.entries()){
             const first=normalize(rows[0]?.[0]?.heading), second=val(rows[0],1);
-            if(rows.length===1&&rows[0].length===1&&/^(?:pipe(?:s)?|flanges|table of schedules)$/i.test(first)) heading=first;
-            else if(rows.length===1&&rows[0].length===1&&first) heading='';
+            if(rows.length===1&&rows[0].length===1&&first){
+                if(/^ALTERNATIVE (?:COMPONENT MATERIAL DESCRIPTION|PIPING COMPONENTS|REDUCING\/(?:PIPING|BRANCH) COMPONENTS)\b/i.test(first))section='Alternative';
+                else if(/^(?:PIPING COMPONENTS|REDUCING\/(?:PIPING|BRANCH) COMPONENTS)$/i.test(first))section='Standard';
+                heading=/^(?:pipes?|flanges|fittings|reducing fittings|table of schedules)$/i.test(first)?first:'';
+            }
+            const reducing=reducingLayout(rows);
+            if(reducing)matrices.reducing.push({id:table.id,number:table.number,
+                title:reducing.kind==='pair'?'Run × Branch (DN)':'Branch with run DN range',section,...reducing});
             for(const [family,traits] of Object.entries(families)){
                 if(first!==traits.matrix || normalize(rows[0]?.[1]?.heading)!=='Nominal Diameter (DN)')continue;
                 const heads=rows[1]?.slice(2).map(x=>normalize(x.text))||[];
                 if(val(rows[1],0)==='Item Description'&&val(rows[1],1)==='MESC'&&heads.length&&heads.every(dn)&&new Set(heads).size===heads.length){
-                    matrices[family].push({id:table.id,number:table.number,title:first,dns:heads});
+                    matrices[family].push({id:table.id,number:table.number,title:first,dns:heads,section,kind:'wide'});
                 }
             }
             if((heading==='Table of Schedules'&&val(rows[0],0)==='DN'&&second==='Schedule')||
@@ -42,9 +62,10 @@ const CapsFamily = (() => {
                 const body=first==='Table of Schedules'?tables[i]:rows.length===1?tables[i+1]:tables[i];
                 if(body?.rows.length)schedules.push({id:body.table.id,number:body.table.number,start:body===tables[i]?(first==='Table of Schedules'?2:1):0});
             }
-            if(/^(?:pipes?|flanges)$/i.test(heading)&&rows.some(row=>row.length===4&&
+            const contextFamily={pipe:'pipe',pipes:'pipe',flanges:'flanges',fittings:'fittings','reducing fittings':'reducing'}[heading.toLowerCase()];
+            if(contextFamily&&rows.some(row=>row.length===4&&
                 /^[A-Z0-9]{2,12}$/.test(val(row,0))&&/^DN \d+-\d+$/.test(val(row,2)))){
-                contexts.push({family:/^pipe/i.test(heading)?'pipe':'flanges',id:table.id,number:table.number,title:heading});
+                contexts.push({family:contextFamily,id:table.id,number:table.number,title:heading,section});
             }
         }
         return {tables:new Map(tables.map(t=>[t.table.id,t.rows])), matrices, contexts, schedules};
@@ -52,6 +73,24 @@ const CapsFamily = (() => {
     // Explicit 30-column profile uses the application's DN/NPS lookup without the legacy numeric fallback.
     // The existing config's underscore for DN 20 is not a size; this profile declares the correct literal.
     const npsByDn=Object.freeze({...XYCapsDefaults.dn_to_nps_map,20:'\u00be'});
+    const rowKey=(family,short,run,branch,mesc)=>JSON.stringify(family==='reducing'?[short,+run,+branch,mesc]:[short,+run,mesc]);
+    function scheduleRule(family,description){
+        if(family==='pipe')return true;
+        if(family==='flanges'){
+            if(/^(?:WN|FLANGE SW)\s/.test(description))return true;
+            if(/^(?:BLIND FLANGE|SPECTACLE BLIND|SPADE|SPACER RING)\s/.test(description))return false;
+        }
+        if(family==='fittings'){
+            if(/^(?:CAP|COUPLING|ELBOW|TEE EQUAL|UNION)\b.*\bBW$/.test(description))return true;
+            if(/^(?:CAP|COUPLING|ELBOW|TEE EQUAL|UNION)\b.*\bSW$/.test(description))return false;
+        }
+        if(family==='reducing'){
+            if(/^(?:BRANCH (?:FLGD|NIPPLE|OUTLET)|BOSSET|REDUCER|SWAGE)\b/.test(description)||
+                /^TEE RED\..*\bBW$/.test(description))return true;
+            if(/^(?:COUPLING|INSERT|TEE) RED\..*\bSW$/.test(description))return false;
+        }
+        return null;
+    }
     function map(source, discovery, family, selection, inchesPlaces) {
         const traits=families[family];
         if(!traits)throw Error('This family does not yet have a source mapping.');
@@ -84,42 +123,85 @@ const CapsFamily = (() => {
             const match=/^DN ([1-9]\d*)-([1-9]\d*)$/.exec(val(row,2));
             if(!match||row.length!==4||!val(row,0)||!val(row,1)||!val(row,3)||+match[1]>+match[2])return null;
             return {short:val(row,0),desc:val(row,1),lo:+match[1],hi:+match[2],mat:val(row,3),
-                table:t.number,row:i+1,from:row};
+                table:t.number,row:i+1,from:row,section:t.section};
         }).filter(Boolean));
         if(!matrixScopes.length||!contextScopes.length)issues.push({reason:'Select at least one matching matrix and component definition table.'});
+        function emit({m,at,d,branch=null,mesc,matching,codeFact,descriptionFact,runFact,branchFact,derivation}){
+            const issue=reason=>issues.push({...at,reason,source:codeFact??null});
+            if(matching.length!==1){
+                issue(matching.length?'Multiple component definitions match this section and size.':'No exact component definition in this section for this size.');return;
+            }
+            const x=matching[0], description=x.desc, needsSchedule=scheduleRule(family,description);
+            if(needsSchedule===null){issue('Schedule applicability is not mapped for this component description.');return;}
+            const sch=schedule.get(d), bsch=branch===null?null:schedule.get(branch);
+            if(needsSchedule&&(sch?.length!==1||branch!==null&&bsch?.length!==1)){
+                issue('No unique schedule for the run or branch DN in the selected table.');return;
+            }
+            if(!Object.hasOwn(npsByDn,d)||branch!==null&&!Object.hasOwn(npsByDn,branch)){
+                issue('Run or branch DN has no NPS entry in this profile.');return;
+            }
+            if(!classMaterial||!rating||!allowance||caIn===null){issue('Class fields are unresolved.');return;}
+            const sv=needsSchedule?sch[0].value:null, bv=needsSchedule&&branch!==null?bsch[0].value:null;
+            const output=[identity.classId,classMaterial,Number(allowance.mm),caIn,rating.rating,identity.classRevision,
+                x.short,null,null,description,null,traits.group,+d,npsByDn[d],branch===null?null:+branch,
+                branch===null?null:npsByDn[branch],sv,sv,bv,bv,null,null,null,null,null,null,mesc,null,x.mat,null];
+            const direct=[identity.sources.classId,identity.sources.classRevision,materialCell.headingFact,
+                x.from[0]?.fact,x.from[3]?.fact,descriptionFact??x.from[1]?.fact,runFact,branchFact,
+                m.kind!=='wide'?codeFact:null,needsSchedule?sch[0].from?.fact:null,
+                needsSchedule&&branch!==null?bsch[0].from?.fact:null].filter(f=>f&&f.raw&&normalize(f.raw)===f.raw);
+            rows.push({key:rowKey(family,x.short,d,branch,mesc),cells:output,at,
+                context:{table:x.table,row:x.row,section:m.section},direct,
+                derived:{...derivation,range:x.from[2]?.fact,classMaterial:materialCell.headingFact,rating:rating.source,
+                    corrosion:allowance.source,schedule:needsSchedule?sch[0].from?.fact:null,
+                    branchSchedule:needsSchedule&&branch!==null?bsch[0].from?.fact:null,
+                    npsRule:'family-profile-dn-nps/v1',inchesPlaces}});
+        }
         for(const m of matrixScopes){
-            const grid=discovery.tables.get(m.id);
+            const grid=discovery.tables.get(m.id), definitions=contexts.filter(x=>x.section===m.section);
+            const within=(x,d)=>x.lo<=+d&&x.hi>=+d;
             for(const [i,row] of grid.slice(2).entries()){
-                if(row.length!==m.dns.length+2){
-                    issues.push({table:m.number,row:i+3,reason:'Matrix row width differs from the DN header.'});continue;
+                const expected=m.kind==='wide'?m.dns.length+2:m.first+m.components.length;
+                if(row.length!==expected){
+                    issues.push({table:m.number,row:i+3,reason:'Matrix row width differs from its header.'});continue;
                 }
-                const description=val(row,0), stem=val(row,1);
-                for(const [j,d] of m.dns.entries()){
-                    const suffix=val(row,j+2), at={table:m.number,row:i+3,column:j+3,dn:+d};
-                    if(suffix==='-'){excluded.push({...at,reason:'Explicit not-applicable marker'});continue;}
-                    const issue=reason=>issues.push({...at,reason,source:cell(row,j+2)?.fact??null});
-                    if(!description||!/^\d{1,9}$/.test(stem)||!/^\d+$/.test(suffix)||stem.length+suffix.length!==10){
-                        issue('No exact ten-digit MESC from preserved stem and suffix.');continue;
+                const description=val(row,0), stem=val(row,1), wide=m.kind==='wide';
+                for(const [j,d] of (wide?m.dns:m.components).entries()){
+                    const col=j+(wide?2:m.first), code=val(row,col), codeFact=cell(row,col)?.fact;
+                    const at={table:m.number,row:i+3,column:col+1,section:m.section};
+                    if(wide)at.dn=+d;
+                    if(code==='-'){excluded.push({...at,reason:'Explicit not-applicable marker'});continue;}
+                    const issue=reason=>issues.push({...at,reason,source:codeFact??null});
+                    if(wide){
+                        if(!description||!/^\d{1,9}$/.test(stem)||!/^\d+$/.test(code)||stem.length+code.length!==10){
+                            issue('No exact ten-digit MESC from preserved stem and suffix.');continue;
+                        }
+                        emit({m,at,d,mesc:stem+code,matching:definitions.filter(x=>x.desc===description&&within(x,d)),
+                            codeFact,descriptionFact:cell(row,0)?.fact,runFact:cell(grid[1],col)?.fact,
+                            derivation:{stem:cell(row,1)?.fact,suffix:codeFact}});
+                        continue;
                     }
-                    const mesc=stem+suffix, matching=contexts.filter(x=>x.desc===description&&x.lo<=+d&&x.hi>=+d);
-                    if(matching.length!==1){issue(matching.length?'Multiple component definitions match description and DN.':'No exact component definition for description and DN.');continue;}
-                    const x=matching[0], needsSchedule=family==='pipe'||/^(?:WN|FLANGE SW)\s/.test(description);
-                    const noSchedule=family==='flanges'&&/^(?:BLIND FLANGE|SPECTACLE BLIND|SPADE|SPACER RING)\s/.test(description);
-                    if(!needsSchedule&&!noSchedule){issue('Schedule applicability has not been mapped for this flange description.');continue;}
-                    const sch=schedule.get(d);
-                    if(needsSchedule&&sch?.length!==1){issue('No unique schedule for this DN in the selected table.');continue;}
-                    if(!Object.hasOwn(npsByDn,d)){issue('DN has no NPS entry in this profile.');continue;}
-                    const scheduleValue=needsSchedule?sch[0].value:null;
-                    if(!classMaterial||!rating||!allowance||caIn===null){issue('Class fields are unresolved.');continue;}
-                    const output=[identity.classId,classMaterial,Number(allowance.mm),caIn,rating.rating,identity.classRevision,
-                        x.short,null,null,description,null,traits.group,+d,npsByDn[d],null,null,scheduleValue,scheduleValue,
-                        null,null,null,null,null,null,null,null,mesc,null,x.mat,null];
-                    const direct=[identity.sources.classId,identity.sources.classRevision,materialCell.headingFact,x.from[0]?.fact,
-                        x.from[3]?.fact,cell(row,0)?.fact,cell(grid[1],j+2)?.fact,needsSchedule?sch[0].from?.fact:null].filter(f=>f&&normalize(f.raw));
-                    rows.push({key:JSON.stringify([x.short,+d,mesc]),cells:output,at,context:{table:x.table,row:x.row},
-                        direct, derived:{stem:cell(row,1)?.fact,suffix:cell(row,j+2)?.fact,range:x.from[2]?.fact,
-                            classMaterial:materialCell.headingFact,rating:rating.source,corrosion:allowance.source,
-                            schedule:needsSchedule?sch[0].from?.fact:null,npsRule:'family-profile-dn-nps/v1',inchesPlaces}});
+                    const branch=val(row,m.branch), pair=m.kind==='pair';
+                    const lo=val(row,pair?m.run:m.min), hi=val(row,pair?m.run:m.max);
+                    const separator=val(row,pair?1:2);
+                    if(!/^\d{10}$/.test(code)||![branch,lo,hi].every(dn)||+hi<+lo||
+                        (pair?!/^[x×]$/i.test(separator):separator!=='-')){
+                        issue('Invalid preserved MESC, separator, or branch/run DN values.');continue;
+                    }
+                    const expand=lo!==hi;
+                    if(expand&&!selection.expandRanges){issue('Run range needs explicit expansion using the selected DN schedule table.');continue;}
+                    const runs=expand?[...schedule.keys()].filter(x=>+x>=+lo&&+x<=+hi).sort((a,b)=>+a-+b):[lo];
+                    if(!runs.length||expand&&(!runs.includes(lo)||!runs.includes(hi))){
+                        issue('The selected DN series does not contain both run range endpoints.');continue;
+                    }
+                    for(const run of runs){
+                        if(+branch>=+run){issue('Branch DN must be smaller than run DN for this reducing profile.');continue;}
+                        emit({m,at:{...at,dn:+run,branchDn:+branch},d:run,branch,mesc:code,
+                            matching:definitions.filter(x=>x.short===d&&within(x,run)),codeFact,
+                            runFact:!expand?cell(row,pair?m.run:m.min)?.fact:null,branchFact:cell(row,m.branch)?.fact,
+                            derivation:{componentHeader:cell(grid[0],col)?.fact,
+                                runRange:pair?null:{min:cell(row,m.min)?.fact,max:cell(row,m.max)?.fact,
+                                    expanded:expand,seriesTable:scheduleScope?.number??null}}});
+                    }
                 }
             }
         }
@@ -127,12 +209,12 @@ const CapsFamily = (() => {
         for(const r of rows)keys.set(r.key,(keys.get(r.key)||0)+1);
         const accepted=rows.filter(r=>{
             if(keys.get(r.key)===1)return true;
-            issues.push({...r.at,reason:'Duplicate short name, DN and MESC in selected matrices.',key:r.key,
+            issues.push({...r.at,reason:'Duplicate component, sizes and MESC in selected matrices.',key:r.key,
                 notExported:r.direct});return false;
         });
         return {family,columns,accepted,issues,excluded,revision:identity.classRevision,
             classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,
             selection:{...selection,inchesPlaces},profile:'caps-family-30/v1'};
     }
-    return {families,columns,discover,map};
+    return {families,columns,discover,map,rowKey};
 })();
