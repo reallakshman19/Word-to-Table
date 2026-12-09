@@ -11,10 +11,17 @@ const CapsFamilyVerify = (() => {
     function compare(result, reference){
         const wanted=CapsFamily.families[result.family].group;
         const local=new Map(result.accepted.map(r=>[r.key,r]));
-        const expected=new Map(), invalid=[], otherScope=[];
+        const expected=new Map(), invalid=[], otherScope=[], otherScopeKinds={bolting:0,alternative:0}, unclassified=[];
         for(const row of reference.rows){
             if(norm(row.cells[11])!==wanted)continue;
             if(result.family==='flanges'&&/^LAP JOINT FLANGE(?:\s|$)/i.test(norm(row.cells[9]))){otherScope.push(row.number);continue;}
+            if(result.family==='misc'){
+                const desc=norm(row.cells[9]);
+                const kind=norm(row.cells[7])||norm(row.cells[10])||desc==='Studbolt with nuts'?'bolting':
+                    desc==='PLUG BOSSET SW X THRD'?'alternative':null;
+                if(kind){otherScope.push(row.number);otherScopeKinds[kind]++;continue;}
+                if(CapsFamily.miscSchedule(desc)===null){unclassified.push(row.number);continue;}
+            }
             if(!valid(result.family,row.cells)||norm(row.cells[0])!==norm(result.classId)){invalid.push(row.number);continue;}
             const k=key(result.family,row.cells);
             if(!expected.has(k))expected.set(k,[]);
@@ -39,7 +46,7 @@ const CapsFamilyVerify = (() => {
             if(differences.length)conflicts.push({key:k,referenceRow:row.number,at:actual.at,differences});
         }
         for(const [k,r] of local)if(!expected.has(k))extra.push({key:k,at:r.at});
-        return {matched,missing,extra,conflicts,invalid,otherScope,
+        return {matched,missing,extra,conflicts,invalid,otherScope,...(result.family==='misc'?{otherScopeKinds,unclassified}:{}),
             revisionDifferences:Object.fromEntries(revisionDifferences),unresolvedOptional:Object.fromEntries(unresolvedOptional)};
     }
     async function read(file){
