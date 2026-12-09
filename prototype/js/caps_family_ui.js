@@ -98,10 +98,11 @@
         }catch(error){if(file===WordPreservationUI.selected())msg.textContent=error.message;}
         finally{el('family-convert').disabled=false;}
     };
+    const hasSchedule=family=>family!=='valves'&&family!=='thermowell';
     function initial(family){
         return {matrixIds:discovery.matrices[family].map(t=>t.id),
             contextIds:discovery.contexts.filter(t=>t.family===family).map(t=>t.id),
-            scheduleId:family!=='valves'&&discovery.schedules.length===1?discovery.schedules[0].id:'',
+            scheduleId:hasSchedule(family)&&discovery.schedules.length===1?discovery.schedules[0].id:'',
             expandRanges:false};
     }
     function renderEditor(){
@@ -135,13 +136,13 @@
             }
             parent.append(group);
         }
-        scopes('MESC / DN matrices',discovery.matrices[family],'matrixIds');
+        scopes(family==='thermowell'?'Thermowell length and MESC tables':'MESC / DN matrices',discovery.matrices[family],'matrixIds');
         scopes('Short name, size range and material',discovery.contexts.filter(t=>t.family===family),'contextIds');
         const sch=make('select'), label=make('label','Schedule source ');
         function option(value,label){const o=make('option',label);o.value=value;return o;}
         sch.append(option('','Select the schedule table'));
         discovery.schedules.forEach(t=>sch.append(option(t.id,'Table '+t.number+' · DN and Schedule')));
-        sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();};label.append(sch);if(family!=='valves')parent.append(label);
+        sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();};label.append(sch);if(hasSchedule(family))parent.append(label);
         if(family==='reducing'){
             const expand=make('input');expand.type='checkbox';expand.checked=selected.expandRanges;
             const policy=make('label');policy.append(expand,' Expand run ranges using only the DNs listed in the selected schedule table');
@@ -192,6 +193,7 @@
             flanges:'Weld-neck and socket-weld flanges use the schedule. Blind, spade, spectacle blind and spacer ring rows leave it blank.',
             fittings:'Butt-weld fittings use the schedule. Socket-weld fittings leave it blank.',
             valves:'Valves use the exact DN and source body/trim description. Pipe schedule and branch fields are not applicable.',
+            thermowell:'Each length row uses its own full MESC and the explicit DN from its title. Named length variants are kept separate. Stem length is shown here and in the audit; CAPS has no stem-length column. Pipe schedule, branch and bolt fields stay blank.',
             reducing:'For scheduled reducing and branch fittings, run and branch schedules are read independently. Socket-weld reducing couplings, inserts and tees leave both blank.'
         };
         parent.append(make('p',guidance[family]+' Application, material and component codes are not taken from the reference.'));
@@ -226,9 +228,12 @@
             review.append(csv);
             const table=make('table');
             const shown=family==='reducing'?[5,6,9,12,13,14,15,16,17,18,19,26,28]:[5,6,9,12,13,16,17,26,28];
-            const header=make('tr');for(const i of shown){const th=make('th',result.columns[i]);th.scope='col';header.append(th);}table.append(header);
+            const header=make('tr');for(const i of shown){const th=make('th',result.columns[i]);th.scope='col';header.append(th);}
+            if(family==='thermowell'){const th=make('th','Stem length (mm)');th.scope='col';header.append(th);}
+            const sourceHeader=make('th','Word source');sourceHeader.scope='col';header.append(sourceHeader);table.append(header);
             for(const r of result.accepted){
                 const tr=make('tr');for(const i of shown)tr.append(make('td',r.cells[i]??''));
+                if(family==='thermowell')tr.append(make('td',r.derived.stemLengthMm));
                 const locator=make('td','Table '+r.at.table+' / row '+r.at.row+' / column '+r.at.column);tr.append(locator);table.append(tr);
             }
             const scroll=make('div');scroll.className='family-scroll';scroll.append(table);review.append(scroll);
