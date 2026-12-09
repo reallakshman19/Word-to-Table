@@ -41,6 +41,16 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     row('STRAINER Y-TYPE FL CL 150','064003','0003','-'),row('GASKET SPW CL 150','064004','0004','-'),
     row('METERRUN CL 150 LJ/ WN RF','064005','0005','-'),row('PLUG HEX. HEAD NPT','064006','0006','-'),
     row('UNMAPPED SPECIAL','064007','0007','-')),
+   table(row('Instruments')),table(
+    row('TWGEN','Thermowell flgd DN 50 (NPS2)','DN 50-50','TEST ALLOY'),
+    row('TW230','Thermowell flgd DN 50 L=230 mm','DN 50-50','TEST ALLOY'),
+    row('TWERR','Thermowell flgd DN 50 (NPS3)','DN 50-50','TEST ALLOY')),
+   table(row('Thermowell flgd DN 50 (NPS2)','')),table(row('Length (mm)','MESC number')),
+   table(row('230','0123498765'),row('300','0123498766')),
+   table(row('Thermowell flgd DN 50 L=230 mm',''),row('Length (mm)','MESC number'),
+    row('230','0123498765'),row('231','0123498767')),
+   table(row('Thermowell flgd DN 50 (NPS3)',''),row('Length (mm)','MESC number'),row('10','0123498768')),
+   table(row('Thermowell flgd DN 50 L=999 mm','')),table(row('Length (in)','MESC number')),table(row('999','0123498769')),
    table(row('ALTERNATIVE COMPONENT MATERIAL DESCRIPTION (SOCKET WELDED)')),
    table(row('Valves')),table(row('VLS1','GATE VLV SW X THRD','DN 15-15','Body: GRADE-S  Trim: TRIM-S'),
     row('VLU1','GATE VLV SW','DN 15-15','Body: GRADE-U  Trim: TRIM-U')),
@@ -139,6 +149,19 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  assert.equal((await p.locator('.family-review li').allTextContents()).filter(t=>t.includes('No unique schedule')).length,2);
  await schedule.selectOption(priorSchedule);
  await review.click();
+ await p.locator('[data-caps-family=thermowell]').click();
+ assert.equal(await schedule.count(),0);
+ await review.click();
+ assert.match(await p.locator('.family-review').innerText(),/3 exportable .*3 to review/);
+ assert.match(await p.locator('.family-review').innerText(),/Stem length \(mm\)/);
+ const thermIssues=(await p.locator('.family-review li').allTextContents()).join(' ');
+ assert.match(thermIssues,/no adjacent Length/);assert.match(thermIssues,/agreement with any length/);
+ assert.match(thermIssues,/NPS stated in the thermowell title conflicts/);
+ csvDownload=p.waitForEvent('download');
+ await p.getByRole('button',{name:'Download Flanged Thermowells CSV'}).click();
+ const therm=fs.readFileSync(await(await csvDownload).path(),'utf8');
+ assert.match(therm,/"TWGEN".*"0123498765"/);assert.match(therm,/"TW230".*"0123498765"/);
+ assert.doesNotMatch(therm,/012349876[789]/);
  await p.locator('[data-caps-family=pipe]').click();assert.equal(await precision.inputValue(),'2');
  await p.locator('[data-family-page=verify]').click();assert.match(await p.locator('#family-comparison').innerText(),/Pipe\s+1 exportable · 0 issues · CSV downloaded/);
  const reference=await p.evaluate(async()=>{
@@ -167,6 +190,12 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  const auditDownload=p.waitForEvent('download');
  await p.locator('#family-download-receipt').click();
  const audit=JSON.parse(fs.readFileSync(await(await auditDownload).path(),'utf8'));
+ const tw=audit.families.thermowell.accepted;
+ assert.equal(tw.length,3);
+ assert.deepEqual(tw.map(r=>[r.cells[6],r.derived.stemLengthMm]),[['TWGEN',230],['TWGEN',300],['TW230',230]]);
+ assert.ok(tw.every(r=>r.cells[11]==='LI'&&r.cells[12]===50&&r.cells.slice(14,26).every(v=>v===null)&&
+    r.derived.title&&r.derived.stemLength&&r.derived.headers.every(Boolean)));
+ assert.equal(audit.outputs.thermowell.rows,3);
  const decision=audit.families.pipe.corrosion;
  assert.equal(Number(decision.sourceMm),3);assert.equal(decision.inchesPlaces,2);
  assert.equal(decision.rounding,'decimal half-up');assert.equal(decision.outputInches,0.12);
@@ -187,6 +216,6 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  assert.equal(await p.locator('#conversion-show-all').isVisible(),true);
  await p.getByRole('button',{name:'Open family conversion'}).click();
  assert.equal(await p.locator('#family-reference').isVisible(),true);
- assert.deepEqual(errors,[]);console.log('PASS nested CAPS navigation, explicit precision, six CSV scopes, Standard Miscellaneous and reference isolation, exact valve body/trim text and ambiguous valve exclusion, scoped material, explicit run expansion and independent schedules, leading zeros, revision mismatch, independent state and stale export invalidation');
+ assert.deepEqual(errors,[]);console.log('PASS nested CAPS navigation, explicit precision, seven CSV scopes including Flanged Thermowells, Standard Miscellaneous and reference isolation, exact valve body/trim text and ambiguous valve exclusion, scoped material, explicit run expansion and independent schedules, leading zeros, revision mismatch, independent state and stale export invalidation');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

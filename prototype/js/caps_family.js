@@ -9,6 +9,7 @@ const CapsFamily = (() => {
         fittings: { title: 'Fittings', matrix: 'Fittings', group: 'FI' },
         valves: { title: 'Valves', matrix: 'Valves', group: 'VS' },
         misc: { title: 'Miscellaneous', matrix: 'Miscellaneous', group: 'OT', sections: ['Standard'] },
+        thermowell: { title: 'Flanged Thermowells', group: 'LI', sections: ['Standard'] },
         reducing: { title: 'Reducing Fittings', group: 'RF' }
     });
     const columns = Object.freeze([
@@ -39,16 +40,44 @@ const CapsFamily = (() => {
             ?{...layout,components}:null;
     }
     const inScope=(family,section)=>!families[family].sections||families[family].sections.includes(section);
+    function thermowellTitle(text){
+        const form=/^Thermowell flgd DN [1-9]\d{0,4}(?: \(NPS\s*([^()]+)\)| L\s*=\s*([1-9]\d*)\s*mm)?$/i.exec(text);
+        const size=form?capsThermowellDN(text):null;
+        const length=form?.[2]?Number(form[2]):null;
+        return size&&(!length||Number.isSafeInteger(length))?{size,length,nps:form[1]??null}:null;
+    }
+    const thermowellHeader=row=>row?.length===2&&/^Length\s*\(\s*mm\s*\)$/i.test(val(row,0))&&
+        /^MESC(?:\s+(?:number|no\.?))?$/i.test(val(row,1));
     function discover(source) {
         const tables=readTables(source);
         const matrices=Object.fromEntries(Object.keys(families).map(k=>[k,[]])), contexts=[], schedules=[];
+        const discoveryIssues=[];
         let heading='', section='Standard';
         for(const [i,{table,rows}] of tables.entries()){
             const first=normalize(rows[0]?.[0]?.heading), second=val(rows[0],1);
             if(rows.length===1&&rows[0].length===1&&first){
                 if(/^ALTERNATIVE (?:COMPONENT MATERIAL DESCRIPTION|PIPING COMPONENTS|REDUCING\/(?:PIPING|BRANCH) COMPONENTS)\b/i.test(first))section='Alternative';
                 else if(/^(?:PIPING COMPONENTS|REDUCING\/(?:PIPING|BRANCH) COMPONENTS)$/i.test(first))section='Standard';
-                heading=/^(?:pipes?|flanges|fittings|valves|miscellaneous|reducing fittings|table of schedules)$/i.test(first)?first:'';
+                heading=/^(?:pipes?|flanges|fittings|valves|miscellaneous|reducing fittings|instruments|table of schedules)$/i.test(first)?first:'';
+            }
+            const title=thermowellTitle(first);
+            if(title&&inScope('thermowell',section)&&rows[0].length<=2&&!second){
+                // The native source uses adjacent sibling tables. Also accept the same rows
+                // in one table; never search across unrelated tables for a header or body.
+                const sameParent=other=>other?.table.table.parentElement===table.table.parentElement;
+                const headInTitle=thermowellHeader(rows[1]);
+                const head=headInTitle?tables[i]:rows.length===1?tables[i+1]:null;
+                const hi=headInTitle?1:0;
+                const headOk=head&&sameParent(head)&&thermowellHeader(head.rows[hi]);
+                const body=headOk?(head.rows.length>hi+1?head:tables[i+(headInTitle?1:2)]):null;
+                const start=body===head?hi+1:0;
+                const bodyOk=body&&sameParent(body)&&body.rows[start]?.length===2&&
+                    !thermowellTitle(normalize(body.rows[start][0]?.heading))&&!thermowellHeader(body.rows[start]);
+                if(bodyOk){
+                    matrices.thermowell.push({id:body.table.id,number:body.table.number,title:first,section,kind:'thermowell',
+                        start,...title,titleTable:table.number,headerTable:head.table.number,titleFact:rows[0][0].headingFact,
+                        headers:head.rows[hi].map(x=>x.fact??x.headingFact)});
+                }else discoveryIssues.push({family:'thermowell',table:table.number,reason:'Thermowell title has no adjacent Length (mm) / MESC header and two-column data table.'});
             }
             const reducing=reducingLayout(rows);
             if(reducing)matrices.reducing.push({id:table.id,number:table.number,
@@ -65,17 +94,19 @@ const CapsFamily = (() => {
                 const body=first==='Table of Schedules'?tables[i]:rows.length===1?tables[i+1]:tables[i];
                 if(body?.rows.length)schedules.push({id:body.table.id,number:body.table.number,start:body===tables[i]?(first==='Table of Schedules'?2:1):0});
             }
-            const contextFamily={pipe:'pipe',pipes:'pipe',flanges:'flanges',fittings:'fittings',valves:'valves',miscellaneous:'misc','reducing fittings':'reducing'}[heading.toLowerCase()];
+            const contextFamily={pipe:'pipe',pipes:'pipe',flanges:'flanges',fittings:'fittings',valves:'valves',miscellaneous:'misc',instruments:'thermowell','reducing fittings':'reducing'}[heading.toLowerCase()];
             if(contextFamily&&inScope(contextFamily,section)&&rows.some(row=>row.length===4&&
                 /^[A-Z0-9]{2,12}$/.test(val(row,0))&&/^DN \d+-\d+$/.test(val(row,2)))){
                 contexts.push({family:contextFamily,id:table.id,number:table.number,title:heading,section});
             }
         }
-        return {tables:new Map(tables.map(t=>[t.table.id,t.rows])), matrices, contexts, schedules};
+        return {tables:new Map(tables.map(t=>[t.table.id,t.rows])), matrices, contexts, schedules, discoveryIssues};
     }
     // Explicit 30-column profile uses the application's DN/NPS lookup without the legacy numeric fallback.
     // The existing config's underscore for DN 20 is not a size; this profile declares the correct literal.
     const npsByDn=Object.freeze({...XYCapsDefaults.dn_to_nps_map,20:'\u00be'});
+    const canonicalNps=value=>String(value??'').replace(/[¼½¾]/g,v=>' '+v.normalize('NFKC')).replace(/⁄/g,'/')
+        .trim().replace(/(\d)[ .-]+(\d+\/\d+)$/,'$1 $2').replace(/\s*\/\s*/g,'/');
     const rowKey=(family,short,run,branch,mesc)=>JSON.stringify(family==='reducing'?[short,+run,+branch,mesc]:[short,+run,mesc]);
     function miscSchedule(description){
         if(/^(?:ORIFICE FLANGE SET CL [0-9]+ RF|STRAINER Y-TYPE BW CL [0-9]+)$/.test(description))return true;
@@ -86,7 +117,7 @@ const CapsFamily = (() => {
         if(family==='misc')return miscSchedule(description);
         if(family==='pipe')return true;
         // The valve profile has one nominal size and no pipe-schedule fields.
-        if(family==='valves')return false;
+        if(family==='valves'||family==='thermowell')return false;
         if(family==='flanges'){
             if(/^(?:WN|FLANGE SW)\s/.test(description))return true;
             if(/^(?:BLIND FLANGE|SPECTACLE BLIND|SPADE|SPACER RING)\s/.test(description))return false;
@@ -129,7 +160,7 @@ const CapsFamily = (() => {
             [corrosion.status==='unresolved','class-corrosion','Corrosion allowance is not uniquely stated in Word.'],
             [corrosion.status==='precision-required','class-inch-precision','Choose an inch precision to export the corrosion allowance.']
         ].filter(([condition])=>condition).map(([,code,reason])=>({scope:'class',code,reason}));
-        issues.push(...classIssues);
+        issues.push(...classIssues,...(discovery.discoveryIssues??[]).filter(x=>x.family===family));
         const matrixScopes=discovery.matrices[family].filter(x=>inScope(family,x.section)&&selection.matrixIds.includes(x.id));
         const contextScopes=discovery.contexts.filter(x=>x.family===family&&inScope(family,x.section)&&selection.contextIds.includes(x.id));
         const scheduleScope=discovery.schedules.find(x=>x.id===selection.scheduleId);
@@ -164,7 +195,7 @@ const CapsFamily = (() => {
             const key=rowKey(family,x.short,d,branch,mesc);
             if(classIssues.length){blockedByClass.push({at,key,source:codeFact??null});return;}
             const sv=needsSchedule?sch[0].value:null, bv=needsSchedule&&branch!==null?bsch[0].value:null;
-            const preserveMaterial=family==='valves'||family==='misc';
+            const preserveMaterial=family==='valves'||family==='misc'||family==='thermowell';
             const material=preserveMaterial?x.from[3].text:x.mat;
             const output=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
                 x.short,null,null,description,null,traits.group,+d,npsByDn[d],branch===null?null:+branch,
@@ -183,6 +214,24 @@ const CapsFamily = (() => {
         for(const m of matrixScopes){
             const grid=discovery.tables.get(m.id), definitions=contexts.filter(x=>x.section===m.section);
             const within=(x,d)=>x.lo<=+d&&x.hi>=+d;
+            if(m.kind==='thermowell'){
+                for(const [i,row] of grid.slice(m.start).entries()){
+                    const length=val(row,0), mesc=val(row,1), codeFact=cell(row,1)?.fact;
+                    const at={table:m.number,row:m.start+i+1,column:2,section:m.section,dn:m.size};
+                    if(row.length!==2||!dn(length)||!/^\d{10}$/.test(mesc)||m.length!==null&&m.length!==Number(length)){
+                        issues.push({...at,source:codeFact??null,reason:'Expected a positive length in mm, a ten-digit MESC and agreement with any length stated in the title.'});
+                        continue;
+                    }
+                    if(m.nps!==null&&canonicalNps(m.nps)!==canonicalNps(npsByDn[m.size])){
+                        issues.push({...at,source:m.titleFact,reason:'The NPS stated in the thermowell title conflicts with the DN/NPS profile.'});
+                        continue;
+                    }
+                    emit({m,at,d:String(m.size),mesc,matching:definitions.filter(x=>x.desc.toLowerCase()===m.title.toLowerCase()&&x.lo===m.size&&x.hi===m.size),
+                        codeFact,descriptionFact:m.titleFact,derivation:{title:m.titleFact,titleTable:m.titleTable,
+                            headers:m.headers,headerTable:m.headerTable,stemLengthMm:Number(length),stemLength:cell(row,0)?.fact}});
+                }
+                continue;
+            }
             for(const [i,row] of grid.slice(2).entries()){
                 const expected=m.kind==='wide'?m.dns.length+2:m.first+m.components.length;
                 if(row.length!==expected){
