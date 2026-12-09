@@ -51,6 +51,7 @@
     el('family-mode').onclick=()=>showLegacy(legacy.hidden);
     let source=null, currentRun=null, discovery=null, reference=null, referenceNonce=0, conversionNonce=0;
     let activeFamily='pipe', selections=new Map(), results=new Map(), outputs=new Map();
+    let classInchesPlaces=null;
     const make=(tag,text)=>{
         const n=document.createElement(tag);if(text!=null)n.textContent=text;
         return n;
@@ -70,7 +71,7 @@
     el('family-next').onclick=()=>openPage('caps');
     function clearSource(){
         ++conversionNonce;++referenceNonce;
-        source=currentRun=discovery=reference=null;selections=new Map();results=new Map();outputs=new Map();
+        source=currentRun=discovery=reference=null;classInchesPlaces=null;selections=new Map();results=new Map();outputs=new Map();
         el('family-reference').value='';el('family-reference-status').textContent='';
         el('family-next').disabled=true;renderEditor();renderVerify();
         el('family-source-status').textContent=WordPreservationUI.selected()?.name||'Choose a DOCX to begin.';
@@ -101,7 +102,7 @@
         return {matrixIds:discovery.matrices[family].map(t=>t.id),
             contextIds:discovery.contexts.filter(t=>t.family===family).map(t=>t.id),
             scheduleId:family!=='valves'&&discovery.schedules.length===1?discovery.schedules[0].id:'',
-            inchesPlaces:null,expandRanges:false};
+            expandRanges:false};
     }
     function renderEditor(){
         const family=activeFamily, nav=root.querySelectorAll('[data-caps-family]');
@@ -148,10 +149,43 @@
             parent.append(policy,make('p','Exact Run × Branch rows and point ranges do not need expansion. Ranges retain their original bounds in the audit.'));
         }
         const precision=make('select'), pl=make('label','Corrosion allowance in inches ');
-        precision.append(option('','Exact only'),...[0,1,2,3,4,5,6].map(x=>option(String(x),x+' decimal places')));
-        precision.value=selected.inchesPlaces??'';
-        precision.onchange=()=>{selected.inchesPlaces=precision.value===''?null:+precision.value;invalidate();};
-        pl.append(precision);parent.append(pl);
+        const precisionPanel=make('div'), precisionStatus=make('p');
+        precisionPanel.className='family-precision';
+        precisionStatus.id='family-precision-status';precisionStatus.setAttribute('role','status');
+        precision.setAttribute('aria-describedby',precisionStatus.id);
+        const exact=CapsFamily.corrosionDecision(source,null);
+        const choices=CapsFamily.inchPrecisions.map(x=>{
+            const d=CapsFamily.corrosionDecision(source,x);
+            return option(String(x),x+' decimal '+(x===1?'place':'places')+
+                (d.status==='resolved'?' ('+d.outputInches.toFixed(x)+' in)':''));
+        });
+        precision.append(option('','Exact only'),...choices);
+        precision.value=classInchesPlaces??'';
+        function updatePrecisionStatus(staleCount=0){
+            const current=CapsFamily.corrosionDecision(source,classInchesPlaces);
+            const required=current.status==='precision-required';
+            precisionPanel.classList.toggle('family-precision-required',required);
+            precision.setAttribute('aria-invalid',String(required));
+            const base=current.status==='unresolved'
+                ? 'Word does not state one corrosion allowance for this piping class.'
+                : 'Word source: '+current.sourceMm+' mm. '+(required
+                    ? 'That is approximately '+Number((Number(current.sourceMm)/25.4).toPrecision(10))+
+                        ' in and cannot be represented as an exact decimal. Choose an inch precision to export.'
+                    : 'CSV value: '+current.outputInches+' in ('+(exact.status==='resolved'&&classInchesPlaces===null?
+                        'exact':'rounded to '+classInchesPlaces+' decimal '+(classInchesPlaces===1?'place':'places'))+').');
+            precisionStatus.textContent=base+' This setting applies to all families in this piping class.'+
+                (staleCount?' Review and download the other '+staleCount+' previously reviewed '+(staleCount===1?'family':'families')+' again.':'');
+        }
+        precision.onchange=()=>{
+            const next=precision.value===''?null:+precision.value;
+            if(next===classInchesPlaces)return;
+            const staleCount=results.size-Number(results.has(family));
+            classInchesPlaces=next;
+            results.clear();outputs.clear();renderVerify();
+            updatePrecisionStatus(staleCount);runReview();
+        };
+        pl.append(precision);precisionPanel.append(pl,precisionStatus);parent.append(precisionPanel);
+        updatePrecisionStatus();
         const guidance={
             pipe:'Each pipe uses the selected schedule at its exact DN.',
             flanges:'Weld-neck and socket-weld flanges use the schedule. Blind, spade, spectacle blind and spacer ring rows leave it blank.',
@@ -166,13 +200,18 @@
         const msg=make('p');msg.setAttribute('role','status');parent.append(msg);
         function renderReview(result){
             review.replaceChildren(make('h4',result.accepted.length+' exportable · '+result.issues.length+' to review · '+result.excluded.length+' not applicable'));
-            if(result.issues.length){
+            const waiting=result.waitingForClass.length;
+            if(waiting)review.append(make('p',waiting+' otherwise mapped '+(waiting===1?'row is':'rows are')+
+                ' waiting for the piping-class settings above.'));
+            const mappingIssues=result.issues.filter(x=>x.scope!=='class');
+            if(mappingIssues.length||result.issues.some(x=>x.scope==='class'&&x.code!=='class-inch-precision'&&x.code!=='class-corrosion')){
                 const details=make('details'), ul=make('ul');
                 details.append(make('summary','Mapping issues'));
-                for(const x of result.issues)ul.append(make('li',(x.table?'Table '+x.table+(x.row?', row '+x.row:'')+(x.dn?', DN '+x.dn:'')+': ':'')+x.reason));
+                for(const x of result.issues.filter(x=>x.code!=='class-inch-precision'&&x.code!=='class-corrosion'))ul.append(make('li',(x.table?'Table '+x.table+(x.row?', row '+x.row:'')+(x.dn?', DN '+x.dn:'')+': ':'')+x.reason));
                 details.append(ul);review.append(details);
             }
             const csv=make('button','Download '+CapsFamily.families[family].title+' CSV');csv.type='button';csv.disabled=!result.accepted.length;
+            if(!csv.disabled)csv.classList.add('family-export-ready');
             csv.onclick=async()=>{
                 try{
                     const data=CapsTypedExport.csv(result), digest=await XYInventory.hash(data);
@@ -194,12 +233,16 @@
             const scroll=make('div');scroll.className='family-scroll';scroll.append(table);review.append(scroll);
         }
         if(results.has(family))renderReview(results.get(family));
-        action.onclick=()=>{
+        function runReview(){
             invalidate();msg.textContent='';
             try{
-                const result=CapsFamily.map(source,discovery,family,structuredClone(selected),selected.inchesPlaces);
+                const result=CapsFamily.map(source,discovery,family,structuredClone(selected),classInchesPlaces);
                 results.set(family,result);renderReview(result);renderVerify();
             }catch(error){msg.textContent=error.message;}
+        }
+        action.onclick=()=>{
+            runReview();
+            if(CapsFamily.corrosionDecision(source,classInchesPlaces).status==='precision-required')precision.focus();
         };
     }
     function download(name,data,type){

@@ -94,24 +94,34 @@ const CapsFamily = (() => {
         }
         return null;
     }
+    const inchPrecisions=Object.freeze([0,1,2,3,4,5,6]);
+    function corrosionDecision(source, inchesPlaces){
+        if(inchesPlaces!==null&&!inchPrecisions.includes(inchesPlaces))
+            throw Error('Select a corrosion-allowance precision from 0 to 6 decimal places.');
+        const allowance=source.classAllowance?.status==='mapped'?source.classAllowance:null;
+        if(!allowance)return {status:'unresolved',inchesPlaces};
+        const outputInches=CapsClassProfile.inches(allowance.mm,inchesPlaces);
+        return {status:outputInches===null?'precision-required':'resolved',sourceMm:allowance.mm,
+            source:allowance.source,outputInches,inchesPlaces,
+            rounding:inchesPlaces===null?'exact':'decimal half-up'};
+    }
     function map(source, discovery, family, selection, inchesPlaces) {
         const traits=families[family];
         if(!traits)throw Error('This family does not yet have a source mapping.');
-        if(![null,0,1,2,3,4,5,6].includes(inchesPlaces))throw Error('Select a corrosion-allowance precision from 0 to 6 decimal places.');
         const identity=source.classIdentity;
         if(!identity)throw Error('Word does not identify one piping class and revision.');
         const materialCell=cell(discovery.tables.get(identity.tableId)?.[0],0);
         const classMaterial=normalize(materialCell?.heading);
         const rating=source.classRating?.status==='mapped'?source.classRating:null;
-        const allowance=source.classAllowance?.status==='mapped'?source.classAllowance:null;
-        const caIn=allowance?CapsClassProfile.inches(allowance.mm,inchesPlaces):null;
-        const issues=[], excluded=[], rows=[];
-        for(const [condition,issue] of [
-            [!classMaterial,'Class material description is not available from the class table.'],
-            [!rating,'Rating is not uniquely stated in Word.'],
-            [!allowance,'Corrosion allowance is not uniquely stated in Word.'],
-            [allowance&&caIn===null,'Set the inch precision to export the converted corrosion allowance.']
-        ])if(condition)issues.push({reason:issue});
+        const corrosion=corrosionDecision(source,inchesPlaces);
+        const issues=[], excluded=[], rows=[], blockedByClass=[];
+        const classIssues=[
+            [!classMaterial,'class-material','Class material description is not available from the class table.'],
+            [!rating,'class-rating','Rating is not uniquely stated in Word.'],
+            [corrosion.status==='unresolved','class-corrosion','Corrosion allowance is not uniquely stated in Word.'],
+            [corrosion.status==='precision-required','class-inch-precision','Choose an inch precision to export the corrosion allowance.']
+        ].filter(([condition])=>condition).map(([,code,reason])=>({scope:'class',code,reason}));
+        issues.push(...classIssues);
         const matrixScopes=discovery.matrices[family].filter(x=>selection.matrixIds.includes(x.id));
         const contextScopes=discovery.contexts.filter(x=>x.family===family&&selection.contextIds.includes(x.id));
         const scheduleScope=discovery.schedules.find(x=>x.id===selection.scheduleId);
@@ -143,20 +153,21 @@ const CapsFamily = (() => {
             if(!Object.hasOwn(npsByDn,d)||branch!==null&&!Object.hasOwn(npsByDn,branch)){
                 issue('Run or branch DN has no NPS entry in this profile.');return;
             }
-            if(!classMaterial||!rating||!allowance||caIn===null){issue('Class fields are unresolved.');return;}
+            const key=rowKey(family,x.short,d,branch,mesc);
+            if(classIssues.length){blockedByClass.push({at,key,source:codeFact??null});return;}
             const sv=needsSchedule?sch[0].value:null, bv=needsSchedule&&branch!==null?bsch[0].value:null;
             const material=family==='valves'?x.from[3].text:x.mat;
-            const output=[identity.classId,classMaterial,Number(allowance.mm),caIn,rating.rating,identity.classRevision,
+            const output=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
                 x.short,null,null,description,null,traits.group,+d,npsByDn[d],branch===null?null:+branch,
                 branch===null?null:npsByDn[branch],sv,sv,bv,bv,null,null,null,null,null,null,mesc,null,material,null];
             const direct=[identity.sources.classId,identity.sources.classRevision,materialCell.headingFact,
                 x.from[0]?.fact,x.from[3]?.fact,descriptionFact??x.from[1]?.fact,runFact,branchFact,
                 m.kind!=='wide'?codeFact:null,needsSchedule?sch[0].from?.fact:null,
                 needsSchedule&&branch!==null?bsch[0].from?.fact:null].filter(f=>f&&f.raw&&(normalize(f.raw)===f.raw||family==='valves'&&f===x.from[3].fact&&f.raw===material));
-            rows.push({key:rowKey(family,x.short,d,branch,mesc),cells:output,at,
+            rows.push({key,cells:output,at,
                 context:{table:x.table,row:x.row,section:m.section},direct,
                 derived:{...derivation,range:x.from[2]?.fact,classMaterial:materialCell.headingFact,rating:rating.source,
-                    corrosion:allowance.source,schedule:needsSchedule?sch[0].from?.fact:null,
+                    corrosion:corrosion.source,schedule:needsSchedule?sch[0].from?.fact:null,
                     branchSchedule:needsSchedule&&branch!==null?bsch[0].from?.fact:null,
                     npsRule:'family-profile-dn-nps/v1',inchesPlaces}});
         }
@@ -210,15 +221,16 @@ const CapsFamily = (() => {
             }
         }
         const keys=new Map();
-        for(const r of rows)keys.set(r.key,(keys.get(r.key)||0)+1);
-        const accepted=rows.filter(r=>{
+        for(const r of [...rows,...blockedByClass])keys.set(r.key,(keys.get(r.key)||0)+1);
+        const unique=r=>{
             if(keys.get(r.key)===1)return true;
             issues.push({...r.at,reason:'Duplicate component, sizes and MESC in selected matrices.',key:r.key,
-                notExported:r.direct});return false;
-        });
-        return {family,columns,accepted,issues,excluded,revision:identity.classRevision,
+                source:r.source,notExported:r.direct});return false;
+        };
+        const accepted=rows.filter(unique), waitingForClass=blockedByClass.filter(unique);
+        return {family,columns,accepted,issues,excluded,waitingForClass,corrosion,revision:identity.classRevision,
             classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,
             selection:{...selection,inchesPlaces},profile:'caps-family-30/v1'};
     }
-    return {families,columns,discover,map,rowKey};
+    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision};
 })();

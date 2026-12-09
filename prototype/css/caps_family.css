@@ -7,3 +7,9 @@
 .family-scroll { overflow: auto; max-height: 28rem; }
 .family-scroll table { white-space: nowrap; width: max-content; }
 .family-scroll td, .family-scroll th { padding: .35rem .6rem; }
+
+.family-precision { margin-block: .7rem; border-inline-start: 3px solid transparent; padding: .3rem .65rem; }
+.family-precision-required { border-inline-start-color: currentColor; }
+.family-precision-required label { font-weight: 700; }
+.family-precision p { margin-block: .35rem; }
+#family-editor .family-export-ready { outline: 2px solid currentColor; font-weight: 700; margin-block: .5rem; }
