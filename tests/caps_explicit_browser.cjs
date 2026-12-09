@@ -18,6 +18,7 @@ const check=(label,pass)=>{assert.ok(pass,label);checks.push(label);};
   });
   await p.goto('http://localhost/Word-to-Table/');
   await p.getByRole('button',{name:'Docx to CAPS conversion'}).click();
+  if(await p.locator('#conversion-show-all').getAttribute('aria-pressed')==='false')await p.locator('#conversion-show-all').click();
   check('conversion workspace presents source, mapping and export in one place',
     await p.locator('#conversion-source #word-preserve-panel[open]').isVisible()&&
     await p.locator('#conversion-map #caps-explicit-panel[open]').isVisible()&&
@@ -598,6 +599,7 @@ const check=(label,pass)=>{assert.ok(pass,label);checks.push(label);};
   await p.locator('#caps-map-profile').selectOption('caps-28');
   await p.reload();
   await p.getByRole('button',{name:'Docx to CAPS conversion'}).click();
+  if(await p.locator('#conversion-show-all').getAttribute('aria-pressed')==='false')await p.locator('#conversion-show-all').click();
   await p.locator('#fileInput').setInputFiles({name:'matrix.docx',mimeType:'application/octet-stream',buffer:Buffer.from(fixture,'base64')});
   await p.locator('#caps-map-use-current').click();
   await p.waitForFunction(()=>!document.getElementById('caps-map-form').hidden);

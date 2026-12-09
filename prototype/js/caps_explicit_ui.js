@@ -8,6 +8,12 @@ const CapsMappingUI = (() => {
     document.addEventListener('doc2table-view',e=>{panel.hidden=!['caps','docx-caps'].includes(e.detail);});
     const form=$('caps-map-form'), message=$('caps-map-status'), preview=$('caps-map-preview');
     const table=$('caps-map-table'), bindingArea=$('caps-map-bindings');
+    const resolutionGroups=[$('caps-resolve-class'),$('caps-resolve-catalogue')];
+    // Resolution controls can live outside the mapping form in the guided workspace.
+    for(const group of resolutionGroups)
+        for(const element of group.querySelectorAll('input, select, button, fieldset'))
+            element.setAttribute('form',form.id);
+
     const sourceState=$('caps-source-state'), fileInput=$('fileInput'), useCurrent=$('caps-map-use-current'),
         mappingSettings=$('caps-matrix-settings'), chooseWord=$('caps-map-choose-word');
     let choosingWord=false, loadingWord=0;
@@ -220,7 +226,8 @@ const CapsMappingUI = (() => {
         ++dbVersion;
         if(database)installCatalogue(null,'Catalogue removed. ');
     };
-    form.addEventListener('input',e=>{
+    function mappingInput(e){
+        if(e.currentTarget===form&&resolutionGroups.some(group=>group.contains(e.target)))return;
         if(e.target.id==='caps-map-db')return;
         if(bindingArea.contains(e.target)&&pendingRecheck)return;
         if(e.target.name)suggestedFields.delete(e.target.name);
@@ -230,7 +237,8 @@ const CapsMappingUI = (() => {
         }
         changed();
         if(['firstRow','lastRow','firstSizeColumn','lastSizeColumn','mescColumn','sourceMode'].includes(e.target.name))renderTable();
-    });
+    }
+    for(const host of [form,...resolutionGroups])host.addEventListener('input',mappingInput);
     const classFields=$('caps-class-fields');
     const named=n=>form.elements.namedItem(n);
     function updateLayout(){

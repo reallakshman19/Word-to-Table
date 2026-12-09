@@ -73,7 +73,7 @@ const XYIntegration=(()=>{
     }
     function init(){
         const nav=document.createElement('nav');nav.className='xy-tabs';
-        nav.innerHTML=[['tables','Tables'],['docx-caps','Docx to CAPS conversion'],['caps','CAPS'],['diffhtml','Word/HTML diff']].map(([name,label],i)=>`<button class="xy-tab" id="xy-tab-${name}" aria-selected="${i===0}">${label}</button>`).join('');
+        nav.innerHTML=[['tables','Tables'],['caps','CAPS'],['diffhtml','Word/HTML diff'],['docx-caps','Docx to CAPS conversion']].map(([name,label],i)=>`<button class="xy-tab" id="xy-tab-${name}" aria-selected="${i===0}">${label}</button>`).join('');
         document.querySelector('.status-bar').after(nav);
         const y=document.createElement('section');y.id='tab-diffhtml';y.hidden=true;
         y.innerHTML='<div class="xy-panel"><div class="xy-workspace-header"><div><span class="xy-eyebrow">DOC2TABLE · WORD EVIDENCE</span><h2>Trace the source. Review the result.</h2><p>Compare your original Word document with the actual HTML output.</p></div><div class="xy-workspace-actions">'+

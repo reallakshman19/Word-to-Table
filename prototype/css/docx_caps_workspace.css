@@ -3,7 +3,8 @@
 .conversion-intro h2,.conversion-step h3{margin:0 0 .5rem;color:var(--text-bright)}
 .conversion-intro>p,.conversion-step>p{color:var(--text-muted);line-height:1.5;margin-bottom:.75rem}
 .conversion-steps{display:flex;flex-wrap:wrap;gap:.5rem 1rem;margin-top:1rem}
-.conversion-steps a{color:#b9d1ff;text-underline-offset:.2em;padding:.2rem 0}
+.conversion-steps a{display:block;color:#b9d1ff;text-underline-offset:.2em;padding:.2rem 0}
+.conversion-steps a span{display:block;font-size:.8rem;color:var(--text-muted);margin-top:.2rem}
 #tab-docx-caps button{padding:.55rem .8rem;border:1px solid var(--border);border-radius:6px;color:var(--text);background:var(--bg-elevated);cursor:pointer}
 #tab-docx-caps button:disabled{opacity:.55;cursor:default}
 #tab-docx-caps :focus-visible{outline:2px solid #89afff;outline-offset:3px}
@@ -113,3 +114,6 @@
 #caps-find-context h5{margin:0 0 .35rem;font-size:1rem}
 #caps-find-back{margin-top:.55rem}
 .caps-find-target{background:#325080;color:#fff;outline:2px solid #89afff;outline-offset:-2px}
+
+#tab-docx-caps .conversion-step[hidden]{display:none}
+#tab-docx-caps #conversion-show-all{margin-top:.75rem}

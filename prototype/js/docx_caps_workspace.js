@@ -8,20 +8,23 @@
         <p>Review what Word contributed, map the fields explicitly, then export CAPS and its audit.</p>
         <button type="button" id="conversion-open">Choose Word document</button>
         <nav aria-label="Conversion steps" class="conversion-steps">
-          <a href="#conversion-source">1. Review Word</a>
-          <a href="#conversion-map" aria-current="step">2. Map to CAPS</a>
-          <a href="#conversion-export">3. Export and verify</a>
+          <a href="#conversion-source" aria-current="step">1. Review Word<span id="conversion-source-checkpoint"></span></a>
+          <a href="#conversion-map">2. Table Scope<span id="conversion-map-checkpoint"></span></a>
+          <a href="#conversion-resolve">3. Resolve Data<span id="conversion-resolve-checkpoint"></span></a>
+          <a href="#conversion-export">4. Export and verify<span id="conversion-export-checkpoint"></span></a>
+          <a href="#conversion-trace">5. Trace in Word<span id="conversion-trace-checkpoint"></span></a>
         </nav>
+        <button type="button" id="conversion-show-all" aria-pressed="false">Show all steps</button>
       </header>
       <section id="conversion-source" class="conversion-step">
         <h3 tabindex="-1">1. Review the Word conversion</h3>
-        <p>Check the Word-to-HTML audit here. To review what reached CAPS in yellow and green, use the Word transfer review in Step 3.</p>
+        <p>Check the Word-to-HTML audit here. To review what reached CAPS in yellow and green, use the Word transfer review in Step 5.</p>
         <div id="conversion-source-slot"></div>
         <button type="button" id="conversion-continue" disabled>Use this conversion for CAPS mapping</button>
       </section>
       <section id="conversion-map" class="conversion-step">
-        <h3 tabindex="-1">2. Map the tables to CAPS</h3>
-        <p>Load a Word source, then choose a preset. Only fields supported by that source are filled.</p>
+        <h3 tabindex="-1">2. Table Scope</h3>
+        <p>Load a Word source, then choose a preset, review the exact table cells, and map or save your selection.</p>
         <button type="button" id="conversion-open-find" aria-controls="conversion-find" aria-expanded="false">Find in Word or CAPS mapping</button>
         <div id="conversion-find" hidden></div>
         <div id="conversion-map-slot"></div>
@@ -30,10 +33,25 @@
           <p id="conversion-export-readiness" role="status"></p>
           <button type="button" id="conversion-recommended"></button>
         </section>
-        <button type="button" id="conversion-export-next">Continue to export</button>
+        <button type="button" id="conversion-map-resolve">Review mapping data</button>
+        <button type="button" id="conversion-export-next">Go directly to export</button>
+      </section>
+      <section id="conversion-resolve" class="conversion-step">
+        <h3 tabindex="-1" id="conversion-resolve-heading">3. Resolve Data</h3>
+        <p>See which values need attention. A catalogue lookup or class input does not change the reviewed table coordinates.</p>
+        <p id="conversion-resolve-empty" role="status">Map a section to see unresolved fields.</p>
+        <div id="conversion-resolve-controls" hidden></div>
+        <section id="conversion-data-check" class="caps-source-card" aria-labelledby="conversion-data-heading" hidden>
+          <h4 id="conversion-data-heading" tabindex="-1">Data check before export</h4>
+          <p id="conversion-data-summary" role="status"></p>
+          <ul id="conversion-data-gaps"></ul>
+          <details id="conversion-data-details"><summary>See unresolved fields</summary><ul id="conversion-data-fields"></ul></details>
+        </section>
+        <button type="button" id="conversion-resolve-back">Back to Table Scope</button>
+        <button type="button" id="conversion-resolve-export">Continue to export</button>
       </section>
       <section id="conversion-export" class="conversion-step">
-        <h3 tabindex="-1">3. Export and verify</h3>
+        <h3 tabindex="-1">4. Export and verify</h3>
         <p>Review the eligible rows and download CSV or XLSX, then download the Word transfer review. Yellow means preserved in HTML but not fully exported to CAPS; green means traced to the exported file; pink flags Word content that did not reach HTML.</p>
         <section class="caps-source-card conversion-next-card" aria-labelledby="conversion-export-next-heading">
           <h4 id="conversion-export-next-heading">Next step for export</h4>
@@ -43,26 +61,33 @@
             <button type="button" id="conversion-export-secondary" hidden></button>
           </div>
         </section>
-        <section id="conversion-data-check" class="caps-source-card" aria-labelledby="conversion-data-heading" hidden>
-          <h4 id="conversion-data-heading" tabindex="-1">Data check before export</h4>
-          <p id="conversion-data-summary" role="status"></p>
-          <ul id="conversion-data-gaps"></ul>
-          <details id="conversion-data-details"><summary>See unresolved fields</summary><ul id="conversion-data-fields"></ul></details>
-        </section>
         <button type="button" id="conversion-back-map" hidden>Back to mapping</button>
         <div id="conversion-export-slot"></div>
+      </section>
+      <section id="conversion-trace" class="conversion-step">
+        <h3 tabindex="-1">5. Trace in Word</h3>
+        <p>Check rows in Export first. Download a Word review even when zero rows qualify, and use the receipt to identify the evidence and output files for this run.</p>
+        <button type="button" id="conversion-trace-export">Back to export</button>
+        <div id="conversion-trace-slot"></div>
       </section>`;
     const find=CapsFind.mount($('conversion-find'),$('conversion-open-find'));
     const panes=[
         ['conversion-source-slot',$('word-preserve-panel')],
         ['conversion-map-slot',$('caps-explicit-panel')],
         ['conversion-export-slot',$('caps-typed-prepare').closest('details')],
+        ['conversion-trace-slot',$('caps-trace-controls')],
     ].map(([slot,pane])=>{
         const home=document.createComment('Legacy location of shared conversion panel');
         pane.before(home);
         return {slot:$(slot),pane,home,wasOpen:false};
     });
-    let mounted=false;
+    const resolveControls=$('conversion-resolve-controls');
+    const resolutionParts=['caps-resolve-class','caps-resolve-catalogue'].map(id=>{
+        const pane=$(id),home=document.createComment('Resolve data control home');
+        pane.before(home);
+        return {pane,home};
+    });
+    let mounted=false, currentStep="conversion-source", showAll=false;
     document.addEventListener('doc2table-view',({detail})=>{
         const active=detail==='docx-caps';
         if(active===mounted)return;
@@ -71,19 +96,31 @@
             if(active)slot.append(pane);
             else home.after(pane);
         }
+        for(const {pane,home} of resolutionParts){
+            if(active)resolveControls.append(pane);
+            else home.after(pane);
+        }
         if(active)$('caps-map-status').after($('conversion-next-card'));
         else $('conversion-export-next').before($('conversion-next-card'));
         for(const entry of panes) {
+            if(entry.pane.tagName!=='DETAILS')continue;
             if(active){entry.wasOpen=entry.pane.open;entry.pane.open=true;}
             else entry.pane.open=entry.wasOpen;
         }
+        markStep(currentStep);
         sync();
     });
-    function go(section){
+    function markStep(section){
+        currentStep=section;
+        for(const panel of root.querySelectorAll('.conversion-step'))
+            panel.hidden=!showAll&&panel.id!==currentStep;
         for(const link of root.querySelectorAll('.conversion-steps a')){
             if(link.getAttribute('href')==='#'+section)link.setAttribute('aria-current','step');
             else link.removeAttribute('aria-current');
         }
+    }
+    function go(section){
+        markStep(section);
         const heading=$(section).querySelector('h3');
         heading.focus({preventScroll:true});
         heading.scrollIntoView({block:'start'});
@@ -91,6 +128,8 @@
     function focusControl(id){
         const el=$(id);
         if(!el)return;
+        const section=el.closest('.conversion-step');
+        if(section&&mounted)markStep(section.id);
         if(el.closest('#conversion-export'))$('conversion-export-slot').querySelector('details').open=true;
         for(let p=el.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
         el.focus({preventScroll:true});el.scrollIntoView({block:'center'});
@@ -101,22 +140,46 @@
         go('conversion-export');
     }
     $('conversion-open').onclick=()=>$('fileInput').click();
+    const showSteps=$('conversion-show-all');
+    showSteps.onclick=()=>{
+        showAll=!showAll;
+        showSteps.setAttribute('aria-pressed',String(showAll));
+        showSteps.textContent=showAll?'Show one step at a time':'Show all steps';
+        markStep(currentStep);
+    };
+
     const sourceReady=$('word-preserve-html'), previewReady=$('caps-map-evidence');
     const classFields=new Set(['Class number','Rev.','Ca (mm)','Ca (in)','Rating']);
     const known=new Set(['mapped','explicit-db-null','explicit-source-null']);
+    let inspectedPreview, inspectedGaps;
     function renderDataCheck(preview){
+        if(preview===inspectedPreview)return inspectedGaps;
+        inspectedPreview=preview;
         const box=$('conversion-data-check'), gaps=$('conversion-data-gaps'), fields=$('conversion-data-fields');
         box.hidden=!preview;
         gaps.replaceChildren();fields.replaceChildren();
-        if(!preview)return null;
+        if(!preview)return inspectedGaps=null;
         const li=(text,host)=>{const node=document.createElement('li');node.textContent=text;host.append(node);};
-        const unresolved=new Map(), duplicates=new Set();
+        const unresolved=new Map(), reasons=new Map(), duplicates=new Set();
+        const reasonText={
+            unmapped:'No source or binding established', 'no-db-match':'No exact catalogue match',
+            'ambiguous-db-key':'Multiple exact catalogue matches', 'catalog-class-revision-mismatch':'Catalogue class or revision differs',
+            'profile-value-unresolved':'Class value not confirmed', 'profile-precision-required':'Inch rounding precision not chosen',
+            'benchmark-source-mismatch':'Benchmark catalogue belongs to another source',
+            'contextual-catalog-required':'A class- and component-specific catalogue is required',
+            'no-db-field':'The matching catalogue row lacks this field',
+        };
         let affected=0;
         for(const row of preview.records){
             const missing=row.fields.filter(field=>!known.has(field.status));
             if(missing.length||row.disposition==='duplicate-source-key')affected++;
             if(row.disposition==='duplicate-source-key')duplicates.add(row);
-            for(const f of missing)unresolved.set(f.column,(unresolved.get(f.column)||0)+1);
+            for(const f of missing){
+                unresolved.set(f.column,(unresolved.get(f.column)||0)+1);
+                const byReason=reasons.get(f.column)||new Map();
+                byReason.set(f.status,(byReason.get(f.status)||0)+1);
+                reasons.set(f.column,byReason);
+            }
         }
         const classes=[...unresolved.keys()].filter(x=>classFields.has(x)), catalog=[...unresolved.keys()].filter(x=>!classFields.has(x));
         const summary=$('conversion-data-summary');
@@ -131,9 +194,15 @@
         if(preview.issues.length)li(preview.issues.length+' source issues need review.',gaps);
         if(preview.unclassifiedTables.length)li(preview.unclassifiedTables.length+' source tables are outside this mapping.',gaps);
         for(const warning of preview.warnings||[])li(warning,gaps);
-        for(const [column,count] of unresolved)li(column+': '+count+' rows.',fields);
+        for(const [column,count] of unresolved){
+            const item=document.createElement('li'), details=document.createElement('details'), label=document.createElement('summary'), list=document.createElement('ul');
+            label.textContent=column+': '+count+' '+(count===1?'row.':'rows.');
+            for(const [code,n] of reasons.get(column))
+                li((reasonText[code]||code.replaceAll('-',' '))+': '+n+' '+(n===1?'row':'rows'),list);
+            details.append(label,list);item.append(details);fields.append(item);
+        }
         $('conversion-data-details').hidden=!unresolved.size;
-        return {classes,catalog,duplicates:duplicates.size,affected,precision:preview.records.some(r=>
+        return inspectedGaps={classes,catalog,duplicates:duplicates.size,affected,precision:preview.records.some(r=>
             r.fields.some(f=>f.status==='profile-precision-required'))};
     }
     let recommendation=null;
@@ -146,6 +215,20 @@
         $('conversion-continue').disabled=sourceReady.disabled;
         const preview=CapsMappingUI.get(),ready=!!preview;
         const gaps=renderDataCheck(preview), state=CapsMappingUI.progress(), csv=$('caps-typed-csv'), audit=$('caps-typed-audit');
+        resolveControls.hidden=!state.source;
+        $('conversion-resolve-empty').hidden=ready;
+        $('conversion-resolve-empty').textContent=!state.source?'Load Word or matching HTML and audit from Table Scope.':
+            !$('caps-map-recheck').hidden?'Inputs changed. Recheck mapped rows to see current issues.':'Map a section to see unresolved fields.';
+        $('conversion-resolve-checkpoint').textContent=ready?gaps.affected+' need review':!$('caps-map-recheck').hidden?'Recheck needed':'Not mapped';
+        const word=WordPreservationUI.get(), mappingSource=CapsMappingUI.findSource(), checked=CapsExportProgress.get();
+        const sameSource=!mappingSource||word?.report.revision===mappingSource.revision&&word?.report.htmlSha256===mappingSource.htmlSha256;
+        $('conversion-source-checkpoint').textContent=word&&sameSource?'Word audited':state.source?'HTML + audit loaded':'No source audited';
+        $('conversion-map-checkpoint').textContent=ready?preview.records.length+(preview.records.length===1?' candidate':' candidates'):state.selected?'Selection not mapped':state.source?'Choose a section':'No mapping';
+        const exported=checked?.downloaded?checked.rows+(checked.rows===1?' row downloaded':' rows downloaded')+
+            (checked.rejected?' · '+checked.rejected+' rejected':''):checked?checked.rows+' exportable · '+checked.rejected+' rejected':'Not checked';
+        $('conversion-export-checkpoint').textContent=exported+(checked?.provisional?' · Benchmark only':'');
+        $('conversion-trace-checkpoint').textContent=checked?.wordReview?'Word review downloaded':
+            checked?'Receipt ready':'Check exportable rows first';
         const summary=$('conversion-export-readiness');
         if(!ready){
             summary.textContent=state.selected?'Convert the current selection to see which rows are ready.':
@@ -179,7 +262,7 @@
                     if(select)focusControl(select.id);
                 });
             }else if(gaps.catalog.length||gaps.duplicates||!preview.records.length){
-                recommend('Review mapping and unresolved fields',()=>{goExport();$('conversion-data-details').open=true;focusControl('conversion-data-heading');});
+                recommend('Review mapping and unresolved fields',()=>{$('conversion-data-details').open=true;focusControl('conversion-data-heading');});
             }else if(!audit.disabled){
                 recommend('Review why rows were rejected',()=>focusControl('caps-typed-audit'));
             }else if(CapsExportProgress.rejectedLayout()||root.querySelector(
@@ -228,8 +311,8 @@
             if(!preview.db&&gaps.catalog.length){
                 use('Go to catalogue picker','caps-map-db','0 of '+result.rejected+' checked rows can export. No component catalogue is loaded. '+
                     gaps.catalog.length+' component fields are unresolved. The export preset does not supply these values.');
-                secondary.hidden=false;secondary.textContent='Go to export audit';
-                secondary.onclick=()=>focusControl('caps-typed-audit');
+                secondary.hidden=false;secondary.textContent='Go to Word review and receipt';
+                secondary.onclick=()=>go('conversion-trace');
                 return;
             }
             use('Go to export audit','caps-typed-audit','0 rows are exportable. The audit lists why each row was rejected.');
@@ -272,7 +355,11 @@
     document.addEventListener('caps-mapping-invalidated',()=>queueMicrotask(sync));
     document.addEventListener('caps-export-progress',()=>queueMicrotask(sync));
     document.addEventListener('caps-catalog-changed',()=>queueMicrotask(sync));
-    document.addEventListener('caps-catalog-rechecked',()=>{if(mounted)goExport();});
+    document.addEventListener('caps-catalog-rechecked',()=>{
+        if(!mounted)return;
+        sync();
+        focusControl('conversion-data-heading');
+    });
     $('conversion-export-slot').addEventListener('input',()=>queueMicrotask(sync));
     $('conversion-export-slot').addEventListener('change',()=>queueMicrotask(sync));
     $('conversion-export-slot').addEventListener('click',e=>{
@@ -281,11 +368,12 @@
     sync();
     $('conversion-continue').onclick=()=>{$('caps-map-use-current').click();go('conversion-map');};
     $('conversion-export-next').onclick=goExport;
-    $('conversion-back-map').onclick=()=>go('conversion-map');
+    $('conversion-back-map').onclick=$('conversion-resolve-back').onclick=()=>go('conversion-map');
+    $('conversion-map-resolve').onclick=()=>go('conversion-resolve');
+    $('conversion-resolve-export').onclick=$('conversion-trace-export').onclick=goExport;
     for(const link of root.querySelectorAll('.conversion-steps a'))link.addEventListener('click',e=>{
         e.preventDefault();
         const section=link.getAttribute('href').slice(1);
-        if(section==='conversion-map'&&WordPreservationUI.selected())$('caps-map-use-current').click();
         if(section==='conversion-export')goExport();else go(section);
     });
 })();
