@@ -22,11 +22,21 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
    table(row('Flanges')),table(row('BLTEST','BLIND FLANGE CL 150 RF','DN 15-20','TEST STEEL')),
    table(row('Pipes','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),row('PIPE SML BE','0123456','001','-')),
    table(row('Flanges','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),row('BLIND FLANGE CL 150 RF','102345','0001','0002')),
+   table(row('Valves')),table(row('VLB1','GATE VLV FLGD','DN 15-15','Body: GRADE-A  Trim: TRIM-A'),
+    row('VLB2','GATE VLV FLGD','DN 20-20','Body: GRADE-B  Trim: TRIM-B'),
+    row('VLB3','GATE VLV FLGD','DN 25-25','Body: GRADE-C  Trim: TRIM-C'),
+    row('VLB4','GATE VLV FLGD','DN 25-25','Body: GRADE-D  Trim: TRIM-D')),
+   table(row('Valves','Nominal Diameter (DN)'),row('Item Description','MESC','15','20','25'),
+    row('GATE VLV FLGD','077001','0001','0002','0003')),
    table(row('Fittings')),table(row('CAPB','CAP SML BW','DN 15-20','GRADE-BW')),
    table(row('Reducing Fittings')),table(row('REDA','REDUCER TEST BW','DN 20-40','GRADE-STD')),
    table(row('Fittings','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),row('CAP SML BW','172345','0001','-')),
    table(row('Run','x','Branch','','REDA'),row('(DN)','','(DN)','',''),row('20','x','15','','1000000001'),row('20','x','10','','1000000002')),
    table(row('ALTERNATIVE COMPONENT MATERIAL DESCRIPTION (SOCKET WELDED)')),
+   table(row('Valves')),table(row('VLS1','GATE VLV SW X THRD','DN 15-15','Body: GRADE-S  Trim: TRIM-S'),
+    row('VLU1','GATE VLV SW','DN 15-15','Body: GRADE-U  Trim: TRIM-U')),
+   table(row('Valves','Nominal Diameter (DN)'),row('Item Description','MESC','15'),
+    row('GATE VLV SW X THRD','077002','0001'),row('GATE VLV SW','077002','0002')),
    table(row('Fittings')),table(row('CAPS','CAP CL 3000 SW','DN 15-20','GRADE-SW')),
    table(row('Reducing Fittings')),table(row('REDA','REDUCER TEST BW','DN 20-40','GRADE-ALT')),
    table(row('ALTERNATIVE PIPING COMPONENTS (SOCKET WELDED)')),
@@ -71,6 +81,20 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  assert.match(reducing,/,25,"1",15,"½","40","40","160","160".*"1000000003".*"GRADE-ALT"/);
  assert.match(reducing,/,20,"¾",15,"½","80","80","160","160".*"1000000001".*"GRADE-STD"/);
  assert.doesNotMatch(reducing,/1000000002/);
+ await p.locator('[data-caps-family=valves]').click();
+ assert.equal(await p.getByLabel('Schedule source').count(),0);
+ assert.match(await p.locator('#family-editor').innerText(),/Standard · Valves/);
+ assert.match(await p.locator('#family-editor').innerText(),/Alternative · Valves/);
+ await precision.selectOption('2');await review.click();
+ assert.match(await p.locator('.family-review').innerText(),/4 exportable · 1 to review/);
+ assert.match((await p.locator('.family-review li').allTextContents()).join(' '),/Multiple component definitions/);
+ csvDownload=p.waitForEvent('download');await p.getByRole('button',{name:'Download Valves CSV'}).click();
+ const valves=fs.readFileSync(await(await csvDownload).path(),'utf8');
+ assert.match(valves,/"VLB1".*"0770010001".*"Body: GRADE-A  Trim: TRIM-A"/);
+ assert.match(valves,/"VLB2".*"0770010002".*"Body: GRADE-B  Trim: TRIM-B"/);
+ assert.match(valves,/"VLS1".*"0770020001".*"Body: GRADE-S  Trim: TRIM-S"/);
+ assert.match(valves,/"VLU1".*"0770020002".*"Body: GRADE-U  Trim: TRIM-U"/);
+ assert.doesNotMatch(valves,/0770010003|,160,|"160"/);
  await p.locator('[data-caps-family=pipe]').click();assert.equal(await precision.inputValue(),'2');
  await p.locator('[data-family-page=verify]').click();assert.match(await p.locator('#family-comparison').innerText(),/Pipe\s+1 exportable · 0 issues · CSV downloaded/);
  const reference=await p.evaluate(async()=>{
@@ -94,6 +118,6 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  assert.equal(await p.locator('#conversion-show-all').isVisible(),true);
  await p.getByRole('button',{name:'Open family conversion'}).click();
  assert.equal(await p.locator('#family-reference').isVisible(),true);
- assert.deepEqual(errors,[]);console.log('PASS nested CAPS navigation, explicit precision, four CSV scopes, scoped material, explicit run expansion and independent schedules, leading zeros, revision mismatch, independent state and stale export invalidation');
+ assert.deepEqual(errors,[]);console.log('PASS nested CAPS navigation, explicit precision, five CSV scopes, exact valve body/trim text and ambiguous valve exclusion, scoped material, explicit run expansion and independent schedules, leading zeros, revision mismatch, independent state and stale export invalidation');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
