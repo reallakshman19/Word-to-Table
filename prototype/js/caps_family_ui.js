@@ -98,12 +98,12 @@
         }catch(error){if(file===WordPreservationUI.selected())msg.textContent=error.message;}
         finally{el('family-convert').disabled=false;}
     };
-    const hasSchedule=family=>family!=='valves'&&family!=='thermowell';
+    const hasSchedule=family=>family!=='valves'&&family!=='thermowell'&&family!=='coated';
     function initial(family){
         return {matrixIds:discovery.matrices[family].map(t=>t.id),
             contextIds:discovery.contexts.filter(t=>t.family===family).map(t=>t.id),
             scheduleId:hasSchedule(family)&&discovery.schedules.length===1?discovery.schedules[0].id:'',
-            expandRanges:false};
+            expandRanges:false,...(family==='coated'?{boltCodes:{},studboltCode:''}:{})};
     }
     function renderEditor(){
         const family=activeFamily, nav=root.querySelectorAll('[data-caps-family]');
@@ -136,8 +136,23 @@
             }
             parent.append(group);
         }
-        scopes(family==='thermowell'?'Thermowell length and MESC tables':'MESC / DN matrices',discovery.matrices[family],'matrixIds');
-        scopes('Short name, size range and material',discovery.contexts.filter(t=>t.family===family),'contextIds');
+        scopes(family==='coated'?'Coated boltset source tables':family==='thermowell'?'Thermowell length and MESC tables':'MESC / DN matrices',discovery.matrices[family],'matrixIds');
+        scopes(family==='coated'?'Word studbolt definition and material':'Short name, size range and material',discovery.contexts.filter(t=>t.family===family),'contextIds');
+        if(family==='coated'){
+            const profile=make('fieldset');
+            profile.append(make('legend','Coated boltset mapping profile'),make('p',
+                'Enter the Word studbolt short name and your CAPS code for each title. The reference workbook does not fill these settings.'));
+            function input(label,value,onchange){
+                const wrapper=make('label',label+' '), box=make('input');
+                box.type='text';box.maxLength=12;box.value=value;
+                box.oninput=()=>{onchange(box.value);invalidate();};
+                wrapper.append(box);profile.append(wrapper);
+            }
+            input('Word studbolt short name',selected.studboltCode,v=>selected.studboltCode=v);
+            for(const title of new Set(discovery.matrices.coated.map(t=>t.title)))
+                input(title+' CAPS code',selected.boltCodes[title]??'',v=>selected.boltCodes[title]=v);
+            parent.append(profile);
+        }
         const sch=make('select'), label=make('label','Schedule source ');
         function option(value,label){const o=make('option',label);o.value=value;return o;}
         sch.append(option('','Select the schedule table'));
@@ -193,6 +208,7 @@
             flanges:'Weld-neck and socket-weld flanges use the schedule. Blind, spade, spectacle blind and spacer ring rows leave it blank.',
             fittings:'Butt-weld fittings use the schedule. Socket-weld fittings leave it blank.',
             valves:'Valves use the exact DN and source body/trim description. Pipe schedule and branch fields are not applicable.',
+            coated:'Only explicit coated tables are mapped. Pipe DN and bolt diameter, count and length (mm) are taken from Word. Inch length uses the existing nominal length lookup, not arithmetic rounding. Workbook-only variants remain visible in Verify.',
             thermowell:'Each length row uses its own full MESC and the explicit DN from its title. Named length variants are kept separate. Stem length is shown here and in the audit; CAPS has no stem-length column. Pipe schedule, branch and bolt fields stay blank.',
             reducing:'For scheduled reducing and branch fittings, run and branch schedules are read independently. Socket-weld reducing couplings, inserts and tees leave both blank.'
         };
@@ -227,7 +243,7 @@
             };
             review.append(csv);
             const table=make('table');
-            const shown=family==='reducing'?[5,6,9,12,13,14,15,16,17,18,19,26,28]:[5,6,9,12,13,16,17,26,28];
+            const shown=family==='coated'?[5,6,7,10,20,21,22,23,24,25,26,28]:family==='reducing'?[5,6,9,12,13,14,15,16,17,18,19,26,28]:[5,6,9,12,13,16,17,26,28];
             const header=make('tr');for(const i of shown){const th=make('th',result.columns[i]);th.scope='col';header.append(th);}
             if(family==='thermowell'){const th=make('th','Stem length (mm)');th.scope='col';header.append(th);}
             const sourceHeader=make('th','Word source');sourceHeader.scope='col';header.append(sourceHeader);table.append(header);
@@ -266,7 +282,7 @@
             node.append(make('p',r.accepted.length+' exportable · '+r.issues.length+' issues · '+(out?'CSV downloaded':'CSV not downloaded')));
             r.accepted.forEach(row=>{const found=across.get(row.key)||new Set();found.add(family);across.set(row.key,found);});
             if(!match)continue;
-            node.append(make('p',match.matched+' matched by '+(family==='reducing'?'short name, run DN, branch DN and MESC':'short name, DN and MESC')+' · '+match.missing.length+' missing · '+match.extra.length+
+            node.append(make('p',match.matched+' matched by '+(family==='coated'?'Word variant title, pipe DN and MESC':family==='reducing'?'short name, run DN, branch DN and MESC':'short name, DN and MESC')+' · '+match.missing.length+' missing · '+match.extra.length+
                 ' extra · '+match.conflicts.length+' conflicts · '+match.invalid.length+' invalid or other-class reference rows'+(family==='flanges'?' · '+match.otherScope.length+' Lap Joint rows reserved for their own tab':'')));
             if(family==='misc')node.append(make('p',match.otherScopeKinds.bolting+' boltset and '+
                 match.otherScopeKinds.alternative+' deferred Alternative reference rows excluded; '+
