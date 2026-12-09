@@ -114,3 +114,6 @@
 #caps-find-context h5{margin:0 0 .35rem;font-size:1rem}
 #caps-find-back{margin-top:.55rem}
 .caps-find-target{background:#325080;color:#fff;outline:2px solid #89afff;outline-offset:-2px}
+
+#tab-docx-caps .conversion-step[hidden]{display:none}
+#tab-docx-caps #conversion-show-all{margin-top:.75rem}

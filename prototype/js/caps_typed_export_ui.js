@@ -7,7 +7,7 @@
     const buttons=['caps-typed-csv','caps-typed-xlsx','caps-typed-audit'].map($);
     const wordButton=$('caps-typed-word-review'), originalButton=$('caps-typed-original-review');
     const originalInput=$('caps-original-docx'), linksInput=$('caps-original-links'), originalStatus=$('caps-original-status');
-    const linkAuditButton=$('caps-typed-original-link-audit');
+    const linkAuditButton=$('caps-typed-original-link-audit'), receiptButton=$('caps-typed-receipt'), traceStatus=$('caps-trace-status');
     let linking=false, linkAudit=null;
     function resetLinkAudit(){
         linkAudit=null;linkAuditButton.disabled=true;
@@ -22,7 +22,7 @@
     const publish=()=>document.dispatchEvent(new Event('caps-export-progress'));
     window.CapsExportProgress={get:()=>pending?{
         rows:pending.evidence.accepted.length,rejected:pending.evidence.rejected.length,
-        downloaded:!!pending.evidence.outputs,provisional:pending.evidence.provisional
+        downloaded:!!pending.evidence.outputs,provisional:pending.evidence.provisional,wordReview:!!(pending.wordReview||pending.originalReview)
     }:null, rejectedLayout:()=>checkedLayout};
     const describeMarks=({green,yellow,magenta,unmarked})=>green+' green and '+yellow+' yellow text runs. '+
         magenta+' pink Word-to-HTML omission locations. '+
@@ -33,7 +33,7 @@
     };
     const remove=()=>{
         pending=null;checkedLayout=null;generation++;
-        buttons.forEach(b=>b.disabled=true);wordButton.disabled=true;originalStatus.textContent='';resetLinkAudit();refreshOriginal();
+        buttons.forEach(b=>b.disabled=true);wordButton.disabled=receiptButton.disabled=true;traceStatus.textContent='';originalStatus.textContent='';resetLinkAudit();refreshOriginal();
         message.textContent='Run explicit mapping, then apply the current export profile.';publish();
     };
     const profileEditor=CapsExportProfileUI.attach(panel,remove);
@@ -56,7 +56,8 @@
             if(layout&&layout!==preview.profile)checkedLayout=layout;
             const evidence=await CapsTypedExport.prepare(preview,raw);
             if(attempt!==generation||preview!==CapsMappingUI.get())return;
-            pending={preview,evidence};wordButton.disabled=!matchingWord(pending);refreshOriginal();
+            pending={preview,evidence};wordButton.disabled=!matchingWord(pending);receiptButton.disabled=false;refreshOriginal();
+            traceStatus.textContent='The export audit is ready. Green marks appear only after rows are downloaded.';
             message.textContent=evidence.accepted.length+' rows exportable · '+evidence.rejected.length+' rejected · '+
                 evidence.issues.length+' source issues · '+evidence.unclassifiedTables.length+' unmapped tables. '+
                 (evidence.provisional?'Provisional benchmark output, not approved for production. ':'')+
@@ -83,6 +84,8 @@
             const name=stem+'.'+format;
             download(name,bytes,format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv;charset=utf-8');
             run.evidence.outputs={...run.evidence.outputs,[format]:{file:name,digest,rows:run.evidence.accepted.length}};
+            run.wordReview=run.originalReview=null;
+            traceStatus.textContent='Download a new Word review to include this export.';
             publish();
             if(linkAudit){resetLinkAudit();originalStatus.textContent='Export changed. Download the original Word review again to refresh source links.';}
         }catch(error){if(run===pending)message.textContent=error.message;}
@@ -103,9 +106,11 @@
             if(!current())return;
             const result=await converted.capsHighlighted(transfer,report);
             if(!current())return;
-            const name=original.name.replace(/\.docx$/i,'');
-            download(name+(run.evidence.provisional?'-provisional':'')+'-CAPS-original-review.docx',result.bytes,
-                'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+            const name=original.name.replace(/\.docx$/i,'')+(run.evidence.provisional?'-provisional':'')+'-CAPS-original-review.docx';
+            const digest=await XYInventory.hash(result.bytes);
+            if(!current())return;
+            download(name,result.bytes,'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+            run.originalReview={file:name,digest,counts:result.counts,wordSha:report.revision,htmlSha:report.htmlSha256};
             const count=transfer.linkBreakdown;
             originalStatus.textContent='Original review: '+describeMarks(result.counts)+
                 (outputs?count.direct+' direct, '+count.point+' exact point-range, '+(count.rangeEndpoint+count.rangeInterior)+
@@ -117,6 +122,7 @@
                     provisional:run.evidence.provisional,counts:count,directSources:transfer.exported,derived:transfer.derivedGroups,unresolved:transfer.unresolved};
                 linkAuditButton.disabled=false;
             }
+            publish();
         }catch(error){if(current())originalStatus.textContent=error.message;}
         finally{if(!current()&&run===pending&&!originalStatus.textContent)originalStatus.textContent='Inputs changed; run the original review again.';
             linking=false;refreshOriginal();}
@@ -135,13 +141,42 @@
             if(run.evidence.outputs!==outputs){
                 message.textContent='An export changed while the review was being made. Download the Word review again.';return;
             }
-            download(word.name+(run.evidence.provisional?'-provisional':'')+'-CAPS-transfer-review.docx',
-                result.bytes,'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-            message.textContent='Word review: '+describeMarks(result.counts)+
+            const name=word.name+(run.evidence.provisional?'-provisional':'')+'-CAPS-transfer-review.docx';
+            const digest=await XYInventory.hash(result.bytes);
+            if(run!==pending||word!==matchingWord(run)||run.preview!==CapsMappingUI.get()||run.evidence.outputs!==outputs)return;
+            download(name,result.bytes,'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+            run.wordReview={file:name,digest,counts:result.counts};
+            message.textContent=traceStatus.textContent='Word review: '+describeMarks(result.counts)+
                 (run.evidence.provisional?'CAPS export is provisional. ':'')+
                 (!outputs?'Download CSV or XLSX first to mark exported values green.':'');
-        }catch(error){if(run===pending)message.textContent=error.message;}
+            publish();
+        }catch(error){if(run===pending)traceStatus.textContent=error.message;}
         finally{if(run===pending)wordButton.disabled=!matchingWord(run);}
+    };
+    receiptButton.onclick=async()=>{
+        const run=pending;
+        if(!run||run.preview!==CapsMappingUI.get())return;
+        const outputs=run.evidence.outputs, review=run.wordReview, original=run.originalReview, word=matchingWord(run);
+        const current=()=>pending===run&&run.preview===CapsMappingUI.get()&&run.evidence.outputs===outputs&&run.wordReview===review&&run.originalReview===original&&matchingWord(run)===word;
+        try{
+            const identify=async(file,value)=>({file,digest:await XYInventory.hash(JSON.stringify(value,null,2))});
+            const [mapping,exportAudit,wordAudit]=await Promise.all([
+                identify('caps-mapping-evidence.json',run.preview),
+                identify('CAPS_export_audit.json',run.evidence),
+                word?identify(word.name+'-audit.json',word.report):null
+            ]);
+            if(!current())return;
+            const e=run.evidence;
+            const receipt={schema:'caps-conversion-receipt/v1',wordSha:e.wordSha,htmlSha:e.htmlSha,
+                catalogue:e.db,layout:run.preview.profile,policy:e.policy,
+                scope:run.preview.selections??[run.preview.selection].filter(Boolean),
+                counts:{eligible:e.accepted.length,rejected:e.rejected.length,sourceIssues:e.issues.length,
+                    outsideScope:e.unclassifiedTables.length},
+                provisional:e.provisional,partial:e.partial,audits:{word:wordAudit,mapping,export:exportAudit},
+                outputs:outputs??{},wordReview:review??null,linkedOriginalReview:original??null};
+            download('CAPS_conversion_receipt.json',JSON.stringify(receipt,null,2),'application/json');
+            traceStatus.textContent='Receipt downloaded. It identifies the current source, audits and downloaded files by SHA-256.';
+        }catch(error){if(current())traceStatus.textContent=error.message;}
     };
     buttons[0].onclick=()=>write('csv');
     buttons[1].onclick=()=>write('xlsx');

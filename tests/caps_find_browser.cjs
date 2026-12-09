@@ -14,6 +14,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   });
   await page.goto('http://localhost/Word-to-Table/');
   await page.getByRole('button',{name:'Docx to CAPS conversion'}).click();
+  if(await page.locator('#conversion-show-all').getAttribute('aria-pressed')==='false')await page.locator('#conversion-show-all').click();
 
   const fixture=await page.evaluate(async()=>{
     const zip=new JSZip(),cell=s=>'<w:tc><w:p><w:r><w:t>'+s+'</w:t></w:r></w:p></w:tc>',

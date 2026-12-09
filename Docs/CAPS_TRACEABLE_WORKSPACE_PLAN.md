@@ -27,3 +27,10 @@ Use the current source and HTML hashes, explicit selected table coordinates, cat
 3. Add row/field evidence drill-down and a single downloadable receipt, reusing existing evidence. Verify input changes invalidate only their dependent results.
 4. Replay the real Native Word run in Windows Chrome: zero-export catalogue-missing case, two reviewed matrices, a wrong-revision catalogue, a verified partial export, and the highlighted original reopened. Verify no unchanged text is modified and no green appears before a download. Benchmark-only results remain labeled as such.
 
+
+The first workspace split gives Scope and Resolve separate navigation and moves
+the single shared class and catalogue controls into Resolve. The legacy CAPS
+tab gets those same controls back. Resolve shows per-field failure reasons and
+keeps a recheck action when the catalogue changes. Navigation itself does not
+load a source or replace a reviewed matrix. The default is one step at a time, with an explicit Show all steps option.
+The fifth stage now offers the highlighted original copy and a SHA-256 receipt. The receipt identifies the export, mapping and available Word audits and files downloaded in this session; it does not restore a workspace after reload.

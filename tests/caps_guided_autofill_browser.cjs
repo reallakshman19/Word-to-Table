@@ -17,6 +17,13 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     ['Tables','CAPS','Word/HTML diff','Docx to CAPS conversion']);
   await page.getByRole('button',{name:'Docx to CAPS conversion'}).click();
   assert.equal(await page.locator('#conversion-source-checkpoint').textContent(),'No source audited');
+  const visibleSteps=()=>page.locator('.conversion-step:visible').count();
+  assert.equal(await visibleSteps(),1);
+  assert.equal(await page.locator('#conversion-source').isVisible(),true);
+  await page.locator('a[href="#conversion-map"]').click();
+  assert.equal(await visibleSteps(),1);
+  assert.equal(await page.locator('#conversion-map').isVisible(),true);
+
 
   const zipWord=async (header,extra='')=>await page.evaluate(async ({header,extra})=>{
    const zip=new JSZip(), cell=s=>'<w:tc><w:p><w:r><w:t>'+s+'</w:t></w:r></w:p></w:tc>',
@@ -40,6 +47,9 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
    await page.waitForFunction(()=>!!CapsMappingUI.get());
   };
   const c=page.locator('#conversion-recommended'), ca=page.locator('#caps-word-ca');
+  const scopeLink=page.locator('a[href="#conversion-map"]'), resolveLink=page.locator('a[href="#conversion-resolve"]');
+  const resolveStep=page.locator('#conversion-resolve');
+
   const field=async col=>page.evaluate(c=>CapsMappingUI.get().records[0].fields.find(f=>f.column===c),col);
   const active=()=>page.evaluate(()=>document.activeElement.id);
   await load('blank.docx',await zipWord(''));
@@ -54,6 +64,27 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.equal((await field('Ca (mm)')).status,'unmapped');
   assert.match(await c.textContent(),/Confirm corrosion allowance/);
   await c.click();assert.equal(await active(),'caps-word-ca');
+  assert.equal(await resolveLink.getAttribute('aria-current'),'step');
+  assert.equal(await visibleSteps(),1);
+  assert.equal(await resolveStep.isVisible(),true);
+  assert.equal(await page.locator('#conversion-map').isVisible(),false);
+
+  assert.equal(await resolveStep.locator('#caps-word-ca').count(),1);
+  assert.equal(await resolveStep.locator('#caps-map-db').count(),1);
+  assert.equal(await page.locator('#conversion-map #caps-map-db').count(),0);
+  const mappedScope=await page.evaluate(()=>JSON.stringify(CapsMappingUI.get().selection));
+  await scopeLink.click();
+  assert.equal(await scopeLink.getAttribute('aria-current'),'step');
+  await resolveLink.click();
+  assert.equal(await page.evaluate(()=>JSON.stringify(CapsMappingUI.get().selection)),mappedScope);
+  await resolveStep.locator('#conversion-data-details summary').first().click();
+  const caException=resolveStep.getByText('Ca (mm): 1 row.',{exact:true});
+  await caException.click();
+  assert.match(await caException.locator('..').textContent(),/No source or binding established: 1 row/);
+  await page.locator('#conversion-show-all').click();
+  assert.equal(await visibleSteps(),5);
+
+
   // Record an explicit manual zero; the other unit must resolve exactly.
   await ca.fill('0');await map();
   assert.equal((await field('Ca (mm)')).evidence.origin,'user entry');
@@ -81,7 +112,17 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.equal(await page.locator('#conversion-export-checkpoint').textContent(),'0 exportable · 1 rejected');
   await exportNext.click();assert.equal(await active(),'caps-map-db');
   assert.match(await page.locator('#conversion-export-guide').textContent(),/^0 of 1 checked rows.*No component catalogue/);
-  await page.locator('#conversion-export-secondary').click();assert.equal(await active(),'caps-typed-audit');
+  await page.locator('#conversion-export-secondary').click();
+  assert.equal(await page.locator('a[href="#conversion-trace"]').getAttribute('aria-current'),'step');
+  const receiptDownload=page.waitForEvent('download');
+  await page.locator('#caps-typed-receipt').click();
+  const zeroReceipt=JSON.parse(fs.readFileSync(await(await receiptDownload).path(),'utf8'));
+  assert.deepEqual(zeroReceipt.outputs,{});
+  assert.equal(zeroReceipt.counts.eligible,0);
+  assert.equal(zeroReceipt.counts.rejected,1);
+  const auditDownload=page.waitForEvent('download');
+  await page.locator('#caps-typed-audit').click();
+  assert.equal(zeroReceipt.audits.export.digest,require('node:crypto').createHash('sha256').update(fs.readFileSync(await(await auditDownload).path())).digest('hex'));
 
   const makeCatalog=async (revision,duplicate=false)=>await page.evaluate(({revision,duplicate})=>{
     const p=CapsMappingUI.get(), r=p.records[0], columns=CapsExplicit.profiles['caps-30'];
@@ -133,7 +174,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await exportNext.click();assert.equal(await active(),'caps-typed-xlsx');
   const download=page.waitForEvent('download');
   await page.locator('#caps-typed-csv').click();
-  const [columns,values]=fs.readFileSync(await(await download).path(),'utf8').trim().split(/\r?\n/).map(line=>line.split(',').map(v=>v.replace(/^"|"$/g,'')));
+  const csvBytes=fs.readFileSync(await(await download).path());
+  const [columns,values]=csvBytes.toString('utf8').trim().split(/\r?\n/).map(line=>line.split(',').map(v=>v.replace(/^"|"$/g,'')));
   assert.equal(values.length,30);
   for(const [column,value] of Object.entries({'Class number':'T100','Rev.':'L','Ca (mm)':'0','Ca (in)':'0',Rating:'150','Short name':'TEST','MESC number':'0123456031'}))
     assert.equal(values[columns.indexOf(column)],value,column);
@@ -151,8 +193,23 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   for(const [column,value] of Object.entries({'Class number':'T100','Rev.':'L','Ca (mm)':'0','Ca (in)':'0',Rating:'150','Short name':'TEST','MESC number':'0123456031'}))
     assert.equal(cells[1][cells[0].indexOf(column)],value,column+' XLSX');
 
+  const wordDownload=page.waitForEvent('download');
+  await page.locator('#caps-typed-word-review').click();
+  const wordBytes=fs.readFileSync(await(await wordDownload).path());
+  const finalReceiptDownload=page.waitForEvent('download');
+  await page.locator('#caps-typed-receipt').click();
+  const receipt=JSON.parse(fs.readFileSync(await(await finalReceiptDownload).path(),'utf8'));
+  const digest=bytes=>require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  assert.equal(receipt.outputs.csv.digest,digest(csvBytes));
+  assert.equal(receipt.outputs.xlsx.digest,digest(Buffer.from(book,'base64')));
+  assert.equal(receipt.wordReview.digest,digest(wordBytes));
+  assert.ok(receipt.wordReview.counts.green>0);
+  assert.equal(receipt.counts.eligible,1);
+  assert.equal(await page.locator('#conversion-trace-checkpoint').textContent(),'Word review downloaded');
+
   await load('inch.docx',await zipWord('0.125 in'));await map();
   assert.equal(await page.locator('#conversion-export-checkpoint').textContent(),'Not checked');
+  assert.equal(await page.locator('#caps-typed-receipt').isDisabled(),true);
   assert.equal(await ca.inputValue(),'0.125');
   assert.equal(await page.locator('#caps-word-ca-unit').inputValue(),'in');
   assert.equal((await field('Ca (mm)')).value,3.175);
@@ -199,12 +256,23 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.deepEqual(await codes(),['0123456031','1123456032']);
   await attach({schema:'caps-db/v2',classId:'T100',revision:'L',version:'T2',authority:'Browser fixture',rows:[selection,second]});
   assert.match(await page.locator('#caps-map-saved').textContent(),/^2 reviewed selections/);
+  await scopeLink.click();
+  assert.match(await page.locator('#caps-map-saved').textContent(),/^2 reviewed selections/);
+  await resolveLink.click();
+  assert.equal(await page.locator('#conversion-resolve-checkpoint').textContent(),'Recheck needed');
+
   assert.equal(await page.evaluate(()=>CapsMappingUI.get()),null);
   await recheck.click();
   assert.deepEqual(await codes(),['0123456031','1123456032']);
   assert.deepEqual(await page.evaluate(()=>CapsMappingUI.get().records.map(r=>r.fields.find(f=>f.column==='Short name').value)),['NEW-1','NEW-2']);
+  assert.equal(await active(),'conversion-data-heading');
   await attachRaw(Buffer.from('{'));
   await page.waitForFunction(()=>document.getElementById('caps-catalog-import-status').textContent.startsWith('Catalogue not loaded.'));
+  assert.deepEqual(await codes(),['0123456031','1123456032']);
+  await page.locator('#xy-tab-caps').click();
+  assert.equal(await page.locator('#caps-map-form #caps-map-db').count(),1);
+  await page.locator('#xy-tab-docx-caps').click();
+  assert.equal(await page.locator('#conversion-resolve #caps-map-db').count(),1);
   assert.deepEqual(await codes(),['0123456031','1123456032']);
   assert.deepEqual(errors,[]);
   console.log('Guided CAPS: checked source identity, no invented zero, manual and Word allowance, scope mismatch, duplicate catalog, typed CSV, conflicts, rounding, and mobile focus.');
