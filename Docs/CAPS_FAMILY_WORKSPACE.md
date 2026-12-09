@@ -3,7 +3,7 @@
 The existing Docx to CAPS conversion tab opens with three steps: DOCX → HTML, HTML → CAPS and Verify. **Open advanced mapping** retains the earlier workflows, including manual mappings and the broader typed catalogue/profile path.
 
 1. Convert the DOCX. The shared Word preservation converter builds structured HTML and the source audit.
-2. In HTML → CAPS, choose Pipe, Flanges, Fittings or Reducing Fittings. Check the proposed Word tables and the DN schedule table, choose the corrosion allowance precision if the inch representation is not exact, and select **Review mapped rows**. The table witnesses, rejected cells and explicit exclusions are available before CSV download.
+2. In HTML → CAPS, choose Pipe, Flanges, Fittings, Reducing Fittings or Valves. Check the proposed Word tables and the DN schedule table, choose the corrosion allowance precision if the inch representation is not exact, and select **Review mapped rows**. The table witnesses, rejected cells and explicit exclusions are available before CSV download.
 3. Download the family CSV. The 30-column family profile preserves the benchmark layout. Unprovided optional application, material and component codes are blank, not copied from a reference workbook. Other unimplemented families are shown without a download button.
 4. In Verify, optionally select a one-sheet 30-column XLSX reference. This read-only comparison reports matched keys, field differences, revision mismatches, unmatched rows, and cross-family duplicates. A separate audit receipt records source/HTML/reference/CSV identities and row provenance. A highlighted original Word copy uses green for exact exported source cells, yellow for preserved but not directly exported runs, and pink for Word-to-HTML omissions.
 
@@ -17,3 +17,7 @@ The real 11502 pair has a source-to-reference revision difference (P versus N). 
 - Reducing Fittings reads preserved tables with explicit Run × Branch columns or Branch / Run min. / Run max. columns and exact MESCs. The key includes **both** run DN and branch DN. Each matrix is processed independently and duplicates are reported, not overwritten.
 - True ranges are not expanded unless the user enables **Expand run ranges using only the DNs listed in the selected schedule table**. The explicit series must include both bounds; it is not an integer sweep. The receipt retains bounds, audit cell identities, and the selected series. Point ranges retain their single value without expansion.
 - Applicable schedules are looked up separately for run and branch. Socket-weld reducing couplings, inserts and tees leave both schedule fields blank. Confirmed direct Word values can be green; an expanded run value is not marked as an exact transfer from a range boundary.
+
+## Valves
+
+The Valves tab converts the preserved Valves DN/MESC matrices and joins a unique description and DN to the valve definitions within the same Standard or Alternative source scope. This keeps equal-looking descriptions at different DNs, and threaded versus socket-weld variants, distinct. The source material cell is emitted as written, including body/trim spacing and line breaks. The 30-column profile leaves branch, schedule, bolt, and unavailable optional code fields blank. The reference workbook is only used for Verify; it does not supply any output values.

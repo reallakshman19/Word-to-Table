@@ -100,7 +100,7 @@
     function initial(family){
         return {matrixIds:discovery.matrices[family].map(t=>t.id),
             contextIds:discovery.contexts.filter(t=>t.family===family).map(t=>t.id),
-            scheduleId:discovery.schedules.length===1?discovery.schedules[0].id:'',
+            scheduleId:family!=='valves'&&discovery.schedules.length===1?discovery.schedules[0].id:'',
             inchesPlaces:null,expandRanges:false};
     }
     function renderEditor(){
@@ -140,7 +140,7 @@
         function option(value,label){const o=make('option',label);o.value=value;return o;}
         sch.append(option('','Select the schedule table'));
         discovery.schedules.forEach(t=>sch.append(option(t.id,'Table '+t.number+' · DN and Schedule')));
-        sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();};label.append(sch);parent.append(label);
+        sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();};label.append(sch);if(family!=='valves')parent.append(label);
         if(family==='reducing'){
             const expand=make('input');expand.type='checkbox';expand.checked=selected.expandRanges;
             const policy=make('label');policy.append(expand,' Expand run ranges using only the DNs listed in the selected schedule table');
@@ -156,6 +156,7 @@
             pipe:'Each pipe uses the selected schedule at its exact DN.',
             flanges:'Weld-neck and socket-weld flanges use the schedule. Blind, spade, spectacle blind and spacer ring rows leave it blank.',
             fittings:'Butt-weld fittings use the schedule. Socket-weld fittings leave it blank.',
+            valves:'Valves use the exact DN and source body/trim description. Pipe schedule and branch fields are not applicable.',
             reducing:'For scheduled reducing and branch fittings, run and branch schedules are read independently. Socket-weld reducing couplings, inserts and tees leave both blank.'
         };
         parent.append(make('p',guidance[family]+' Application, material and component codes are not taken from the reference.'));

@@ -7,6 +7,7 @@ const CapsFamily = (() => {
         pipe: { title: 'Pipe', matrix: 'Pipes', group: 'PI' },
         flanges: { title: 'Flanges', matrix: 'Flanges', group: 'FL' },
         fittings: { title: 'Fittings', matrix: 'Fittings', group: 'FI' },
+        valves: { title: 'Valves', matrix: 'Valves', group: 'VS' },
         reducing: { title: 'Reducing Fittings', group: 'RF' }
     });
     const columns = Object.freeze([
@@ -45,7 +46,7 @@ const CapsFamily = (() => {
             if(rows.length===1&&rows[0].length===1&&first){
                 if(/^ALTERNATIVE (?:COMPONENT MATERIAL DESCRIPTION|PIPING COMPONENTS|REDUCING\/(?:PIPING|BRANCH) COMPONENTS)\b/i.test(first))section='Alternative';
                 else if(/^(?:PIPING COMPONENTS|REDUCING\/(?:PIPING|BRANCH) COMPONENTS)$/i.test(first))section='Standard';
-                heading=/^(?:pipes?|flanges|fittings|reducing fittings|table of schedules)$/i.test(first)?first:'';
+                heading=/^(?:pipes?|flanges|fittings|valves|reducing fittings|table of schedules)$/i.test(first)?first:'';
             }
             const reducing=reducingLayout(rows);
             if(reducing)matrices.reducing.push({id:table.id,number:table.number,
@@ -62,7 +63,7 @@ const CapsFamily = (() => {
                 const body=first==='Table of Schedules'?tables[i]:rows.length===1?tables[i+1]:tables[i];
                 if(body?.rows.length)schedules.push({id:body.table.id,number:body.table.number,start:body===tables[i]?(first==='Table of Schedules'?2:1):0});
             }
-            const contextFamily={pipe:'pipe',pipes:'pipe',flanges:'flanges',fittings:'fittings','reducing fittings':'reducing'}[heading.toLowerCase()];
+            const contextFamily={pipe:'pipe',pipes:'pipe',flanges:'flanges',fittings:'fittings',valves:'valves','reducing fittings':'reducing'}[heading.toLowerCase()];
             if(contextFamily&&rows.some(row=>row.length===4&&
                 /^[A-Z0-9]{2,12}$/.test(val(row,0))&&/^DN \d+-\d+$/.test(val(row,2)))){
                 contexts.push({family:contextFamily,id:table.id,number:table.number,title:heading,section});
@@ -76,6 +77,8 @@ const CapsFamily = (() => {
     const rowKey=(family,short,run,branch,mesc)=>JSON.stringify(family==='reducing'?[short,+run,+branch,mesc]:[short,+run,mesc]);
     function scheduleRule(family,description){
         if(family==='pipe')return true;
+        // The valve profile has one nominal size and no pipe-schedule fields.
+        if(family==='valves')return false;
         if(family==='flanges'){
             if(/^(?:WN|FLANGE SW)\s/.test(description))return true;
             if(/^(?:BLIND FLANGE|SPECTACLE BLIND|SPADE|SPACER RING)\s/.test(description))return false;
@@ -142,13 +145,14 @@ const CapsFamily = (() => {
             }
             if(!classMaterial||!rating||!allowance||caIn===null){issue('Class fields are unresolved.');return;}
             const sv=needsSchedule?sch[0].value:null, bv=needsSchedule&&branch!==null?bsch[0].value:null;
+            const material=family==='valves'?x.from[3].text:x.mat;
             const output=[identity.classId,classMaterial,Number(allowance.mm),caIn,rating.rating,identity.classRevision,
                 x.short,null,null,description,null,traits.group,+d,npsByDn[d],branch===null?null:+branch,
-                branch===null?null:npsByDn[branch],sv,sv,bv,bv,null,null,null,null,null,null,mesc,null,x.mat,null];
+                branch===null?null:npsByDn[branch],sv,sv,bv,bv,null,null,null,null,null,null,mesc,null,material,null];
             const direct=[identity.sources.classId,identity.sources.classRevision,materialCell.headingFact,
                 x.from[0]?.fact,x.from[3]?.fact,descriptionFact??x.from[1]?.fact,runFact,branchFact,
                 m.kind!=='wide'?codeFact:null,needsSchedule?sch[0].from?.fact:null,
-                needsSchedule&&branch!==null?bsch[0].from?.fact:null].filter(f=>f&&f.raw&&normalize(f.raw)===f.raw);
+                needsSchedule&&branch!==null?bsch[0].from?.fact:null].filter(f=>f&&f.raw&&(normalize(f.raw)===f.raw||family==='valves'&&f===x.from[3].fact&&f.raw===material));
             rows.push({key:rowKey(family,x.short,d,branch,mesc),cells:output,at,
                 context:{table:x.table,row:x.row,section:m.section},direct,
                 derived:{...derivation,range:x.from[2]?.fact,classMaterial:materialCell.headingFact,rating:rating.source,
