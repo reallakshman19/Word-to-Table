@@ -13,7 +13,10 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
      contentType:f.endsWith('.js')?'application/javascript':f.endsWith('.css')?'text/css':'text/html'}):r.fulfill({status:404});
   });
   await page.goto('http://localhost/Word-to-Table/');
+  assert.deepEqual(await page.locator('.xy-tabs .xy-tab').allTextContents(),
+    ['Tables','CAPS','Word/HTML diff','Docx to CAPS conversion']);
   await page.getByRole('button',{name:'Docx to CAPS conversion'}).click();
+  assert.equal(await page.locator('#conversion-source-checkpoint').textContent(),'No source audited');
 
   const zipWord=async (header,extra='')=>await page.evaluate(async ({header,extra})=>{
    const zip=new JSZip(), cell=s=>'<w:tc><w:p><w:r><w:t>'+s+'</w:t></w:r></w:p></w:tc>',
@@ -41,6 +44,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   const active=()=>page.evaluate(()=>document.activeElement.id);
   await load('blank.docx',await zipWord(''));
   await map();
+  assert.equal(await page.locator('#conversion-source-checkpoint').textContent(),'Word audited');
+  assert.equal(await page.locator('#conversion-map-checkpoint').textContent(),'1 candidate');
   assert.equal(await ca.inputValue(),'');
   assert.equal((await field('Class number')).value,'T100');
   assert.equal((await field('Rev.')).value,'L');
@@ -73,6 +78,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await exportNext.click();assert.equal(await active(),'caps-typed-prepare');
   await page.locator('#caps-typed-prepare').click();
   await page.waitForFunction(()=>!document.getElementById('caps-typed-audit').disabled);
+  assert.equal(await page.locator('#conversion-export-checkpoint').textContent(),'0 exportable · 1 rejected');
   await exportNext.click();assert.equal(await active(),'caps-map-db');
   assert.match(await page.locator('#conversion-export-guide').textContent(),/^0 of 1 checked rows.*No component catalogue/);
   await page.locator('#conversion-export-secondary').click();assert.equal(await active(),'caps-typed-audit');
@@ -132,6 +138,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   for(const [column,value] of Object.entries({'Class number':'T100','Rev.':'L','Ca (mm)':'0','Ca (in)':'0',Rating:'150','Short name':'TEST','MESC number':'0123456031'}))
     assert.equal(values[columns.indexOf(column)],value,column);
 
+  assert.equal(await page.locator('#conversion-export-checkpoint').textContent(),'1 row downloaded');
   await exportNext.click();assert.equal(await active(),'caps-typed-word-review');
   const xlsxDownload=page.waitForEvent('download');
   await page.locator('#caps-typed-xlsx').click();
@@ -145,6 +152,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     assert.equal(cells[1][cells[0].indexOf(column)],value,column+' XLSX');
 
   await load('inch.docx',await zipWord('0.125 in'));await map();
+  assert.equal(await page.locator('#conversion-export-checkpoint').textContent(),'Not checked');
   assert.equal(await ca.inputValue(),'0.125');
   assert.equal(await page.locator('#caps-word-ca-unit').inputValue(),'in');
   assert.equal((await field('Ca (mm)')).value,3.175);

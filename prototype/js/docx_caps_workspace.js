@@ -8,9 +8,9 @@
         <p>Review what Word contributed, map the fields explicitly, then export CAPS and its audit.</p>
         <button type="button" id="conversion-open">Choose Word document</button>
         <nav aria-label="Conversion steps" class="conversion-steps">
-          <a href="#conversion-source">1. Review Word</a>
-          <a href="#conversion-map" aria-current="step">2. Map to CAPS</a>
-          <a href="#conversion-export">3. Export and verify</a>
+          <a href="#conversion-source">1. Review Word<span id="conversion-source-checkpoint"></span></a>
+          <a href="#conversion-map" aria-current="step">2. Map to CAPS<span id="conversion-map-checkpoint"></span></a>
+          <a href="#conversion-export">3. Export and verify<span id="conversion-export-checkpoint"></span></a>
         </nav>
       </header>
       <section id="conversion-source" class="conversion-step">
@@ -146,6 +146,13 @@
         $('conversion-continue').disabled=sourceReady.disabled;
         const preview=CapsMappingUI.get(),ready=!!preview;
         const gaps=renderDataCheck(preview), state=CapsMappingUI.progress(), csv=$('caps-typed-csv'), audit=$('caps-typed-audit');
+        const word=WordPreservationUI.get(), mappingSource=CapsMappingUI.findSource(), checked=CapsExportProgress.get();
+        const sameSource=!mappingSource||word?.report.revision===mappingSource.revision&&word?.report.htmlSha256===mappingSource.htmlSha256;
+        $('conversion-source-checkpoint').textContent=word&&sameSource?'Word audited':state.source?'HTML + audit loaded':'No source audited';
+        $('conversion-map-checkpoint').textContent=ready?preview.records.length+(preview.records.length===1?' candidate':' candidates'):state.selected?'Selection not mapped':state.source?'Choose a section':'No mapping';
+        const exported=checked?.downloaded?checked.rows+(checked.rows===1?' row downloaded':' rows downloaded')+
+            (checked.rejected?' · '+checked.rejected+' rejected':''):checked?checked.rows+' exportable · '+checked.rejected+' rejected':'Not checked';
+        $('conversion-export-checkpoint').textContent=exported+(checked?.provisional?' · Benchmark only':'');
         const summary=$('conversion-export-readiness');
         if(!ready){
             summary.textContent=state.selected?'Convert the current selection to see which rows are ready.':
