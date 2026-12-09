@@ -3,8 +3,8 @@ const CapsFamilyVerify = (() => {
     'use strict';
     const norm = v => String(v??'').trim().replace(/\s+/g,' ');
     const headings = CapsFamily.columns;
-    const key = (family,row) => family==='coated'?CapsFamily.boltKey(norm(row[10]),norm(row[20]),norm(row[26])):CapsFamily.rowKey(family,norm(row[6]),norm(row[12]),norm(row[14]),norm(row[26]));
-    const valid = (family,row) => row.length===headings.length&&norm(row[6])&&/^[1-9]\d*$/.test(norm(row[family==='coated'?20:12]))&&
+    const key = (family,row) => CapsFamily.isBoltFamily(family)?CapsFamily.boltKey(family,norm(row[10]),norm(row[20]),norm(row[26])):CapsFamily.rowKey(family,norm(row[6]),norm(row[12]),norm(row[14]),norm(row[26]));
+    const valid = (family,row) => row.length===headings.length&&norm(row[6])&&/^[1-9]\d*$/.test(norm(row[CapsFamily.isBoltFamily(family)?20:12]))&&
         /^\d{10}$/.test(norm(row[26]))&&(family!=='reducing'||/^[1-9]\d*$/.test(norm(row[14])));
     const numColumns = new Set([0,2,3,4,12,14,20,23,24,25]);
     const optional = new Set([8,27,29]);
@@ -14,7 +14,7 @@ const CapsFamilyVerify = (() => {
         const expected=new Map(), invalid=[], otherScope=[], otherScopeKinds={bolting:0,alternative:0}, unclassified=[];
         for(const row of reference.rows){
             if(norm(row.cells[11])!==wanted)continue;
-            if(result.family==='coated'&&!CapsFamily.coatedTitle(norm(row.cells[10])))continue;
+            if(CapsFamily.isBoltFamily(result.family)&&CapsFamily.boltFamilyForTitle(norm(row.cells[10]))!==result.family)continue;
             if(result.family==='flanges'&&/^LAP JOINT FLANGE(?:\s|$)/i.test(norm(row.cells[9]))){otherScope.push(row.number);continue;}
             if(result.family==='misc'){
                 const desc=norm(row.cells[9]);
