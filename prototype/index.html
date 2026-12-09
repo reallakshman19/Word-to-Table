@@ -256,6 +256,11 @@
         <label id="caps-preset-section-label" hidden>Matching section <select id="caps-preset-section"></select></label>
         <p id="caps-preset-result" role="status"></p>
       </div>
+      <section id="caps-mapping-overview" class="caps-source-card" aria-labelledby="caps-mapping-overview-heading">
+        <h4 id="caps-mapping-overview-heading">Mapping selection</h4>
+        <p id="caps-mapping-overview-values" role="status"></p>
+        <p id="caps-mapping-overview-action"></p>
+      </section>
       <section id="caps-table-preview" class="caps-table-preview" aria-labelledby="caps-table-preview-heading" hidden>
         <h4 id="caps-table-preview-heading">Selected Word table preview</h4>
         <p id="caps-table-preview-summary" role="status"></p>
@@ -273,7 +278,7 @@
         </div>
       </section>
       <details id="caps-matrix-settings" open>
-        <summary>View or edit mapping fields</summary>
+        <summary>Edit mapping</summary>
         <div class="caps-map-fields">
       <label>CAPS layout <select required name="profile" id="caps-map-profile"><option value="caps-30" selected>30 columns</option><option value="caps-28">28 columns (no Ca in or Rating)</option></select></label>
       <label>Source layout <select name="sourceMode"><option value="matrix">Single-DN suffix matrix</option><option value="pair">Run and branch DN</option><option value="range">Branch and run range</option><option value="bolt">Bolt set</option><option value="thermowell">Thermowell lengths</option><option value="assembly">Assembly uses</option></select></label>

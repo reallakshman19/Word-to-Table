@@ -50,10 +50,47 @@ const CapsMappingUI = (() => {
         tableSummary=$('caps-table-preview-summary'), back=$('caps-table-preview-previous'), forward=$('caps-table-preview-next'),
         jump=$('caps-table-preview-mapped');
     const previewPageSize=12;
-    let previewOffset=0;
+    let previewOffset=0, presetScope=null;
+    const scopeFields=[...mappingSettings.querySelectorAll('input, select')];
+    const scopeSnapshot=()=>JSON.stringify(scopeFields.filter(field=>!field.disabled).map(field=>[field.name||field.id,field.value]));
+    function renderScope(){
+        const values=$('caps-mapping-overview-values'), action=$('caps-mapping-overview-action');
+        const selected=source?.tables.find(t=>t.id===table.value);
+        const needsChoice=presetChoices.length>1&&!sectionChoice.value;
+        if(!selected){
+            values.textContent='No Word section selected.';
+            action.textContent=needsChoice?'Choose a Matching section to fill its layout, table, rows and columns.':
+                'Choose a recommended preset, or pick a physical table under Edit mapping.';
+            return;
+        }
+        const mode=form.elements.namedItem('sourceMode');
+        const first=whole(value('firstRow')),last=whole(value('lastRow')), matrix=mode.value==='matrix';
+        const codeStart=whole(value(matrix?'firstSizeColumn':'mescColumn'));
+        const codeEnd=matrix?whole(value('lastSizeColumn')):codeStart;
+        const sourceLayout=mode.selectedOptions[0]?.textContent||'Layout not set';
+        const rows=first!==null&&last!==null&&first<=last&&last<=selected.rows.length?'Rows '+first+'–'+last:'Rows need review';
+        const mesc=codeStart!==null&&codeEnd!==null&&codeStart<=codeEnd
+            ?(matrix?'MESC suffix column':'MESC column')+(codeStart===codeEnd?' '+codeStart:'s '+codeStart+'–'+codeEnd)
+            :'MESC column not set';
+        const prefix=presetScope?.tableId===selected.id
+            ?(presetScope.fields===scopeSnapshot()?'Preset-filled':'Preset with edits'):'Current selection';
+        values.textContent=[prefix,sourceLayout,'Table '+selected.number,rows,mesc].join(' · ');
+        if(needsChoice){
+            action.textContent='Choose a Matching section or finish the mapping manually.';
+            return;
+        }
+        const invalid=scopeFields.filter(field=>!field.disabled&&!field.validity.valid).map(field=>
+            [...(field.labels?.[0]?.childNodes||[])].filter(n=>n.nodeType===3).map(n=>n.textContent.trim()).join(' ').trim()
+            ||'Mapping field');
+        action.textContent=invalid.length?'Needs input: '+[...new Set(invalid)].join(', ')+'. Open Edit mapping.':
+            rows==='Rows need review'?'Check the first and last data rows in Edit mapping.':
+            matrix&&codeStart!==null&&codeEnd!==null&&codeStart>codeEnd?'Check the first and last MESC suffix columns in Edit mapping.':
+            'Review the preview, then convert this section to CAPS.';
+    }
     const whole=s=>/^\d+$/.test(s??'')&&Number(s)>0?Number(s):null;
     function renderTable(reset=false){
         if(reset)previewOffset=0;
+        renderScope();
         const selected=source?.tables.find(t=>t.id===table.value);
         tablePreview.hidden=!selected;
         tableHead.replaceChildren();tableBody.replaceChildren();
@@ -103,7 +140,7 @@ const CapsMappingUI = (() => {
     function clearResult(){clearRecheck();result=null;$('caps-map-evidence').disabled=true;preview.replaceChildren();document.dispatchEvent(new Event('caps-mapping-invalidated'));}
     const changed=()=>{sourcePreset=null;clearResult();if(source)message.textContent='Ready to preview the current settings.';};
     function sourceControls(s) {
-        saved.length=0;showSaved();source=s;form.hidden=!s?.tables.length;mappingSettings.open=true;
+        saved.length=0;showSaved();presetScope=null;source=s;form.hidden=!s?.tables.length;mappingSettings.open=true;
         recipes=[];++recipeAttempt;presetChoices=[];userTable='';sectionLabel.hidden=true;
         presetFile.value='';
         clearSuggested();
@@ -180,7 +217,7 @@ const CapsMappingUI = (() => {
         ++sourceVersion;liveRun=null;sourceControls(null);
         sourceState.textContent=message.textContent='Load the matching HTML and audit files.';
     });
-    $('caps-map-profile').onchange=()=>{updateLayout();refreshBindings();};
+    $('caps-map-profile').onchange=()=>{updateLayout();refreshBindings();renderScope();};
     $('caps-map-db').onchange=async e=>{
         const f=e.target.files[0],token=++dbVersion,currentSource=source;
         e.target.value='';
@@ -237,6 +274,7 @@ const CapsMappingUI = (() => {
         }
         changed();
         if(['firstRow','lastRow','firstSizeColumn','lastSizeColumn','mescColumn','sourceMode'].includes(e.target.name))renderTable();
+        else if(mappingSettings.contains(e.target))renderScope();
     }
     for(const host of [form,...resolutionGroups])host.addEventListener('input',mappingInput);
     const classFields=$('caps-class-fields');
@@ -371,11 +409,10 @@ const CapsMappingUI = (() => {
         }
         updateLayout();refreshPresets();refreshBindings();changed();
         sourcePreset={evidence,tableId:rule.tableId,revision:source.revision};
+        presetScope={tableId:rule.tableId,fields:scopeSnapshot()};
         renderTable(true);
         mappingSettings.open=[...mappingSettings.querySelectorAll('[required]')].some(field=>!field.disabled&&!field.value);
-        const missing=rule.mode==='range'&&!rule.runSizes?' Enter the run DN series before converting.':' Review the fields and click Convert this section to CAPS.';
-        const t=source.tables.find(x=>x.id===rule.tableId);
-        presetResult.textContent=evidence+': Table '+t.number+', rows '+rule.firstRow+' to '+rule.lastRow+'.'+missing;
+        presetResult.textContent=evidence+'.';
     }
     function choiceName(candidate){
         const {rule}=candidate,t=source.tables.find(x=>x.id===rule.tableId);
@@ -384,7 +421,7 @@ const CapsMappingUI = (() => {
             (rule.family?' · '+rule.family:'')+(t.title?' · '+t.title.trim().slice(0,65):'');
     }
     function suggest(mode,variant,within=userTable){
-        sectionLabel.hidden=true;presetChoices=[];
+        sectionLabel.hidden=true;presetChoices=[];presetScope=null;
         if(!source){presetResult.textContent='Load a Word conversion before filling preset values.';return;}
         const applicable=recipes.filter(({rule})=>rule.mode===mode&&(mode!=='bolt'||(rule.variantSource||'column')===variant));
         let available=applicable.length?applicable:CapsSectionPresets.detect(source,mode,variant);
@@ -413,13 +450,14 @@ const CapsMappingUI = (() => {
         sectionChoice.replaceChildren();option(sectionChoice,'Choose a section','');
         available.forEach((candidate,i)=>option(sectionChoice,choiceName(candidate),String(i+1)));
         sectionLabel.hidden=false;presetResult.textContent=available.length+' matching sections. Choose one to fill its fields.';
+        renderScope();
     }
     sectionChoice.onchange=()=>{
         const v=presetChoices[Number(sectionChoice.value)-1];
         if(v&&source)applySection(v);
     };
     table.addEventListener('change',()=>{
-        userTable=table.value;
+        userTable=table.value;presetScope=null;
         if(activePreset)suggest(...activePreset,userTable);
         else renderTable(true);
     });
@@ -472,7 +510,7 @@ const CapsMappingUI = (() => {
             revision:value('classRevision'),authority:value('classAuthority'),version:value('classVersion'),
             caMm:value('classCa')||null,rating:value('ratingValue')||null,caInPlaces:places===''?null:Number(places)});
     }
-    for(const n of ['sourceMode','variantSource'])named(n).onchange=()=>{activePreset=null;sectionLabel.hidden=true;presetChoices=[];presetResult.textContent='';updateLayout();refreshPresets();};
+    for(const n of ['sourceMode','variantSource'])named(n).onchange=()=>{activePreset=null;sectionLabel.hidden=true;presetChoices=[];presetResult.textContent='';updateLayout();refreshPresets();renderTable();};
     $('caps-class-enabled').onchange=()=>{updateLayout();refreshBindings();};
     $('caps-class-download').onclick=()=>{
         try{
