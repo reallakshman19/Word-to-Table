@@ -11,6 +11,7 @@ const CapsFamily = (() => {
         misc: { title: 'Miscellaneous', matrix: 'Miscellaneous', group: 'OT', sections: ['Standard'] },
         thermowell: { title: 'Flanged Thermowells', group: 'LI', sections: ['Standard'] },
         coated: { title: 'Coated Boltsets', group: 'OT', sections: ['Standard'] },
+        standard: { title: 'Standard Boltsets', group: 'OT', sections: ['Standard'] },
         reducing: { title: 'Reducing Fittings', group: 'RF' }
     });
     const columns = Object.freeze([
@@ -49,10 +50,12 @@ const CapsFamily = (() => {
     }
     const thermowellHeader=row=>row?.length===2&&/^Length\s*\(\s*mm\s*\)$/i.test(val(row,0))&&
         /^MESC(?:\s+(?:number|no\.?))?$/i.test(val(row,1));
-    const coatedTitle=value=>/^Coated boltset\b/i.test(value);
+    const isBoltFamily=family=>family==='coated'||family==='standard';
+    const boltFamilyForTitle=value=>/^Coated boltset\b/i.test(value)?'coated':
+        /^(?:Std|Standard) boltset\b/i.test(value)?'standard':null;
     const boltHeader=row=>row?.length===6&&['dn','nr','inch','x','mm','mesc number'].every((v,i)=>val(row,i).toLowerCase()===v);
     const boltCode=value=>/^[A-Z0-9]{2,12}$/.test(value);
-    const boltKey=(title,pipeDn,mesc)=>JSON.stringify(['coated',normalize(title).toLowerCase(),+pipeDn,mesc]);
+    const boltKey=(family,title,pipeDn,mesc)=>JSON.stringify([family,normalize(title).toLowerCase(),+pipeDn,mesc]);
     function discover(source) {
         const tables=readTables(source);
         const matrices=Object.fromEntries(Object.keys(families).map(k=>[k,[]])), contexts=[], schedules=[];
@@ -60,13 +63,14 @@ const CapsFamily = (() => {
         let heading='', section='Standard', underBolting=false;
         for(const [i,{table,rows}] of tables.entries()){
             const first=normalize(rows[0]?.[0]?.heading), second=val(rows[0],1);
+            const boltFamily=boltFamilyForTitle(first);
             if(rows.length===1&&rows[0].length===1&&first){
-                if(!coatedTitle(first)&&!/^Std boltset\b/i.test(first))underBolting=/^BOLTING$/i.test(first);
+                if(!boltFamily)underBolting=/^BOLTING$/i.test(first);
                 if(/^ALTERNATIVE (?:COMPONENT MATERIAL DESCRIPTION|PIPING COMPONENTS|REDUCING\/(?:PIPING|BRANCH) COMPONENTS)\b/i.test(first))section='Alternative';
                 else if(/^(?:PIPING COMPONENTS|REDUCING\/(?:PIPING|BRANCH) COMPONENTS)$/i.test(first))section='Standard';
                 heading=/^(?:pipes?|flanges|fittings|valves|miscellaneous|reducing fittings|instruments|table of schedules)$/i.test(first)?first:'';
             }
-            if(underBolting&&coatedTitle(first)&&inScope('coated',section)&&rows[0].length<=2&&!second){
+            if(underBolting&&boltFamily&&inScope(boltFamily,section)&&rows[0].length<=2&&!second){
                 const jointHeader=boltHeader(rows[1]);
                 const header=jointHeader?tables[i]:rows.length===1?tables[i+1]:null;
                 const hi=jointHeader?1:0;
@@ -75,10 +79,10 @@ const CapsFamily = (() => {
                 const body=hasHeader?(header.rows.length>hi+1?header:tables[i+(jointHeader?1:2)]):null;
                 const start=body===header?hi+1:0;
                 if(body&&sameParent(body)&&body.rows[start]?.length===6){
-                    matrices.coated.push({id:body.table.id,number:body.table.number,title:first,titleTable:table.number,
+                    matrices[boltFamily].push({id:body.table.id,number:body.table.number,title:first,titleTable:table.number,
                         titleFact:rows[0][0].headingFact,section,kind:'bolt',start,headerTable:header.table.number,
                         headers:header.rows[hi].map(x=>x.fact??x.headingFact)});
-                }else discoveryIssues.push({family:'coated',table:table.number,reason:'Coated boltset title has no adjacent DN / nr / inch / x / mm / MESC number table.'});
+                }else discoveryIssues.push({family:boltFamily,table:table.number,reason:'Boltset title has no adjacent DN / nr / inch / x / mm / MESC number table.'});
             }
             const title=thermowellTitle(first);
             if(title&&inScope('thermowell',section)&&rows[0].length<=2&&!second){
@@ -119,9 +123,10 @@ const CapsFamily = (() => {
                 /^[A-Z0-9]{2,12}$/.test(val(row,0))&&/^DN \d+-\d+$/.test(val(row,2)))){
                 contexts.push({family:contextFamily,id:table.id,number:table.number,title:heading,section});
             }
-            if(heading.toLowerCase()==='miscellaneous'&&inScope('coated',section)&&rows.some(r=>
+            if(heading.toLowerCase()==='miscellaneous'&&rows.some(r=>
                 r.length===4&&boltCode(val(r,0))&&/^Studbolt with nuts$/i.test(val(r,1))&&val(r,2)==='-'&&val(r,3))){
-                contexts.push({family:'coated',id:table.id,number:table.number,title:'Studbolt definitions',section});
+                for(const family of ['coated','standard'])if(inScope(family,section))
+                    contexts.push({family,id:table.id,number:table.number,title:'Studbolt definitions',section});
             }
         }
         return {tables:new Map(tables.map(t=>[t.table.id,t.rows])), matrices, contexts, schedules, discoveryIssues};
@@ -261,7 +266,7 @@ const CapsFamily = (() => {
                         issue(!boltCode(assigned)||!codeUnique?'Enter a unique CAPS variant code for this Word title.':
                             'Enter the exact Word studbolt short name with a unique definition and material.');continue;
                     }
-                    const key=boltKey(m.title,pipe,mesc);
+                    const key=boltKey(family,m.title,pipe,mesc);
                     if(classIssues.length){blockedByClass.push({at,key,source:fact??null});continue;}
                     const x=materialDefs[0], rawMaterial=x.row[3].text;
                     const cells=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
@@ -355,5 +360,5 @@ const CapsFamily = (() => {
             classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,
             selection:{...selection,inchesPlaces},profile:'caps-family-30/v1'};
     }
-    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision,miscSchedule,coatedTitle,boltKey};
+    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isBoltFamily,boltFamilyForTitle,boltKey};
 })();

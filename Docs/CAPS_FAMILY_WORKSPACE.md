@@ -30,6 +30,10 @@ Only Standard matrices and component definitions participate. Each row uses the 
 
 Select the preserved coated tables and the Word studbolt definition. Enter its exact short name and an explicit CAPS code for each title in the editable mapping profile. This profile is scoped to the current Word run, not populated by the reference workbook. The export key is variant title, pipe DN and MESC: the same MESC may repeat across DNs or variants. Pipe DN, count, diameter, metric length and MESC come from the physical bolt row; material and primary short name come from the selected Word definition. Inch length comes from the existing nominal lookup (not arithmetic rounding); the receipt states that rule and both the source and configured fields. Unsupported rows are reported without suppressing independent valid rows. Workbook-only coated variants appear as missing in Verify and are not manufactured. Standard boltsets are not part of this CSV.
 
+### Standard Boltsets
+
+The Standard Boltsets tab uses the same physical-row mapper with an independent profile and CSV. It discovers explicit Std/Standard boltset titles only within Bolting. A shared MESC in coated rows or assembly-use lines does not establish a standard boltset row. Verify scopes the workbook by boltset family and reports any unmatched reference rows without exporting them.
+
 ### Flanged Thermowells
 
 Standard flanged thermowells require an explicit single-DN title, the adjacent Length (mm) and MESC headers, and exact full MESC cells. Each title joins a unique Instruments definition with the same description and exact DN. A length stated in the title must match the length cell. If the title also states NPS, it must agree with the DN/NPS profile. The export key is short name, DN and MESC: a named length variant may share a MESC with the general list. The review and receipt preserve the length and its source location; the 30-column layout has no dedicated stem-length column. Schedule, branch, bolt and unprovided optional code fields remain blank. Reference XLSX values never feed the export.
