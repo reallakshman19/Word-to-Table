@@ -88,3 +88,7 @@ table selections but invalidates earlier export checks. Review bindings, choose
 profile. Only exact, documented bindings are suggested for a new catalogue;
 previous manual bindings aren't assumed to apply. Imported benchmark selections
 remain tied to their original provisional catalogue.
+The mapping summary above the preview shows the current layout, physical table,
+data rows and MESC columns. It distinguishes exact preset values from edited
+values and calls out missing inputs. Choosing a matching section never
+changes the source document; use **Edit mapping** to adjust the selection.
