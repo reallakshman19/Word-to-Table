@@ -15,7 +15,7 @@
       </header>
       <section id="conversion-source" class="conversion-step">
         <h3 tabindex="-1">1. Review the Word conversion</h3>
-        <p>Check the Word-to-HTML audit here. To review what reached CAPS in yellow and green, use the Word transfer review in Step 3.</p>
+        <p>This audit compares Word with HTML only. To see yellow for content that did not reach CAPS, use the CAPS highlighted Word copy in Step 3.</p>
         <div id="conversion-source-slot"></div>
         <button type="button" id="conversion-continue" disabled>Use this conversion for CAPS mapping</button>
       </section>
@@ -34,7 +34,7 @@
       </section>
       <section id="conversion-export" class="conversion-step">
         <h3 tabindex="-1">3. Export and verify</h3>
-        <p>Review the eligible rows and download CSV or XLSX, then download the Word transfer review. Yellow means preserved in HTML but not fully exported to CAPS; green means traced to the exported file; pink flags Word content that did not reach HTML.</p>
+        <p>After checking rows, you can download a CAPS highlighted Word copy even if zero rows can export. Yellow means preserved in HTML but not fully exported to CAPS. Green appears only after a CSV or XLSX download. Pink flags Word content that did not reach HTML.</p>
         <section class="caps-source-card conversion-next-card" aria-labelledby="conversion-export-next-heading">
           <h4 id="conversion-export-next-heading">Next step for export</h4>
           <p id="conversion-export-guide" role="status"></p>
@@ -225,15 +225,23 @@
             return;
         }
         if(result){
+            const wordReview=$('caps-typed-word-review');
+            const hasWordReview=!wordReview.disabled;
+            if(hasWordReview){
+                secondary.hidden=false;secondary.textContent='Go to yellow-highlighted Word copy';
+                secondary.onclick=()=>focusControl(wordReview.id);
+            }
             if(!preview.db&&gaps.catalog.length){
                 use('Go to catalogue picker','caps-map-db','0 of '+result.rejected+' checked rows can export. No component catalogue is loaded. '+
                     gaps.catalog.length+' component fields are unresolved. The export preset does not supply these values.');
-                secondary.hidden=false;secondary.textContent='Go to export audit';
-                secondary.onclick=()=>focusControl('caps-typed-audit');
+                if(!hasWordReview){
+                    secondary.hidden=false;secondary.textContent='Go to export audit';
+                    secondary.onclick=()=>focusControl('caps-typed-audit');
+                }
                 return;
             }
             use('Go to export audit','caps-typed-audit','0 rows are exportable. The audit lists why each row was rejected.');
-            if(gaps.affected){
+            if(gaps.affected&&!hasWordReview){
                 secondary.hidden=false;secondary.textContent='Return to mapping fixes';
                 secondary.onclick=()=>focusControl('conversion-recommended');
             }

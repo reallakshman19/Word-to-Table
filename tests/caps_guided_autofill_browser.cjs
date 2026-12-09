@@ -75,7 +75,21 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await page.waitForFunction(()=>!document.getElementById('caps-typed-audit').disabled);
   await exportNext.click();assert.equal(await active(),'caps-map-db');
   assert.match(await page.locator('#conversion-export-guide').textContent(),/^0 of 1 checked rows.*No component catalogue/);
-  await page.locator('#conversion-export-secondary').click();assert.equal(await active(),'caps-typed-audit');
+  await page.locator('#conversion-export-secondary').click();assert.equal(await active(),'caps-typed-word-review');
+  assert.equal(await page.locator('#caps-typed-xlsx').isDisabled(),true);
+  const yellowDownload=page.waitForEvent('download');
+  await page.locator('#caps-typed-word-review').click();
+  const yellowFile=await yellowDownload;
+  assert.match(yellowFile.suggestedFilename(),/-CAPS-transfer-review\.docx$/);
+  const yellowCounts=await page.evaluate(async b=>{
+    const z=await JSZip.loadAsync(b,{base64:true});
+    const xml=new DOMParser().parseFromString(await z.file('word/document.xml').async('string'),'text/xml');
+    const colors=[...xml.getElementsByTagNameNS(XYInventory.W,'highlight')].map(el=>el.getAttributeNS(XYInventory.W,'val'));
+    return {yellow:colors.filter(c=>c==='yellow').length,green:colors.filter(c=>c==='green').length};
+  },fs.readFileSync(await yellowFile.path()).toString('base64'));
+  assert.ok(yellowCounts.yellow>0);
+  assert.equal(yellowCounts.green,0);
+  assert.equal(await page.locator('#caps-typed-audit').isDisabled(),false);
 
   const makeCatalog=async (revision,duplicate=false)=>await page.evaluate(({revision,duplicate})=>{
     const p=CapsMappingUI.get(), r=p.records[0], columns=CapsExplicit.profiles['caps-30'];
