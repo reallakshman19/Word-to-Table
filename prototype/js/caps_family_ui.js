@@ -187,6 +187,7 @@
         pl.append(precision);precisionPanel.append(pl,precisionStatus);parent.append(precisionPanel);
         updatePrecisionStatus();
         const guidance={
+            misc:'Standard only. Orifice flange sets and butt-weld Y-strainers use the schedule at their exact DN. Gaskets, meter runs, threaded hex plugs and flanged Y-strainers leave schedule blank. Alternative Miscellaneous is not exported.',
             pipe:'Each pipe uses the selected schedule at its exact DN.',
             flanges:'Weld-neck and socket-weld flanges use the schedule. Blind, spade, spectacle blind and spacer ring rows leave it blank.',
             fittings:'Butt-weld fittings use the schedule. Socket-weld fittings leave it blank.',
@@ -262,12 +263,16 @@
             if(!match)continue;
             node.append(make('p',match.matched+' matched by '+(family==='reducing'?'short name, run DN, branch DN and MESC':'short name, DN and MESC')+' · '+match.missing.length+' missing · '+match.extra.length+
                 ' extra · '+match.conflicts.length+' conflicts · '+match.invalid.length+' invalid or other-class reference rows'+(family==='flanges'?' · '+match.otherScope.length+' Lap Joint rows reserved for their own tab':'')));
+            if(family==='misc')node.append(make('p',match.otherScopeKinds.bolting+' boltset and '+
+                match.otherScopeKinds.alternative+' deferred Alternative reference rows excluded; '+
+                match.unclassified.length+' other OT rows not classified.'));
             for(const [rev,count] of Object.entries(match.revisionDifferences))
                 node.append(make('p','Revision differs: DOCX '+r.revision+' vs reference '+rev+' ('+count+' matched rows). Source revision is retained.'));
             const notes=make('ul');
             for(const [field,count] of Object.entries(match.unresolvedOptional))notes.append(make('li',field+': '+count+' reference values not supplied by this mapping.'));
             for(const row of match.conflicts)notes.append(make('li','Reference row(s) '+(row.referenceRows??[row.referenceRow]).join(', ')+': '+
                 (row.reason??row.differences.map(x=>x.field+' ['+x.source+' / '+x.reference+']').join(', '))));
+            for(const row of match.unclassified??[])notes.append(make('li','Unclassified OT reference row '+row));
             for(const row of match.missing)notes.append(make('li','Missing reference row '+row.referenceRow+': '+row.key));
             for(const row of match.extra)notes.append(make('li','Extra source Table '+row.at.table+' row '+row.at.row+': '+row.key));
             if(notes.children.length){const d=make('details');d.append(make('summary','Review comparison details'),notes);node.append(d);}

@@ -8,6 +8,7 @@ const CapsFamily = (() => {
         flanges: { title: 'Flanges', matrix: 'Flanges', group: 'FL' },
         fittings: { title: 'Fittings', matrix: 'Fittings', group: 'FI' },
         valves: { title: 'Valves', matrix: 'Valves', group: 'VS' },
+        misc: { title: 'Miscellaneous', matrix: 'Miscellaneous', group: 'OT', sections: ['Standard'] },
         reducing: { title: 'Reducing Fittings', group: 'RF' }
     });
     const columns = Object.freeze([
@@ -37,6 +38,7 @@ const CapsFamily = (() => {
         return components.length&&components.every(x=>/^[A-Z0-9]{2,12}$/.test(x))&&new Set(components).size===components.length
             ?{...layout,components}:null;
     }
+    const inScope=(family,section)=>!families[family].sections||families[family].sections.includes(section);
     function discover(source) {
         const tables=readTables(source);
         const matrices=Object.fromEntries(Object.keys(families).map(k=>[k,[]])), contexts=[], schedules=[];
@@ -46,13 +48,13 @@ const CapsFamily = (() => {
             if(rows.length===1&&rows[0].length===1&&first){
                 if(/^ALTERNATIVE (?:COMPONENT MATERIAL DESCRIPTION|PIPING COMPONENTS|REDUCING\/(?:PIPING|BRANCH) COMPONENTS)\b/i.test(first))section='Alternative';
                 else if(/^(?:PIPING COMPONENTS|REDUCING\/(?:PIPING|BRANCH) COMPONENTS)$/i.test(first))section='Standard';
-                heading=/^(?:pipes?|flanges|fittings|valves|reducing fittings|table of schedules)$/i.test(first)?first:'';
+                heading=/^(?:pipes?|flanges|fittings|valves|miscellaneous|reducing fittings|table of schedules)$/i.test(first)?first:'';
             }
             const reducing=reducingLayout(rows);
             if(reducing)matrices.reducing.push({id:table.id,number:table.number,
                 title:reducing.kind==='pair'?'Run × Branch (DN)':'Branch with run DN range',section,...reducing});
             for(const [family,traits] of Object.entries(families)){
-                if(first!==traits.matrix || normalize(rows[0]?.[1]?.heading)!=='Nominal Diameter (DN)')continue;
+                if(!inScope(family,section)||first!==traits.matrix || normalize(rows[0]?.[1]?.heading)!=='Nominal Diameter (DN)')continue;
                 const heads=rows[1]?.slice(2).map(x=>normalize(x.text))||[];
                 if(val(rows[1],0)==='Item Description'&&val(rows[1],1)==='MESC'&&heads.length&&heads.every(dn)&&new Set(heads).size===heads.length){
                     matrices[family].push({id:table.id,number:table.number,title:first,dns:heads,section,kind:'wide'});
@@ -63,8 +65,8 @@ const CapsFamily = (() => {
                 const body=first==='Table of Schedules'?tables[i]:rows.length===1?tables[i+1]:tables[i];
                 if(body?.rows.length)schedules.push({id:body.table.id,number:body.table.number,start:body===tables[i]?(first==='Table of Schedules'?2:1):0});
             }
-            const contextFamily={pipe:'pipe',pipes:'pipe',flanges:'flanges',fittings:'fittings',valves:'valves','reducing fittings':'reducing'}[heading.toLowerCase()];
-            if(contextFamily&&rows.some(row=>row.length===4&&
+            const contextFamily={pipe:'pipe',pipes:'pipe',flanges:'flanges',fittings:'fittings',valves:'valves',miscellaneous:'misc','reducing fittings':'reducing'}[heading.toLowerCase()];
+            if(contextFamily&&inScope(contextFamily,section)&&rows.some(row=>row.length===4&&
                 /^[A-Z0-9]{2,12}$/.test(val(row,0))&&/^DN \d+-\d+$/.test(val(row,2)))){
                 contexts.push({family:contextFamily,id:table.id,number:table.number,title:heading,section});
             }
@@ -75,7 +77,13 @@ const CapsFamily = (() => {
     // The existing config's underscore for DN 20 is not a size; this profile declares the correct literal.
     const npsByDn=Object.freeze({...XYCapsDefaults.dn_to_nps_map,20:'\u00be'});
     const rowKey=(family,short,run,branch,mesc)=>JSON.stringify(family==='reducing'?[short,+run,+branch,mesc]:[short,+run,mesc]);
+    function miscSchedule(description){
+        if(/^(?:ORIFICE FLANGE SET CL [0-9]+ RF|STRAINER Y-TYPE BW CL [0-9]+)$/.test(description))return true;
+        if(/^(?:GASKET SPW CL [0-9]+|METERRUN CL [0-9]+ LJ\/ WN RF|PLUG HEX\. HEAD NPT|STRAINER Y-TYPE FL CL [0-9]+)$/.test(description))return false;
+        return null;
+    }
     function scheduleRule(family,description){
+        if(family==='misc')return miscSchedule(description);
         if(family==='pipe')return true;
         // The valve profile has one nominal size and no pipe-schedule fields.
         if(family==='valves')return false;
@@ -122,8 +130,8 @@ const CapsFamily = (() => {
             [corrosion.status==='precision-required','class-inch-precision','Choose an inch precision to export the corrosion allowance.']
         ].filter(([condition])=>condition).map(([,code,reason])=>({scope:'class',code,reason}));
         issues.push(...classIssues);
-        const matrixScopes=discovery.matrices[family].filter(x=>selection.matrixIds.includes(x.id));
-        const contextScopes=discovery.contexts.filter(x=>x.family===family&&selection.contextIds.includes(x.id));
+        const matrixScopes=discovery.matrices[family].filter(x=>inScope(family,x.section)&&selection.matrixIds.includes(x.id));
+        const contextScopes=discovery.contexts.filter(x=>x.family===family&&inScope(family,x.section)&&selection.contextIds.includes(x.id));
         const scheduleScope=discovery.schedules.find(x=>x.id===selection.scheduleId);
         const schedule=new Map();
         for(const row of (discovery.tables.get(scheduleScope?.id)||[]).slice(scheduleScope?.start??0)){
@@ -156,14 +164,15 @@ const CapsFamily = (() => {
             const key=rowKey(family,x.short,d,branch,mesc);
             if(classIssues.length){blockedByClass.push({at,key,source:codeFact??null});return;}
             const sv=needsSchedule?sch[0].value:null, bv=needsSchedule&&branch!==null?bsch[0].value:null;
-            const material=family==='valves'?x.from[3].text:x.mat;
+            const preserveMaterial=family==='valves'||family==='misc';
+            const material=preserveMaterial?x.from[3].text:x.mat;
             const output=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
                 x.short,null,null,description,null,traits.group,+d,npsByDn[d],branch===null?null:+branch,
                 branch===null?null:npsByDn[branch],sv,sv,bv,bv,null,null,null,null,null,null,mesc,null,material,null];
             const direct=[identity.sources.classId,identity.sources.classRevision,materialCell.headingFact,
                 x.from[0]?.fact,x.from[3]?.fact,descriptionFact??x.from[1]?.fact,runFact,branchFact,
                 m.kind!=='wide'?codeFact:null,needsSchedule?sch[0].from?.fact:null,
-                needsSchedule&&branch!==null?bsch[0].from?.fact:null].filter(f=>f&&f.raw&&(normalize(f.raw)===f.raw||family==='valves'&&f===x.from[3].fact&&f.raw===material));
+                needsSchedule&&branch!==null?bsch[0].from?.fact:null].filter(f=>f&&f.raw&&(normalize(f.raw)===f.raw||preserveMaterial&&f===x.from[3].fact&&f.raw===material));
             rows.push({key,cells:output,at,
                 context:{table:x.table,row:x.row,section:m.section},direct,
                 derived:{...derivation,range:x.from[2]?.fact,classMaterial:materialCell.headingFact,rating:rating.source,
@@ -232,5 +241,5 @@ const CapsFamily = (() => {
             classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,
             selection:{...selection,inchesPlaces},profile:'caps-family-30/v1'};
     }
-    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision};
+    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision,miscSchedule};
 })();

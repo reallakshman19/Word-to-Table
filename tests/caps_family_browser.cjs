@@ -32,6 +32,15 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
    table(row('Reducing Fittings')),table(row('REDA','REDUCER TEST BW','DN 20-40','GRADE-STD')),
    table(row('Fittings','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),row('CAP SML BW','172345','0001','-')),
    table(row('Run','x','Branch','','REDA'),row('(DN)','','(DN)','',''),row('20','x','15','','1000000001'),row('20','x','10','','1000000002')),
+   table(row('Miscellaneous')),table(row('MOB1','ORIFICE FLANGE SET CL 300 RF','DN 15-20','ORIFICE ALLOY'),
+    row('MYB1','STRAINER Y-TYPE BW CL 150','DN 15-20','SIEVE ALLOY'),row('MYF1','STRAINER Y-TYPE FL CL 150','DN 15-20','Body: ALLOY  Sieve: SCREEN'),
+    row('MGA1','GASKET SPW CL 150','DN 15-20','GASKET ALLOY'),row('MMR1','METERRUN CL 150 LJ/ WN RF','DN 15-20','METER ALLOY'),
+    row('MPL1','PLUG HEX. HEAD NPT','DN 15-20','PLUG ALLOY'),row('MUN1','UNMAPPED SPECIAL','DN 15-20','UNKNOWN ALLOY')),
+   table(row('Miscellaneous','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),
+    row('ORIFICE FLANGE SET CL 300 RF','064001','0001','-'),row('STRAINER Y-TYPE BW CL 150','064002','-','0002'),
+    row('STRAINER Y-TYPE FL CL 150','064003','0003','-'),row('GASKET SPW CL 150','064004','0004','-'),
+    row('METERRUN CL 150 LJ/ WN RF','064005','0005','-'),row('PLUG HEX. HEAD NPT','064006','0006','-'),
+    row('UNMAPPED SPECIAL','064007','0007','-')),
    table(row('ALTERNATIVE COMPONENT MATERIAL DESCRIPTION (SOCKET WELDED)')),
    table(row('Valves')),table(row('VLS1','GATE VLV SW X THRD','DN 15-15','Body: GRADE-S  Trim: TRIM-S'),
     row('VLU1','GATE VLV SW','DN 15-15','Body: GRADE-U  Trim: TRIM-U')),
@@ -41,6 +50,9 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
    table(row('Reducing Fittings')),table(row('REDA','REDUCER TEST BW','DN 20-40','GRADE-ALT')),
    table(row('ALTERNATIVE PIPING COMPONENTS (SOCKET WELDED)')),
    table(row('Fittings','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),row('CAP CL 3000 SW','182345','0001','-')),
+   table(row('Miscellaneous')),table(row('MALT','ORIFICE FLANGE SET CL 300 RF','DN 15-20','ALTERNATIVE ALLOY')),
+   table(row('Miscellaneous','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),
+    row('ORIFICE FLANGE SET CL 300 RF','064009','0009','-')),
    table(row('ALTERNATIVE REDUCING/BRANCH COMPONENTS (SOCKET WELDED)')),
    table(row('Branch','Run min.','-','Run max.','','REDA'),row('(DN)','(DN)','','(DN)','',''),row('15','20','-','40','','1000000003'))
   ];
@@ -104,20 +116,54 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  assert.match(valves,/"VLS1".*"0770020001".*"Body: GRADE-S  Trim: TRIM-S"/);
  assert.match(valves,/"VLU1".*"0770020002".*"Body: GRADE-U  Trim: TRIM-U"/);
  assert.doesNotMatch(valves,/0770010003|,160,|"160"/);
+ await p.locator('[data-caps-family=misc]').click();
+ assert.match(await p.locator('#family-editor').innerText(),/Standard only/);
+ assert.equal(await p.locator('#family-editor fieldset input[type=checkbox]').count(),2);
+ assert.doesNotMatch(await p.locator('#family-editor fieldset').first().innerText(),/Alternative/);
+ await review.click();
+ assert.match(await p.locator('.family-review').innerText(),/6 exportable .*1 to review .*7 not applicable/);
+ assert.match((await p.locator('.family-review li').allTextContents()).join(' '),/Schedule applicability is not mapped/);
+ csvDownload=p.waitForEvent('download');
+ await p.getByRole('button',{name:'Download Miscellaneous CSV'}).click();
+ const misc=fs.readFileSync(await(await csvDownload).path(),'utf8');
+ assert.match(misc,/,150,"P","MOB1".*"160","160".*"0640010001"/);
+ assert.match(misc,/"MYB1".*"80","80".*"0640020002"/);
+ assert.match(misc,/"MYF1".*"0640030003".*"Body: ALLOY  Sieve: SCREEN"/);
+ for(const line of misc.split(/\r?\n/).filter(x=>/MYF1|MGA1|MMR1|MPL1/.test(x)))assert.doesNotMatch(line,/"80","80"|"160","160"/);
+ assert.doesNotMatch(misc,/MALT|MUN1|0640090009/);
+ const schedule=p.getByLabel('Schedule source');
+ const priorSchedule=await schedule.inputValue();
+ await schedule.selectOption('');
+ await review.click();
+ assert.match(await p.locator('.family-review').innerText(),/4 exportable .*3 to review .*7 not applicable/);
+ assert.equal((await p.locator('.family-review li').allTextContents()).filter(t=>t.includes('No unique schedule')).length,2);
+ await schedule.selectOption(priorSchedule);
+ await review.click();
  await p.locator('[data-caps-family=pipe]').click();assert.equal(await precision.inputValue(),'2');
  await p.locator('[data-family-page=verify]').click();assert.match(await p.locator('#family-comparison').innerText(),/Pipe\s+1 exportable · 0 issues · CSV downloaded/);
  const reference=await p.evaluate(async()=>{
     const columns=['Class number','Class Material description','Ca (mm)','Ca (in)','Rating','Rev.','Short name','Short name bolts','Appl code (NOT REQUIRED)','Comp Description','Comp Description bolts','Comp Group(NOT REQUIRED)','Size 1 (DN)','Size 1 (NPS)','Size 2 (DN)','Size 2 (NPS)','Wlth 1 (Schedule / mm)','Wlth 1 (Schedule / in)','Wlth 2 (Schedule / mm)','Wlth 2 (Schedule / in)','Pipe dia (DN)','Pipe dia (NPS)','Bolt dia (in)','Bolt length (mm)','Bolt length (in)','Number of bolts','MESC number','Mat. Code (Not required)','Mat Description','Comp. code  (Not required)'];
     const row=['11999','Carbon steel','3','0.12','150','N','TESTP','','','PIPE SML BE','','PI','15','½','','','160','160','','','','','','','','','0123456001','','TEST ALLOY',''];
+    const misc=Array(30).fill('');
+    Object.entries({0:'11999',1:'Carbon steel',2:'3',3:'0.12',4:'150',5:'N',6:'MOB1',9:'ORIFICE FLANGE SET CL 300 RF',
+      11:'OT',12:'15',13:'½',16:'160',17:'160',26:'0640010001',28:'ORIFICE ALLOY'}).forEach(([i,v])=>misc[i]=v);
+    const absent=[...misc];absent[26]='0640010008';
+    const bolt=[...misc];bolt[7]='BOLT1';
+    const alt=[...misc];alt[9]='PLUG BOSSET SW X THRD';
+    const unknown=[...misc];unknown[9]='UNKNOWN OT';
     const zip=new JSZip();
     zip.file('xl/workbook.xml','<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet r:id="rId1"/></sheets></workbook>');
     zip.file('xl/_rels/workbook.xml.rels','<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>');
-    zip.file('xl/worksheets/sheet1.xml','<worksheet><sheetData>'+[columns,row].map((r,y)=>'<row r="'+(y+1)+'">'+r.map((v,i)=>'<c r="'+(i<26?String.fromCharCode(65+i):'A'+String.fromCharCode(39+i))+(y+1)+'" t="inlineStr"><is><t>'+v+'</t></is></c>').join('')+'</row>').join('')+'</sheetData></worksheet>');
+    zip.file('xl/worksheets/sheet1.xml','<worksheet><sheetData>'+[columns,row,misc,absent,bolt,alt,unknown].map((r,y)=>'<row r="'+(y+1)+'">'+r.map((v,i)=>'<c r="'+(i<26?String.fromCharCode(65+i):'A'+String.fromCharCode(39+i))+(y+1)+'" t="inlineStr"><is><t>'+v+'</t></is></c>').join('')+'</row>').join('')+'</sheetData></worksheet>');
     return zip.generateAsync({type:'base64'});
  });
  await p.locator('#family-reference').setInputFiles({name:'reference.xlsx',mimeType:'application/octet-stream',buffer:Buffer.from(reference,'base64')});
- await p.getByText(/DOCX P vs reference N/).waitFor();
+ const revisions=p.getByText(/DOCX P vs reference N/);
+ await revisions.nth(1).waitFor();assert.equal(await revisions.count(),2);
  assert.match(await p.locator('#family-comparison').innerText(),/1 matched .*0 missing · 0 extra · 0 conflicts/);
+ assert.match(await p.locator('#family-comparison').innerText(),/1 boltset and 1 deferred Alternative reference rows excluded; 1 other OT rows not classified/);
+ assert.match(await p.locator('#family-comparison').innerText(),/1 matched .*1 missing .*5 extra .*0 conflicts/);
+
  const auditDownload=p.waitForEvent('download');
  await p.locator('#family-download-receipt').click();
  const audit=JSON.parse(fs.readFileSync(await(await auditDownload).path(),'utf8'));
@@ -141,6 +187,6 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  assert.equal(await p.locator('#conversion-show-all').isVisible(),true);
  await p.getByRole('button',{name:'Open family conversion'}).click();
  assert.equal(await p.locator('#family-reference').isVisible(),true);
- assert.deepEqual(errors,[]);console.log('PASS nested CAPS navigation, explicit precision, five CSV scopes, exact valve body/trim text and ambiguous valve exclusion, scoped material, explicit run expansion and independent schedules, leading zeros, revision mismatch, independent state and stale export invalidation');
+ assert.deepEqual(errors,[]);console.log('PASS nested CAPS navigation, explicit precision, six CSV scopes, Standard Miscellaneous and reference isolation, exact valve body/trim text and ambiguous valve exclusion, scoped material, explicit run expansion and independent schedules, leading zeros, revision mismatch, independent state and stale export invalidation');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
