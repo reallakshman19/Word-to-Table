@@ -120,6 +120,20 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.deepEqual(zeroReceipt.outputs,{});
   assert.equal(zeroReceipt.counts.eligible,0);
   assert.equal(zeroReceipt.counts.rejected,1);
+  const yellowDownload=page.waitForEvent('download');
+  await page.locator('#caps-typed-word-review').click();
+  const yellowFile=await yellowDownload;
+  assert.match(yellowFile.suggestedFilename(),/-CAPS-transfer-review\.docx$/);
+  const yellowCounts=await page.evaluate(async b=>{
+    const z=await JSZip.loadAsync(b,{base64:true});
+    const xml=new DOMParser().parseFromString(await z.file('word/document.xml').async('string'),'text/xml');
+    const colors=[...xml.getElementsByTagNameNS(XYInventory.W,'highlight')].map(el=>el.getAttributeNS(XYInventory.W,'val'));
+    return {yellow:colors.filter(c=>c==='yellow').length,green:colors.filter(c=>c==='green').length};
+  },fs.readFileSync(await yellowFile.path()).toString('base64'));
+  assert.ok(yellowCounts.yellow>0);
+  assert.equal(yellowCounts.green,0);
+  assert.equal(await page.locator('#caps-typed-xlsx').isDisabled(),true);
+
   const auditDownload=page.waitForEvent('download');
   await page.locator('#caps-typed-audit').click();
   assert.equal(zeroReceipt.audits.export.digest,require('node:crypto').createHash('sha256').update(fs.readFileSync(await(await auditDownload).path())).digest('hex'));
