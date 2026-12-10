@@ -78,7 +78,7 @@
     el('family-mode').onclick=()=>showLegacy(legacy.hidden);
     let source=null, currentRun=null, discovery=null, reference=null, referenceNonce=0, conversionNonce=0;
     let activeFamily='pipe', selections=new Map(), results=new Map(), outputs=new Map();
-    let classInchesPlaces=null,classBoltLengths={}, batchEpoch=0, batch=null;
+    let classInchesPlaces=null,classBoltLengths={}, batchEpoch=0, batch=null, previousBatch=null, branchReview=null;
     let pipelineStage='word',pipelineOffset=0,pipelineCache=null,pipelineVersion=0,pipelineAdmissionError=null;
     const make=(tag,text)=>{
         const n=document.createElement(tag);if(text!=null)n.textContent=text;
@@ -190,12 +190,13 @@
         scopes(CapsFamily.isBoltFamily(family)?CapsFamily.families[family].title+' source tables':family==='thermowell'?'Thermowell length and MESC tables':'MESC / DN matrices',discovery.matrices[family],'matrixIds');
         scopes(CapsFamily.isBoltFamily(family)?'Word studbolt definition and material':'Short name, size range and material',contextTables(family),'contextIds');
         if(CapsFamily.isBoltFamily(family)&&(!selected.compactBolt||discovery.matrices[family].some(t=>!t.group))){
-            const profile=make('fieldset');
+            const profile=make('fieldset');profile.dataset.resolve='bolt-profile';
             profile.append(make('legend',CapsFamily.families[family].title+' mapping profile'),make('p',
                 'Enter the Word studbolt short name and your CAPS code for each title. The reference workbook does not fill these settings.'));
             function input(label,value,onchange){
                 const wrapper=make('label',label+' '), box=make('input');
                 box.type='text';box.maxLength=12;box.value=value;
+                if(label.endsWith('CAPS code'))box.dataset.resolve='bolt-code';
                 box.oninput=()=>{onchange(box.value);invalidate();};
                 wrapper.append(box);profile.append(wrapper);
             }
@@ -205,7 +206,7 @@
             parent.append(profile);
             const missingLengths=CapsFamily.missingBoltLengths(discovery);
             if(missingLengths.length){
-                const lengths=make('details');lengths.append(make('summary','Nominal bolt lengths to complete ('+missingLengths.length+')'));
+                const lengths=make('details');lengths.dataset.resolve='bolt-lengths';lengths.append(make('summary','Nominal bolt lengths to complete ('+missingLengths.length+')'));
                 const fields=make('fieldset');
                 fields.append(make('legend','Approved inch lengths for this Word revision'),make('p',
                     'Shared by coated and standard boltsets. Enter the nominal inch length from your approved source (for example, 12 1/2). These inputs fill column Y only. Without a valid value, Y stays blank; diameter (W) and length in mm (X) still export directly from Word.'));
@@ -223,13 +224,13 @@
                 lengths.append(fields);parent.append(lengths);
             }
         }
-        const sch=make('select'), label=make('label','Schedule source ');
+        const sch=make('select'), label=make('label','Schedule source ');sch.dataset.resolve='schedule';
         function option(value,label){const o=make('option',label);o.value=value;return o;}
         sch.append(option('','Select the schedule table'));
         schedulesFor(family).forEach(t=>sch.append(option(t.id,'Table '+t.number+' · DN and Schedule')));
         sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();};label.append(sch);if(hasSchedule(family))parent.append(label);
         if(family==='reducing'){
-            const expand=make('input');expand.type='checkbox';expand.checked=selected.expandRanges;
+            const expand=make('input');expand.dataset.resolve='run-ranges';expand.type='checkbox';expand.checked=selected.expandRanges;
             const policy=make('label');policy.append(expand,' Expand run ranges using only the DNs listed in the selected schedule table');
             expand.onchange=()=>{selected.expandRanges=expand.checked;invalidate();};
             parent.append(policy,make('p','Exact Run × Branch rows and point ranges do not need expansion. Ranges retain their original bounds in the audit.'));
@@ -238,7 +239,7 @@
         const precisionPanel=make('div'), precisionStatus=make('p');
         precisionPanel.className='family-precision';
         precisionStatus.id='family-precision-status';precisionStatus.setAttribute('role','status');
-        precision.setAttribute('aria-describedby',precisionStatus.id);
+        precision.id='family-precision';precision.setAttribute('aria-describedby',precisionStatus.id);
         const exact=CapsFamily.corrosionDecision(source,null);
         const choices=CapsFamily.inchPrecisions.map(x=>{
             const d=CapsFamily.corrosionDecision(source,x);
@@ -389,7 +390,7 @@
         for(const v of physical.variants)groups.set(v.key,[...(groups.get(v.key)??[]),v]);
         const multi=[...groups].filter(([,vs])=>vs.length>1);
         const id=source.classIdentity, savedKey='caps-standard-bolt/v1:'+JSON.stringify([id.classId,id.classRevision,source.revision]);
-        const box=make('fieldset'), status=make('p');status.setAttribute('role','status');
+        const box=make('fieldset'), status=make('p');box.dataset.resolve='bolt-profile';status.setAttribute('role','status');
         box.append(make('legend','Standard boltset export profile'),
             make('p',id.classId+' · Rev '+id.classRevision+' · '+physical.variants.length+' Word variants · '+groups.size+' distinct group specifications'));
         const mode=make('select'), modeLabel=make('label','Export format ');
@@ -408,6 +409,7 @@
         }
         function input(parent,label,value,edit){
             const wrap=make('label',label+' '), el=make('input');el.type='text';el.maxLength=12;el.value=value??'';
+            if(label.endsWith('CAPS code'))el.dataset.resolve='bolt-code';
             el.oninput=()=>{edit(el.value.trim());invalidate();};wrap.append(el);parent.append(wrap);
         }
         input(box,'Word studbolt short name',selected.studboltCode,v=>selected.studboltCode=v);
@@ -415,10 +417,10 @@
         input(box,'Flange joint CAPS code',profile.codes.flange,v=>put('codes','flange',v,null,true));
         input(box,'Blind/spacer CAPS code',profile.codes.spacer,v=>put('codes','spacer',v,null,true));
         const missing=[...new Set(physical.variants.filter(v=>v.missingLength).map(v=>v.mm))].sort((a,b)=>a-b);
-        const lengths=make('details');lengths.append(make('summary','Nominal inch lengths · '+missing.length+' profile fields'));
+        const lengths=make('details');lengths.dataset.resolve='bolt-lengths';lengths.append(make('summary','Nominal inch lengths · '+missing.length+' profile fields'));
         for(const mm of missing)input(lengths,'Nominal inch length for '+mm+' mm',profile.lengths[mm],v=>put('lengths',mm,v,null,true));
         if(missing.length)box.append(lengths);
-        const labels=make('details');labels.append(make('summary','Grouped label choices · '+multi.length+' groups'));
+        const labels=make('details');labels.dataset.resolve='bolt-labels';labels.append(make('summary','Grouped label choices · '+multi.length+' groups'));
         for(const [k,vs] of multi){
             const l=make('label','DN '+vs[0].pipe+' · '+vs[0].mesc+' · '+vs[0].group+' '),sel=make('select');
             opt(sel,'','Choose a Word label');
@@ -492,12 +494,118 @@
     function invalidateBatch(){
         ++batchEpoch;
         const invalidated=!!batch||batchResults.hasChildNodes()||(batchRun.disabled&&!!source);
+        if(!source){previousBatch=null;branchReview=null;}
         batch=null;batchResults.replaceChildren();batchRun.disabled=!source;
         batchStatus.textContent=!source?'Convert a Word document in Step 1 first.':
-            invalidated?'Batch cleared. Run again with the current settings.':'Uses the current settings in each subtab.';
+            invalidated?'Batch cleared. Run again with the current settings. Unchanged families can be reused.':'Uses the current settings in each subtab.';
     }
     const batchLabels={ready:'Ready',review:'Needs review',input:'Needs input',empty:'No rows to export',
         absent:'No matching source',unsupported:'Not supported yet',failed:'Failed'};
+    function renderBatchResolver(run,host){
+        const section=make('section');
+        section.className='family-review';section.setAttribute('aria-label','Resolve and export');
+        section.append(make('h3','Resolve & Export'),make('p',run.combined.accepted.length+' rows ready for this CSV. Workbook comparison is separate and never blocks a download.'));
+        const groups=new Map(), add=(category,entry,kind,item)=>{
+            if(!groups.has(category))groups.set(category,new Map());
+            const bucket=groups.get(category), key=(kind==='Corrosion precision'?'class':entry.family)+'|'+kind;
+            if(!bucket.has(key))bucket.set(key,{entry,kind,items:[]});
+            bucket.get(key).items.push(item);
+        };
+        function goAudit(focus){
+            if(!el('family-verify').hidden)renderVerify();else openPage('verify');
+            const target=typeof focus==='string'?el(focus):focus?.();
+            if(target){if(!target.matches('input,select,button,[tabindex]'))target.tabIndex=-1;target.focus();}
+        }
+        const targetFor=(family,kind)=>{
+            if(kind==='Branch schedules')return goAudit(()=>el('branch-schedule-form')?.querySelector('input'));
+            if(kind==='Corrosion precision')return reviewFamily(family,null,'[id="family-precision"]');
+            if(kind==='Run-range expansion')return reviewFamily(family,null,'[data-resolve="run-ranges"]');
+            if(kind==='Schedule table')return reviewFamily(family,null,'[data-resolve="schedule"]');
+            if(kind==='Boltset variant codes')return reviewFamily(family,null,'[data-resolve="bolt-code"]');
+            if(kind==='Word studbolt definition')return reviewFamily(family,null,'[data-resolve="bolt-profile"] input');
+            if(kind==='Grouped bolt labels')return reviewFamily(family,null,'[data-resolve="bolt-labels"] summary');
+            if(kind==='Nominal bolt lengths')return reviewFamily(family,null,'[data-resolve="bolt-lengths"] input');
+            return reviewFamily(family);
+        };
+        for(const e of run.entries){
+            const r=e.result;
+            if(e.state==='unsupported'||e.state==='failed')
+                add('Source review',e,e.state==='unsupported'?'Not supported by this exporter':'Family export failed',{reason:e.message});
+            if(!r)continue;
+            for(const item of r.issues){
+                const reason=item.reason??'', code=item.code;
+                const kind=code==='branch-schedule-input'?'Branch schedules':
+                    code==='class-inch-precision'?'Corrosion precision':
+                    code==='bolt-label-input'?'Grouped bolt labels':
+                    /explicit expansion/.test(reason)?'Run-range expansion':
+                    /choose .*schedule|select .*schedule|unique schedule/i.test(reason)&&!e.selection?.scheduleId?'Schedule table':
+                    /^Enter (?:a unique CAPS variant code|distinct CAPS codes)/.test(reason)?'Boltset variant codes':
+                    /^Enter the exact Word studbolt/.test(reason)?'Word studbolt definition':null;
+                add(kind?'Needs input':'Source review',e,kind??({
+                    'valve-alphanumeric-identifier':'Alphanumeric valve IDs',
+                    'thermowell-short-code-unresolved':'Unconfirmed thermowell codes',
+                    'class-corrosion':'Corrosion allowance missing from Word',
+                    'class-rating':'Rating missing from Word'
+                }[code]??reason),kind==='Corrosion precision'?{...item,affected:r.waitingForClass.length,familyTitle:e.title}:item);
+            }
+            if(CapsFamily.isBoltFamily(e.family))for(const row of r.accepted.filter(x=>x.cells[24]==null))
+                add('Needs input',e,'Nominal bolt lengths',{...row.at,reason:'Column Y is blank; Word diameter and mm length are retained.',source:row.derived?.boltLengthIn?.millimetres});
+            for(const x of r.excluded)add('Excluded or unlisted',e,x.code==='no-mesc-listed'?'No MESC listed':'Other excluded source cells',x);
+        }
+        for(const x of run.combined.conflicts)for(const source of x.sources)
+            add('Source review',run.entries.find(e=>e.family===source.family)??{family:source.family,title:source.family},
+                'Conflicting export values',{...source.at,reason:'Consolidation withheld a conflicting result.'});
+        for(const category of ['Needs input','Source review','Excluded or unlisted']){
+            const types=groups.get(category);
+            const group=make('details');
+            group.open=category==='Needs input'&&!!types?.size;
+            group.append(make('summary',category+(types?.size?' · '+types.size+' groups':' · none')));
+            for(const {entry,kind,items} of types?.values()??[]){
+                const d=make('details'), count=kind==='Corrosion precision'?items.reduce((n,x)=>n+x.affected,0):items.length;
+                const unit=category==='Excluded or unlisted'?' source cells':kind==='Run-range expansion'?' source range entries':
+                    kind==='Nominal bolt lengths'?' exportable rows with blanks':items[0].affected!=null?' otherwise exportable rows':' findings';
+                d.append(make('summary',(kind==='Corrosion precision'?'Piping class':entry.title)+' · '+kind+' · '+count+unit));
+                if(kind==='Branch schedules'&&entry.result?.branchScheduleNeeds.length){
+                    const active=entry.result.branchScheduleNeeds.filter(g=>g.rows.some(r=>!r.expanded)||entry.selection?.expandRanges);
+                    d.append(make('p',active.length+' schedule inputs affect the currently selected rows. The form also lists schedules needed only if run-range expansion is enabled.'));
+                }
+                if(category==='Needs input'){
+                    const b=make('button','Open '+kind.toLowerCase());b.type='button';b.onclick=()=>targetFor(entry.family,kind);d.append(b);
+                }
+                if(category!=='Excluded or unlisted'){
+                    const list=make('ul');
+                    for(const x of items){
+                        const li=make('li',(x.table?'Word Table '+x.table+(x.row?', row '+x.row:'')+': ':'')+(x.familyTitle?x.familyTitle+' · '+x.affected+' otherwise exportable rows. ':'')+(x.reason??kind)+' ');
+                        const fact=x.source??x.notExported?.[0];
+                        if(fact?.id)wordLink(li,fact,'Open Word source');
+                        else if(x.table){
+                            const b=make('button','Open source table');b.type='button';b.onclick=()=>reviewFamily(entry.family,x.table);li.append(b);
+                        }
+                        list.append(li);
+                    }
+                    d.append(list);
+                }
+                group.append(d);
+            }
+            section.append(group);
+        }
+        const workbook=make('details');
+        workbook.append(make('summary',reference?'Workbook comparison · does not change CSV':'Workbook comparison · no reference loaded'));
+        if(reference){
+            const selectedClass=el('family-reference-class').value;
+            for(const e of run.entries.filter(e=>e.result)){
+                const m=CapsFamilyVerify.compare(e.result,reference,selectedClass);
+                if(!m.matched&&!m.conflicts.length&&!m.missing.length&&!m.extra.length&&!m.invalid.length)continue;
+                const comparedLabel=e.title+': '+m.matched+' matched keys; '+m.conflicts.length+' conflicts, '+m.missing.length+' reference-only, '+m.extra.length+' export-only'+
+                    (m.invalid.length?', '+m.invalid.length+' invalid or outside selected class/revision':'')+
+                    (Object.keys(m.revisionDifferences).length?' · revision differs':'');
+                workbook.append(make('p',comparedLabel+'.'));
+            }
+        }
+        const b=make('button',reference?'Open workbook comparison':'Load reference in Audit');b.type='button';
+        b.onclick=()=>goAudit(reference?'family-comparison':'family-reference');workbook.append(b);section.append(workbook);
+        host.replaceChildren(section);
+    }
     function renderBatch(){
         const run=batch, table=make('table'), tr=make('tr');
         for(const name of ['Subtab','CSV rows','Issues','Result']){
@@ -553,13 +661,19 @@
         auditButton.onclick=()=>{
             if(batch===run)download('CAPS-batch-audit.json',JSON.stringify(run,null,2),'application/json');
         };
-        batchResults.replaceChildren(scroll,details,csvButton,auditButton);
+        const resolver=make('div');resolver.id='family-batch-resolver';
+        // Keep ready downloads visible even if excluded source or reference differences remain.
+        batchResults.replaceChildren(resolver,csvButton,auditButton,scroll,details);
         batchStatus.textContent=run.combined.accepted.length+' CSV rows across '+byFamily.size+' subtabs. '+
-            (run.partial?'Partial: see statuses and audit for excluded or incomplete work.':'All detected mapping work is ready.');
+            (run.partial?'Partial: see statuses and audit for excluded or incomplete work.':'All detected mapping work is ready.')+
+            ' Rechecked '+run.rechecked+' subtabs; reused '+run.reused+' unchanged.';
     }
     batchRun.onclick=async()=>{
         if(!source||batchRun.disabled)return;
         const epoch=++batchEpoch, currentSource=source, currentDiscovery=discovery, inches=classInchesPlaces;
+        const prior=previousBatch?.source===currentSource&&previousBatch.inches===inches?previousBatch.entries:new Map();
+        const nextCache=new Map();
+        let rechecked=0,reused=0;
         const ordered=[...root.querySelectorAll('[data-caps-family]')].map(button=>{
             const family=button.dataset.capsFamily;
             return {family,title:button.textContent,selection:CapsFamily.families[family]?
@@ -569,13 +683,19 @@
         const entries=[];
         try{
             for(const [i,entry] of ordered.entries()){
-                const {family,selection}=entry;
+                const {family,selection}=entry, signature=JSON.stringify(selection);
+                const cached=prior.get(family);
+                if(cached?.signature===signature){
+                    entries.push(cached.entry);nextCache.set(family,cached);reused++;continue;
+                }
+                const keep=value=>{entries.push(value);if(value.state!=='failed')nextCache.set(family,{signature,entry:value});};
+                rechecked++;
                 batchStatus.textContent='Checking '+(i+1)+' of '+ordered.length+': '+entry.title;
                 await new Promise(resolve=>setTimeout(resolve,0));
                 if(epoch!==batchEpoch)return;
-                if(!selection){entries.push({...entry,state:'unsupported',message:'No source-backed exporter is wired for this subtab.'});continue;}
+                if(!selection){keep({...entry,state:'unsupported',message:'No source-backed exporter is wired for this subtab.'});continue;}
                 if(!currentDiscovery.matrices[family].length&&!currentDiscovery.discoveryIssues.some(x=>x.family===family)){
-                    entries.push({...entry,state:'absent',message:'No matrix matched this subtab’s supported layouts.'});continue;
+                    keep({...entry,state:'absent',message:'No matrix matched this subtab’s supported layouts.'});continue;
                 }
                 try{
                     const result=CapsFamily.map(currentSource,currentDiscovery,family,selection,inches);
@@ -587,23 +707,27 @@
                         (!selection.scheduleId&&result.issues.some(x=>x.reason.includes('unique schedule')))||
                         result.issues.some(x=>/explicit expansion|Enter a unique CAPS variant code|Enter distinct CAPS codes|Enter the exact Word studbolt/i.test(x.reason));
                     const state=needsInput?'input':result.issues.length||inchBlanks?'review':result.accepted.length?'ready':'empty';
-                    entries.push({...entry,state,inchBlanks,result});
-                }catch(error){entries.push({...entry,state:'failed',message:error.message});}
+                    keep({...entry,state,inchBlanks,result});
+                }catch(error){keep({...entry,state:'failed',message:error.message});}
             }
             const combined=CapsFamily.consolidate(entries);
             batch={schema:'caps-family-batch/v1',classId:currentSource.classIdentity?.classId??null,
                 revision:currentSource.classIdentity?.classRevision??null,wordSha:currentSource.revision,
-                htmlSha:currentSource.htmlSha256,inchesPlaces:inches,entries,combined,
+                htmlSha:currentSource.htmlSha256,inchesPlaces:inches,entries,combined,rechecked,reused,
                 partial:!!(combined.conflicts.length||entries.some(x=>!['ready','absent','empty'].includes(x.state)))};
-            renderBatch();renderVerify();
+            previousBatch={source:currentSource,inches,entries:nextCache};renderBatch();renderVerify();
         }catch(error){batchStatus.textContent=error.message;}
         finally{if(epoch===batchEpoch)batchRun.disabled=!source;}
     };
-    function reviewFamily(family,tableNumber){
+    function reviewFamily(family,tableNumber,target){
         const tab=root.querySelector('[data-caps-family="'+family+'"]');
         if(!tab)return;
         if(tab.parentElement.tagName==='DETAILS')tab.parentElement.open=true;
         activeFamily=family;openPage('caps');el('family-heading').focus();
+        if(target){
+            const field=el('family-editor').querySelector(target);
+            if(field){if(field.closest('details'))field.closest('details').open=true;field.focus();}
+        }
         if(tableNumber!=null){
             const preview=[...el('family-editor').querySelectorAll('[data-batch-source-table]')]
                 .find(node=>node.dataset.batchSourceTable===String(tableNumber));
@@ -629,8 +753,11 @@
             m=>m.dialect==='split-branch-ranges/v1'))return;
         const selected=selections.get('reducing')??initial('reducing');
         // List all available resolutions, without changing the user's range expansion setting.
-        const {branchScheduleNeeds:groups}=CapsFamily.map(source,discovery,'reducing',
-            {...selected,expandRanges:true},classInchesPlaces);
+        const signature=JSON.stringify([selected,classInchesPlaces]);
+        if(branchReview?.source!==source||branchReview.signature!==signature)
+            branchReview={source,signature,groups:CapsFamily.map(source,discovery,'reducing',
+                {...selected,expandRanges:true},classInchesPlaces).branchScheduleNeeds};
+        const groups=[...branchReview.groups];
         if(!groups.length)return;
         const form=make('form');form.id='branch-schedule-form';
         const heading=make('h4','Reducing Fittings: Resolve branch schedules');
@@ -817,6 +944,8 @@
         const reviewed=verificationResults();
         if(!reviewed.length){node.append(make('p','Run the batch or review mapped rows in Tab 2 first.')); }
         const compared=comparison(), across=new Map();
+        const resolver=el('family-batch-resolver');
+        if(batch&&resolver)renderBatchResolver(batch,resolver);
         for(const [family,r] of reviewed){
             const title=CapsFamily.families[family].title, out=results.has(family)?outputs.get(family):null, match=compared[family];
             node.append(make('h4',title));
