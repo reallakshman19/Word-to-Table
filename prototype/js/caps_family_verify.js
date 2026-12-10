@@ -5,10 +5,9 @@ const CapsFamilyVerify = (() => {
     const headings = CapsFamily.columns;
     // Exact positional signatures. These two material labels name different fields
     // in the two templates; matching them globally by label would swap the values.
-    const classicHeadings=headings.map((name,i)=>({
-        1:'Mat Description',8:'Appl code',11:'Comp Group',27:'Mat. code',
-        28:'Class Material description',29:'Comp. code'
-    })[i]??name);
+    const shortOptionalLabels=Object.freeze({8:'Appl code',11:'Comp Group',27:'Mat. code',29:'Comp. code'});
+    const conciseHeadings=headings.map((name,i)=>shortOptionalLabels[i]??name);
+    const classicHeadings=conciseHeadings.map((name,i)=>({1:'Mat Description',28:'Class Material description'})[i]??name);
     const key = (family,row) => CapsFamily.isBoltFamily(family)?CapsFamily.boltKey(family,norm(row[10]),norm(row[20]),norm(row[26])):CapsFamily.rowKey(family,norm(row[6]),norm(row[12]),norm(row[14]),norm(row[26]));
     const valid = (family,row) => row.length===headings.length&&norm(row[6])&&/^[1-9]\d*$/.test(norm(row[CapsFamily.isBoltFamily(family)?20:12]))&&
         /^\d{10}$/.test(norm(row[26]))&&(family!=='reducing'||/^[1-9]\d*$/.test(norm(row[14])));
@@ -112,7 +111,8 @@ const CapsFamilyVerify = (() => {
         if(xmlRows.length>50000)throw Error('Reference CAPS sheet exceeds 50,000 rows.');
         const rows=xmlRows.map(el=>({number:Number(el.getAttribute('r')),cells:extract(el)}));
         const matches=signature=>rows.length&&signature.every((v,i)=>norm(v).toLowerCase()===norm(rows[0].cells[i]).toLowerCase());
-        const profile=matches(headings)?'caps-family-30/v1':matches(classicHeadings)?'caps-classic-30/v1':null;
+        const profile=matches(headings)?'caps-family-30/v1':matches(conciseHeadings)?'caps-concise-30/v1':
+            matches(classicHeadings)?'caps-classic-30/v1':null;
         if(!profile)throw Error('Reference headers do not match a supported 30-column CAPS profile.');
         return {profile,rows:rows.slice(1).filter(r=>r.cells.some(Boolean)),sha256:await XYInventory.hash(bytes)};
     }
