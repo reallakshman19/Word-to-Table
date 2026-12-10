@@ -56,14 +56,43 @@ const CapsFamily = (() => {
     const boltHeader=row=>row?.length===6&&['dn','nr','inch','x','mm','mesc number'].every((v,i)=>val(row,i).toLowerCase()===v);
     const boltCode=value=>/^[A-Z0-9]{2,12}$/.test(value);
     const boltKey=(family,title,pipeDn,mesc)=>JSON.stringify([family,normalize(title).toLowerCase(),+pipeDn,mesc]);
+    // The split Pipe layout has a separate, immediately preceding DN header.
+    // Never carry the header over an intervening table or a section boundary.
+    function splitPipeHeader(entry) {
+        const r=entry?.rows;
+        if(r?.length!==3||r[0].length!==2||val(r[0],0)!==''||
+            normalize(r[0][1]?.heading)!=='Nominal pipe size'||val(r[1],0)!==''||val(r[1],1)!==''||
+            val(r[2],0)!=='Item description'||val(r[2],1)!=='MESC'||r[2].length!==r[1].length||
+            r[2].slice(2).some(x=>normalize(x.text)))return null;
+        const dns=r[1].slice(2).map(x=>normalize(x.text));
+        return dns.length&&dns.every(dn)&&dns.every((d,i)=>!i||+d>+dns[i-1])?dns:null;
+    }
+    const pipeDefinition=row=>/^DN ([1-9]\d*)(?:[-\u2011]([1-9]\d*))?$/.exec(val(row,2));
     function discover(source) {
         const tables=readTables(source);
         const matrices=Object.fromEntries(Object.keys(families).map(k=>[k,[]])), contexts=[], schedules=[];
-        const discoveryIssues=[];
+        const discoveryIssues=[], standaloneSchedules=[];
         let heading='', section='Standard', underBolting=false;
         for(const [i,{table,rows}] of tables.entries()){
             const first=normalize(rows[0]?.[0]?.heading), second=val(rows[0],1);
             const boltFamily=boltFamilyForTitle(first);
+            if(first==='Pipe'&&rows[0].length===1){
+                const header=tables[i-1], dns=splitPipeHeader(header);
+                if(dns&&header.table.table.parentElement===table.table.parentElement&&
+                    rows[1]?.length===dns.length+2&&val(rows[1],0)==='Pipe'&&val(rows[1],1)){
+                    matrices.pipe.push({id:table.id,number:table.number,title:first,dns,section,kind:'wide',
+                        start:1,headerId:header.table.id,headerTable:header.table.number,dialect:'split-pipe/v1'});
+                }
+                if(rows[1]?.length===4&&rows[1].every(c=>c.text==='')&&rows.slice(2).some(row=>
+                    row.length===4&&val(row,0)==='PIPE'&&val(row,1)==='Pipe'&&pipeDefinition(row)&&val(row,3))){
+                    contexts.push({family:'pipe',id:table.id,number:table.number,title:first,section,dialect:'split-pipe/v1'});
+                }
+            }
+            if(rows[0].length===2&&val(rows[0],0)==='DN'&&second==='Schedule'&&rows.length>1&&
+                rows.slice(1).every(r=>r.length===2&&dn(val(r,0)))&&
+                new Set(rows.slice(1).map(r=>val(r,0))).size===rows.length-1&&rows.slice(1).some(r=>val(r,1))){
+                standaloneSchedules.push({id:table.id,number:table.number,start:1,dialect:'split-pipe/v1'});
+            }
             if(rows.length===1&&rows[0].length===1&&first){
                 if(!boltFamily)underBolting=/^BOLTING$/i.test(first);
                 if(/^ALTERNATIVE (?:COMPONENT MATERIAL DESCRIPTION|PIPING COMPONENTS|REDUCING\/(?:PIPING|BRANCH) COMPONENTS)\b/i.test(first))section='Alternative';
@@ -129,6 +158,9 @@ const CapsFamily = (() => {
                     contexts.push({family,id:table.id,number:table.number,title:'Studbolt definitions',section});
             }
         }
+        if(matrices.pipe.some(m=>m.dialect==='split-pipe/v1')){
+            for(const schedule of standaloneSchedules)if(!schedules.some(s=>s.id===schedule.id))schedules.push(schedule);
+        }
         return {tables:new Map(tables.map(t=>[t.table.id,t.rows])), matrices, contexts, schedules, discoveryIssues};
     }
     // Explicit 30-column profile uses the application's DN/NPS lookup without the legacy numeric fallback.
@@ -192,19 +224,21 @@ const CapsFamily = (() => {
         issues.push(...classIssues,...(discovery.discoveryIssues??[]).filter(x=>x.family===family));
         const matrixScopes=discovery.matrices[family].filter(x=>inScope(family,x.section)&&selection.matrixIds.includes(x.id));
         const contextScopes=discovery.contexts.filter(x=>x.family===family&&inScope(family,x.section)&&selection.contextIds.includes(x.id));
-        const scheduleScope=discovery.schedules.find(x=>x.id===selection.scheduleId);
+        const scheduleScope=discovery.schedules.find(x=>x.id===selection.scheduleId&&(!x.dialect||family==='pipe'));
         const schedule=new Map();
         for(const row of (discovery.tables.get(scheduleScope?.id)||[]).slice(scheduleScope?.start??0)){
             const d=val(row,0), value=val(row,1);
+            if(!value&&dn(d)&&scheduleScope.dialect==='split-pipe/v1')continue; // blank is unlisted; a populated MESC still requires a schedule.
             if(!dn(d)||!value){if(row.some(c=>normalize(c.text)))issues.push({table:scheduleScope.number,reason:'Unreadable schedule entry.'});continue;}
             if(!schedule.has(d))schedule.set(d,[]);
             schedule.get(d).push({value,from:cell(row,1)});
         }
         const contexts=contextScopes.flatMap(t=>discovery.tables.get(t.id).map((row,i)=>{
-            const match=/^DN ([1-9]\d*)-([1-9]\d*)$/.exec(val(row,2));
-            if(!match||row.length!==4||!val(row,0)||!val(row,1)||!val(row,3)||+match[1]>+match[2])return null;
-            return {short:val(row,0),desc:val(row,1),lo:+match[1],hi:+match[2],mat:val(row,3),
-                table:t.number,row:i+1,from:row,section:t.section};
+            const match=t.dialect?pipeDefinition(row):/^DN ([1-9]\d*)-([1-9]\d*)$/.exec(val(row,2));
+            const hi=match?.[2]??match?.[1];
+            if(!match||row.length!==4||!val(row,0)||!val(row,1)||!val(row,3)||+match[1]>+hi)return null;
+            return {short:val(row,0),desc:val(row,1),lo:+match[1],hi:+hi,mat:val(row,3),
+                table:t.number,row:i+1,from:row,section:t.section,dialect:t.dialect};
         }).filter(Boolean));
         if(!matrixScopes.length||!contextScopes.length)issues.push({reason:'Select at least one matching matrix and component definition table.'});
         function emit({m,at,d,branch=null,mesc,matching,codeFact,descriptionFact,runFact,branchFact,derivation}){
@@ -302,25 +336,28 @@ const CapsFamily = (() => {
                 }
                 continue;
             }
-            for(const [i,row] of grid.slice(2).entries()){
+            const start=m.start??2, dnHeader=m.headerId?discovery.tables.get(m.headerId)[1]:grid[1];
+            for(const [i,row] of grid.slice(start).entries()){
                 const expected=m.kind==='wide'?m.dns.length+2:m.first+m.components.length;
                 if(row.length!==expected){
-                    issues.push({table:m.number,row:i+3,reason:'Matrix row width differs from its header.'});continue;
+                    issues.push({table:m.number,row:i+start+1,reason:'Matrix row width differs from its header.'});continue;
                 }
-                const description=val(row,0), stem=val(row,1), wide=m.kind==='wide';
+                const description=val(row,0), stemRaw=val(row,1), wide=m.kind==='wide';
+                const stem=m.dialect&&/^\d{6} \d$/.test(stemRaw)?stemRaw.replace(' ',''):stemRaw;
                 for(const [j,d] of (wide?m.dns:m.components).entries()){
                     const col=j+(wide?2:m.first), code=val(row,col), codeFact=cell(row,col)?.fact;
-                    const at={table:m.number,row:i+3,column:col+1,section:m.section};
+                    const at={table:m.number,row:i+start+1,column:col+1,section:m.section};
                     if(wide)at.dn=+d;
-                    if(code==='-'){excluded.push({...at,reason:'Explicit not-applicable marker'});continue;}
+                    if(code==='-'||(m.dialect&&code==='')){excluded.push({...at,...(code===''?{code:'no-mesc-listed'}:{}),reason:code==='-'?'Explicit not-applicable marker':'Blank split matrix cell; no MESC listed'});continue;}
                     const issue=reason=>issues.push({...at,reason,source:codeFact??null});
                     if(wide){
                         if(!description||!/^\d{1,9}$/.test(stem)||!/^\d+$/.test(code)||stem.length+code.length!==10){
                             issue('No exact ten-digit MESC from preserved stem and suffix.');continue;
                         }
-                        emit({m,at,d,mesc:stem+code,matching:definitions.filter(x=>x.desc===description&&within(x,d)),
-                            codeFact,descriptionFact:cell(row,0)?.fact,runFact:cell(grid[1],col)?.fact,
-                            derivation:{stem:cell(row,1)?.fact,suffix:codeFact}});
+                        emit({m,at,d,mesc:stem+code,matching:definitions.filter(x=>x.dialect===m.dialect&&x.desc===description&&within(x,d)),
+                            codeFact,descriptionFact:cell(row,0)?.fact,runFact:cell(dnHeader,col)?.fact,
+                            derivation:{stem:cell(row,1)?.fact,suffix:codeFact,...(m.dialect?{dialect:m.dialect,
+                                dnHeaderTable:m.headerTable,dnHeader:cell(dnHeader,col)?.fact,scheduleTable:scheduleScope?.number??null}:{})}});
                         continue;
                     }
                     const branch=val(row,m.branch), pair=m.kind==='pair';

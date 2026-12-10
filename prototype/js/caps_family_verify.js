@@ -3,12 +3,27 @@ const CapsFamilyVerify = (() => {
     'use strict';
     const norm = v => String(v??'').trim().replace(/\s+/g,' ');
     const headings = CapsFamily.columns;
+    // Exact positional signatures. These two material labels name different fields
+    // in the two templates; matching them globally by label would swap the values.
+    const classicHeadings=headings.map((name,i)=>({
+        1:'Mat Description',8:'Appl code',11:'Comp Group',27:'Mat. code',
+        28:'Class Material description',29:'Comp. code'
+    })[i]??name);
     const key = (family,row) => CapsFamily.isBoltFamily(family)?CapsFamily.boltKey(family,norm(row[10]),norm(row[20]),norm(row[26])):CapsFamily.rowKey(family,norm(row[6]),norm(row[12]),norm(row[14]),norm(row[26]));
     const valid = (family,row) => row.length===headings.length&&norm(row[6])&&/^[1-9]\d*$/.test(norm(row[CapsFamily.isBoltFamily(family)?20:12]))&&
         /^\d{10}$/.test(norm(row[26]))&&(family!=='reducing'||/^[1-9]\d*$/.test(norm(row[14])));
     const numColumns = new Set([0,2,3,4,12,14,20,23,24,25]);
     const optional = new Set([8,27,29]);
-    function compare(result, reference){
+    // Compare the literal specification and grade, not the hyphen between
+    // them. Keep unlike grades (and extra qualifiers) as actual differences.
+    const a106Grade=value=>/^ASTM A106[-\u2011]?([ABC])$/.exec(value)?.[1]??null;
+    function compare(result, reference, selectedClass=''){
+        const sourceClass=norm(result.classId);
+        const alternate=norm(selectedClass);
+        const classMapping=alternate&&alternate!==sourceClass?{
+            source:sourceClass,reference:alternate,revision:result.revision
+        }:null;
+        const referenceClass=classMapping?.reference??sourceClass;
         const wanted=CapsFamily.families[result.family].group;
         const local=new Map(result.accepted.map(r=>[r.key,r]));
         const expected=new Map(), invalid=[], otherScope=[], otherScopeKinds={bolting:0,alternative:0}, unclassified=[];
@@ -23,12 +38,13 @@ const CapsFamilyVerify = (() => {
                 if(kind){otherScope.push(row.number);otherScopeKinds[kind]++;continue;}
                 if(CapsFamily.miscSchedule(desc)===null){unclassified.push(row.number);continue;}
             }
-            if(!valid(result.family,row.cells)||norm(row.cells[0])!==norm(result.classId)){invalid.push(row.number);continue;}
+            if(!valid(result.family,row.cells)||norm(row.cells[0])!==referenceClass||
+                classMapping&&norm(row.cells[5])!==norm(result.revision)){invalid.push(row.number);continue;}
             const k=key(result.family,row.cells);
             if(!expected.has(k))expected.set(k,[]);
             expected.get(k).push(row);
         }
-        const missing=[], extra=[], conflicts=[], unresolvedOptional=new Map(), revisionDifferences=new Map();
+        const missing=[], extra=[], conflicts=[], materialNotation=[], unresolvedOptional=new Map(), revisionDifferences=new Map();
         let matched=0;
         for(const [k,items] of expected){
             const actual=local.get(k);
@@ -38,8 +54,15 @@ const CapsFamilyVerify = (() => {
             matched++;
             const differences=[];
             row.cells.forEach((value,i)=>{
+                if(i===0&&classMapping)return; // comparison only; source ID remains in CSV
                 const a=norm(actual.cells[i]),b=norm(value);
                 if(a===b||numColumns.has(i)&&a!==''&&b!==''&&Number(a)===Number(b))return;
+                if(i===28&&result.family==='pipe'&&actual.derived?.dialect==='split-pipe/v1'&&
+                    a106Grade(a)&&a106Grade(a)===a106Grade(b)){
+                    materialNotation.push({referenceRow:row.number,at:actual.at,source:a,reference:b,
+                        rule:'same ASTM A106 grade; optional hyphen only'});
+                    return;
+                }
                 if(i===5){revisionDifferences.set(b,(revisionDifferences.get(b)||0)+1);return;}
                 if(!a&&optional.has(i)){unresolvedOptional.set(headings[i],(unresolvedOptional.get(headings[i])||0)+1);return;}
                 differences.push({field:headings[i],source:a,reference:b});
@@ -48,6 +71,7 @@ const CapsFamilyVerify = (() => {
         }
         for(const [k,r] of local)if(!expected.has(k))extra.push({key:k,at:r.at});
         return {matched,missing,extra,conflicts,invalid,otherScope,...(result.family==='misc'?{otherScopeKinds,unclassified}:{}),
+            ...(classMapping?{classMapping}:{}),...(materialNotation.length?{materialNotation}:{}),
             revisionDifferences:Object.fromEntries(revisionDifferences),unresolvedOptional:Object.fromEntries(unresolvedOptional)};
     }
     async function read(file){
@@ -87,9 +111,10 @@ const CapsFamilyVerify = (() => {
         const xmlRows=tags(ws,'row');
         if(xmlRows.length>50000)throw Error('Reference CAPS sheet exceeds 50,000 rows.');
         const rows=xmlRows.map(el=>({number:Number(el.getAttribute('r')),cells:extract(el)}));
-        if(!rows.length||headings.some((v,i)=>norm(v).toLowerCase()!==norm(rows[0].cells[i]).toLowerCase()))
-            throw Error('Reference headers do not match the 30-column CAPS profile.');
-        return {rows:rows.slice(1).filter(r=>r.cells.some(Boolean)),sha256:await XYInventory.hash(bytes)};
+        const matches=signature=>rows.length&&signature.every((v,i)=>norm(v).toLowerCase()===norm(rows[0].cells[i]).toLowerCase());
+        const profile=matches(headings)?'caps-family-30/v1':matches(classicHeadings)?'caps-classic-30/v1':null;
+        if(!profile)throw Error('Reference headers do not match a supported 30-column CAPS profile.');
+        return {profile,rows:rows.slice(1).filter(r=>r.cells.some(Boolean)),sha256:await XYInventory.hash(bytes)};
     }
     return {read,compare};
 })();
