@@ -26,3 +26,7 @@
 #pipeline-rows p { margin:.2rem 0; }
 #pipeline-rows li button { margin-inline:.25rem; }
 .pipeline-workbook { border-block-start:1px solid currentColor; margin-block-start:1rem; padding-block-start:.5rem; }
+
+#branch-schedule-form fieldset { margin-block:.55rem; min-width:0; }
+#branch-schedule-form label { display:inline-flex; align-items:center; flex-wrap:wrap; gap:.3rem; margin-inline-end:.8rem; }
+#branch-schedule-form input { max-width:100%; }
