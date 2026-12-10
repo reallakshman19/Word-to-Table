@@ -243,6 +243,20 @@ const CapsFamily = (() => {
             source:allowance.source,outputInches,inchesPlaces,
             rounding:inchesPlaces===null?'exact':'decimal half-up'};
     }
+    function field(cells,index,rule,facts=[],basis='derived'){
+        return {index,value:cells[index],rule,basis,sources:facts.filter(f=>f?.id)};
+    }
+    function commonFields(cells,identity,material,rating,corrosion){
+        return [
+            field(cells,0,'Word class ID',[identity.sources.classId],'source'),
+            field(cells,1,'Word class description',[material],'source'),
+            field(cells,2,'Word class corrosion allowance in mm',[corrosion.source]),
+            field(cells,3,'Corrosion allowance converted to inches at the selected precision',[corrosion.source]),
+            field(cells,4,'Numeric rating from the Word class rating',[rating.source]),
+            field(cells,5,'Word class revision',[identity.sources.classRevision],'source'),
+            field(cells,11,'Component family export rule',[],'rule')
+        ];
+    }
     function map(source, discovery, family, selection, inchesPlaces) {
         const traits=families[family];
         if(!traits)throw Error('This family does not yet have a source mapping.');
@@ -269,7 +283,7 @@ const CapsFamily = (() => {
             if(!value&&dn(d)&&scheduleScope.dialect==='split-pipe/v1')continue; // blank is unlisted; a populated MESC still requires a schedule.
             if(!dn(d)||!value){if(row.some(c=>normalize(c.text)))issues.push({table:scheduleScope.number,reason:'Unreadable schedule entry.'});continue;}
             if(!schedule.has(d))schedule.set(d,[]);
-            schedule.get(d).push({value,from:cell(row,1)});
+            schedule.get(d).push({value,from:cell(row,1),dnFact:cell(row,0)?.fact});
         }
         const contexts=contextScopes.flatMap(t=>discovery.tables.get(t.id).map((row,i)=>{
             const match=t.dialect?splitDefinitionRange(row):/^DN ([1-9]\d*)-([1-9]\d*)$/.exec(val(row,2));
@@ -305,7 +319,22 @@ const CapsFamily = (() => {
                 x.from[0]?.fact,x.from[3]?.fact,descriptionFact??x.from[1]?.fact,runFact,branchFact,
                 m.kind!=='wide'?codeFact:null,needsSchedule?sch[0].from?.fact:null,
                 needsSchedule&&branch!==null?bsch[0].from?.fact:null].filter(f=>f&&f.raw&&(normalize(f.raw)===f.raw||preserveMaterial&&f===x.from[3].fact&&f.raw===material));
-            rows.push({key,cells:output,at,
+            const runFacts=[runFact,derivation?.runRange?.min,derivation?.runRange?.max,
+                ...(derivation?.expandedDns??[]),derivation?.title];
+            const fields=[
+                ...commonFields(output,identity,materialCell.headingFact,rating,corrosion),
+                field(output,6,'Word component short name',[x.from[0]?.fact],'source'),
+                field(output,9,'Word component description',[descriptionFact??x.from[1]?.fact],'source'),
+                field(output,12,derivation?.runRange?.expanded?'Approved run expansion using the selected DN series':'Nominal size from Word',runFacts),
+                field(output,13,'DN/NPS lookup',runFacts),
+                ...(branch===null?[]:[field(output,14,'Branch DN from Word',[branchFact]),field(output,15,'DN/NPS lookup',[branchFact])]),
+                ...[16,17,18,19].filter(i=>output[i]!=null).map(i=>field(output,i,'Schedule from the selected Word table',
+                    [i<18?sch[0].from?.fact:bsch[0].from?.fact],'source')),
+                field(output,26,m.kind==='wide'?'Join the Word MESC stem and suffix':'Full MESC in Word',
+                    [derivation?.stem,codeFact],m.kind==='wide'?'derived':'source'),
+                field(output,28,'Word component material',[x.from[3]?.fact],'source')
+            ];
+            rows.push({key,cells:output,at,fields,
                 context:{table:x.table,row:x.row,section:m.section},direct,
                 derived:{...derivation,range:x.from[2]?.fact,classMaterial:materialCell.headingFact,rating:rating.source,
                     corrosion:corrosion.source,schedule:needsSchedule?sch[0].from?.fact:null,
@@ -349,7 +378,24 @@ const CapsFamily = (() => {
                     const direct=[identity.sources.classId,identity.sources.classRevision,materialCell.headingFact,
                         x.row[0].fact,x.row[1].fact,x.row[3].fact,m.titleFact,...[0,1,2,4,5].map(j=>row[j].fact)]
                         .filter(f=>f&&f.raw&&(normalize(f.raw)===f.raw||f===x.row[3].fact));
-                    rows.push({key,cells,at,context:{table:x.table,row:x.i+1,section:m.section},direct,derived:{
+                    const fields=[
+                        ...commonFields(cells,identity,materialCell.headingFact,rating,corrosion),
+                        field(cells,6,'Selected Word studbolt short name',[x.row[0].fact],'source'),
+                        field(cells,7,'User-supplied CAPS variant code',[m.titleFact],'input'),
+                        field(cells,9,'Word studbolt description',[x.row[1].fact],'source'),
+                        field(cells,10,'Word boltset variant title',[m.titleFact],'source'),
+                        field(cells,20,'Pipe DN from Word',[row[0].fact],'source'),
+                        field(cells,21,'DN/NPS lookup',[row[0].fact]),
+                        field(cells,22,'Bolt diameter in inches from Word',[row[2].fact],'source'),
+                        field(cells,23,'Bolt length in mm from Word',[row[4].fact],'source'),
+                        field(cells,24,fromLookup?'Nominal bolt length lookup':inch?'User-supplied nominal bolt length':
+                            normalize(specified)?'Invalid nominal inch length input':'Nominal inch length not supplied',
+                            [row[4].fact],inch?(fromLookup?'derived':'input'):'unresolved'),
+                        field(cells,25,'Bolt count from Word',[row[1].fact],'source'),
+                        field(cells,26,'Full MESC in Word',[fact],'source'),
+                        field(cells,28,'Word studbolt material',[x.row[3].fact],'source')
+                    ];
+                    rows.push({key,cells,at,fields,context:{table:x.table,row:x.i+1,section:m.section},direct,derived:{
                         title:m.titleFact,titleTable:m.titleTable,headerTable:m.headerTable,headers:m.headers,
                         variantCode:{value:assigned,authority:'user profile'},boltLengthIn:{value:inch,
                             status:inch?'resolved':normalize(specified)?'invalid-input':'not-supplied',
@@ -423,7 +469,7 @@ const CapsFamily = (() => {
                         emit({m,at:{...at,dn:+run,branchDn:+branch},d:run,branch,mesc:code,
                             matching:definitions.filter(x=>x.short===d&&within(x,run)),codeFact,
                             runFact:!expand?cell(row,pair?m.run:m.min)?.fact:null,branchFact:cell(row,m.branch)?.fact,
-                            derivation:{componentHeader:cell(grid[0],col)?.fact,
+                            derivation:{componentHeader:cell(grid[0],col)?.fact,expandedDns:expand?schedule.get(run)?.map(witness=>witness.dnFact):null,
                                 runRange:pair?null:{min:cell(row,m.min)?.fact,max:cell(row,m.max)?.fact,
                                     expanded:expand,seriesTable:scheduleScope?.number??null}}});
                     }
@@ -460,7 +506,7 @@ const CapsFamily = (() => {
         }
         for(const [identity,group] of groups){
             const [first]=group, serialized=JSON.stringify(first.row.cells);
-            const sources=group.map(({family,row})=>({family,key:row.key,at:row.at,context:row.context}));
+            const sources=group.map(({family,row})=>({family,key:row.key,at:row.at,context:row.context,fields:row.fields}));
             if(group.some(({row})=>JSON.stringify(row.cells)!==serialized)){
                 conflicts.push({identity,sources,versions:group.map(({row})=>row.cells)});
                 continue;

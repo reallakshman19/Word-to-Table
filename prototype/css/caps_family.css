@@ -18,3 +18,11 @@
 .family-batch p { margin-block: .4rem; }
 .family-batch details { margin-block: .5rem; }
 #family-batch-results > button { margin: .25rem .4rem .25rem 0; }
+
+.pipeline-stages, .pipeline-controls { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin-block:.6rem; }
+.pipeline-stages button[aria-pressed="true"] { outline:2px solid currentColor; font-weight:700; }
+#pipeline-rows > ol { max-height:32rem; overflow:auto; margin:.4rem 0; padding-inline:1.7rem .3rem; }
+#pipeline-rows li { margin-block:.6rem; overflow-wrap:anywhere; }
+#pipeline-rows p { margin:.2rem 0; }
+#pipeline-rows li button { margin-inline:.25rem; }
+.pipeline-workbook { border-block-start:1px solid currentColor; margin-block-start:1rem; padding-block-start:.5rem; }

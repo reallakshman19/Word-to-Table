@@ -6,7 +6,7 @@ const WordPreservationUI = (() => {
     const filter=$('word-preserve-filter'), search=$('word-preserve-search'), result=$('word-preserve-results');
     const actions=['word-preserve-html','word-preserve-audit','word-preserve-docx'].map($);
     const pageSize=50;
-    let version=0, current=null, offset=0, selectedFile=fileInput.files[0], pending=null;
+    let version=0, current=null, offset=0, selectedFile=fileInput.files[0], pending=null, focusedOccurrence=null;
     const download=(name,data,type)=>{
         const anchor=document.createElement('a'), url=URL.createObjectURL(new Blob([data],{type}));
         anchor.href=url;anchor.download=name;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -88,7 +88,8 @@ const WordPreservationUI = (() => {
     function refresh() {
         const q=search.value.trim().toLowerCase();
         const selected=filter.querySelector('input:checked')?.value||'all';
-        const entries=current?.report.dispositions.concat(current.report.assets).filter(x=>(selected==='all'||x.status===selected)&&
+        const entries=current?.report.dispositions.concat(current.report.assets).filter(x=>(!focusedOccurrence||x.id===focusedOccurrence.id)&&
+            (selected==='all'||x.status===selected)&&
             (!q||[x.part,x.path,x.kind,x.text,x.htmlText,x.reason,statusLabel[x.status],sourceLocation(x),humanReason(x),
                 fieldControl(x)?'Word field instructions':kindLabel[x.kind]].some(v=>typeof v==='string' && v.toLowerCase().includes(q))))||[];
         const rows=[], fieldGroups=new Map();
@@ -109,7 +110,7 @@ const WordPreservationUI = (() => {
         $('word-preserve-next').disabled=offset+pageSize>=rows.length;
     }
     function invalidate() {
-        ++version; current=null;offset=0;button.disabled=false;
+        ++version; current=null;offset=0;focusedOccurrence=null;button.disabled=false;
         actions.forEach(x=>x.disabled=true);refresh();
         status.textContent='Choose a DOCX, then convert its structure.';
         document.dispatchEvent(new Event('word-preservation-invalidated'));
@@ -183,10 +184,19 @@ const WordPreservationUI = (() => {
             if (current===run) status.textContent='Word review copy failed: '+error.message;
         } finally {if(current===run)actions[2].disabled=false;}
     };
-    filter.addEventListener('change',()=>{offset=0;refresh();});
-    search.addEventListener('input',()=>{offset=0;refresh();});
+    filter.addEventListener('change',()=>{focusedOccurrence=null;offset=0;refresh();});
+    search.addEventListener('input',()=>{focusedOccurrence=null;offset=0;refresh();});
     $('word-preserve-prev').onclick=()=>{offset-=pageSize;refresh();};
     $('word-preserve-next').onclick=()=>{offset+=pageSize;refresh();};
     invalidate();
-    return {get:()=>current,prepare,selected:()=>selectedFile};
+    function focusOccurrence(x){
+        if(!current)return;
+        // Match the precise audit locator, not shared text from another table.
+        filter.querySelector('input[value="all"]').checked=true;
+        search.value=x.path||x.part||'';
+        focusedOccurrence=x;offset=0;refresh();
+        result.scrollIntoView({block:'nearest'});
+        search.focus();
+    }
+    return {get:()=>current,prepare,selected:()=>selectedFile,sourceLocation,humanReason,focusOccurrence};
 })();
