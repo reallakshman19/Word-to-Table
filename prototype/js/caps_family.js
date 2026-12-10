@@ -55,6 +55,27 @@ const CapsFamily = (() => {
         /^(?:Std|Standard) boltset\b/i.test(value)?'standard':null;
     const boltHeader=row=>row?.length===6&&['dn','nr','inch','x','mm','mesc number'].every((v,i)=>val(row,i).toLowerCase()===v);
     const boltCode=value=>/^[A-Z0-9]{2,12}$/.test(value);
+    const nominalBoltLengths=XYCapsDefaults.bolt_length_mm_to_in_map;
+    const inchGlyphs=Object.freeze({'1/8':'\u215b','1/4':'\u00bc','3/8':'\u215c','1/2':'\u00bd',
+        '5/8':'\u215d','3/4':'\u00be','7/8':'\u215e'});
+    function explicitInches(value){
+        const raw=normalize(value).replace(/(?<=\d)(?=[\u215b\u00bc\u215c\u00bd\u215d\u00be\u215e])/g,' ');
+        const s=raw.normalize('NFKC').replace(/\u2044/g,'/');
+        if(/^[1-9]\d{0,3}$/.test(s))return s;
+        const match=/^(?:([1-9]\d{0,3}) )?([1-7]\/[248])$/.exec(s);
+        return match&&Object.hasOwn(inchGlyphs,match[2])?(match[1]??'')+inchGlyphs[match[2]]:null;
+    }
+    const validBoltRow=row=>row.length===6&&[0,1,4].every(i=>dn(val(row,i)))&&val(row,3).toLowerCase()==='x'&&/^\d{10}$/.test(val(row,5));
+    function missingBoltLengths(discovery){
+        const result=new Map();
+        for(const family of ['coated','standard'])for(const m of discovery.matrices[family]){
+            for(const row of discovery.tables.get(m.id).slice(m.start)){
+                const mm=val(row,4);
+                if(validBoltRow(row)&&!Object.hasOwn(nominalBoltLengths,mm))result.set(mm,(result.get(mm)??0)+1);
+            }
+        }
+        return [...result].sort(([a],[b])=>+a-+b);
+    }
     const boltKey=(family,title,pipeDn,mesc)=>JSON.stringify([family,normalize(title).toLowerCase(),+pipeDn,mesc]);
     // The split Pipe layout has a separate, immediately preceding DN header.
     // Never carry the header over an intervening table or a section boundary.
@@ -285,16 +306,18 @@ const CapsFamily = (() => {
                     .filter(({row})=>row.length===4&&val(row,0)===part&&/^Studbolt with nuts$/i.test(val(row,1))&&val(row,2)==='-'&&val(row,3));
                 for(const [i,row] of grid.slice(m.start).entries()){
                     const pipe=val(row,0), count=val(row,1), diameter=val(row,2), mm=val(row,4), mesc=val(row,5);
-                    const inch=XYCapsDefaults.bolt_length_mm_to_in_map[mm];
+                    const fromLookup=Object.hasOwn(nominalBoltLengths,mm);
+                    const specified=Object.hasOwn(selection.boltLengths??{},mm)?selection.boltLengths[mm]:null;
+                    const inch=fromLookup?nominalBoltLengths[mm]:explicitInches(specified);
                     const at={table:m.number,row:m.start+i+1,column:6,section:m.section,dn:Number(pipe)};
                     const fact=cell(row,5)?.fact;
                     const issue=reason=>issues.push({...at,source:fact??null,reason});
-                    if(row.length!==6||!dn(pipe)||!dn(count)||!dn(mm)||val(row,3).toLowerCase()!=='x'||!/^\d{10}$/.test(mesc)){
+                    if(!validBoltRow(row)){
                         issue('Invalid physical bolt row; expected DN, count, diameter, x, mm and a ten-digit MESC.');continue;
                     }
-                    if(!Object.hasOwn(npsByDn,pipe)||!Object.hasOwn(XYCapsDefaults.bolt_length_mm_to_in_map,mm)||
+                    if(!Object.hasOwn(npsByDn,pipe)||
                         !/^(?:[1-9]\d*|(?:[1-9]\d*)?[¼½¾⅛⅜⅝⅞])$/.test(diameter)){
-                        issue('Pipe NPS, literal inch diameter or nominal inch length is not supported by this profile.');continue;
+                        issue('Pipe NPS or literal inch diameter is not supported by this profile.');continue;
                     }
                     if(!boltCode(assigned)||!codeUnique||!boltCode(part)||materialDefs.length!==1){
                         issue(!boltCode(assigned)||!codeUnique?'Enter a unique CAPS variant code for this Word title.':
@@ -311,7 +334,10 @@ const CapsFamily = (() => {
                         .filter(f=>f&&f.raw&&(normalize(f.raw)===f.raw||f===x.row[3].fact));
                     rows.push({key,cells,at,context:{table:x.table,row:x.i+1,section:m.section},direct,derived:{
                         title:m.titleFact,titleTable:m.titleTable,headerTable:m.headerTable,headers:m.headers,
-                        variantCode:{value:assigned,authority:'user profile'},boltLengthIn:{value:inch,rule:'XYCapsDefaults nominal bolt length lookup',
+                        variantCode:{value:assigned,authority:'user profile'},boltLengthIn:{value:inch,
+                            status:inch?'resolved':normalize(specified)?'invalid-input':'not-supplied',
+                            rule:fromLookup?'XYCapsDefaults nominal bolt length lookup':inch?'explicit class profile nominal bolt length':null,
+                            ...(!fromLookup&&specified?{input:specified,authority:'user profile'}:{}),
                             millimetres:row[4].fact},npsRule:'family-profile-dn-nps/v1',
                         rating:rating.source,corrosion:corrosion.source,inchesPlaces}});
                 }
@@ -397,5 +423,5 @@ const CapsFamily = (() => {
             classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,
             selection:{...selection,inchesPlaces},profile:'caps-family-30/v1'};
     }
-    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isBoltFamily,boltFamilyForTitle,boltKey};
+    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isBoltFamily,boltFamilyForTitle,boltKey,missingBoltLengths};
 })();

@@ -54,7 +54,7 @@
     el('family-mode').onclick=()=>showLegacy(legacy.hidden);
     let source=null, currentRun=null, discovery=null, reference=null, referenceNonce=0, conversionNonce=0;
     let activeFamily='pipe', selections=new Map(), results=new Map(), outputs=new Map();
-    let classInchesPlaces=null;
+    let classInchesPlaces=null,classBoltLengths={};
     const make=(tag,text)=>{
         const n=document.createElement(tag);if(text!=null)n.textContent=text;
         return n;
@@ -74,7 +74,7 @@
     el('family-next').onclick=()=>openPage('caps');
     function clearSource(){
         ++conversionNonce;++referenceNonce;
-        source=currentRun=discovery=reference=null;classInchesPlaces=null;selections=new Map();results=new Map();outputs=new Map();
+        source=currentRun=discovery=reference=null;classInchesPlaces=null;classBoltLengths={};selections=new Map();results=new Map();outputs=new Map();
         el('family-reference').value='';el('family-reference-status').textContent='';el('family-reference-class').replaceChildren();
         el('family-next').disabled=true;renderEditor();renderVerify();
         el('family-source-status').textContent=WordPreservationUI.selected()?.name||'Choose a DOCX to begin.';
@@ -107,7 +107,7 @@
         return {matrixIds:discovery.matrices[family].map(t=>t.id),
             contextIds:discovery.contexts.filter(t=>t.family===family).map(t=>t.id),
             scheduleId:hasSchedule(family)&&schedulesFor(family).length===1?schedulesFor(family)[0].id:'',
-            expandRanges:false,...(CapsFamily.isBoltFamily(family)?{boltCodes:{},studboltCode:''}:{})};
+            expandRanges:false,...(CapsFamily.isBoltFamily(family)?{boltCodes:{},studboltCode:'',boltLengths:classBoltLengths}:{})};
     }
     function renderEditor(){
         const family=activeFamily, nav=root.querySelectorAll('[data-caps-family]');
@@ -161,6 +161,25 @@
             for(const title of new Set(discovery.matrices[family].map(t=>t.title)))
                 input(title+' CAPS code',selected.boltCodes[title]??'',v=>selected.boltCodes[title]=v);
             parent.append(profile);
+            const missingLengths=CapsFamily.missingBoltLengths(discovery);
+            if(missingLengths.length){
+                const lengths=make('details');lengths.append(make('summary','Nominal bolt lengths to complete ('+missingLengths.length+')'));
+                const fields=make('fieldset');
+                fields.append(make('legend','Approved inch lengths for this Word revision'),make('p',
+                    'Shared by coated and standard boltsets. Enter the nominal inch length from your approved source (for example, 12 1/2). These inputs fill column Y only. Without a valid value, Y stays blank; diameter (W) and length in mm (X) still export directly from Word.'));
+                for(const [mm,count] of missingLengths){
+                    const title=make('label','Nominal inch length for '+mm+' mm '),box=make('input');
+                    box.type='text';box.maxLength=12;box.value=classBoltLengths[mm]??'';
+                    box.oninput=()=>{
+                        const value=box.value.trim();
+                        if(value)classBoltLengths[mm]=value;else delete classBoltLengths[mm];
+                        for(const kind of ['coated','standard']){results.delete(kind);outputs.delete(kind);}
+                        invalidate();
+                    };
+                    title.append(box);fields.append(title,make('small',count+' source rows'));
+                }
+                lengths.append(fields);parent.append(lengths);
+            }
         }
         const sch=make('select'), label=make('label','Schedule source ');
         function option(value,label){const o=make('option',label);o.value=value;return o;}
@@ -217,8 +236,8 @@
             flanges:'Weld-neck and socket-weld flanges use the schedule. Blind, spade, spectacle blind and spacer ring rows leave it blank.',
             fittings:'Butt-weld fittings use the schedule. Socket-weld fittings leave it blank.',
             valves:'Valves use the exact DN and source body/trim description. Pipe schedule and branch fields are not applicable.',
-            coated:'Only explicit coated tables are mapped. Pipe DN and bolt diameter, count and length (mm) are taken from Word. Inch length uses the existing nominal length lookup, not arithmetic rounding. Workbook-only variants remain visible in Verify.',
-            standard:'Only explicit standard boltset tables are mapped. Coated boltsets have a separate profile and CSV. Use the nominal inch-length lookup; assembly uses do not supply missing boltset rows.',
+            coated:'Only explicit coated tables are mapped. Pipe DN and bolt diameter, count and length (mm) are taken from Word. Inch length uses the nominal lookup or your explicit entry, not arithmetic rounding. Workbook-only variants remain visible in Verify.',
+            standard:'Only explicit standard boltset tables are mapped. Coated boltsets have a separate profile and CSV. Use the nominal lookup or an explicit inch length; assembly uses do not supply missing boltset rows.',
             thermowell:'Each length row uses its own full MESC and the explicit DN from its title. Named length variants are kept separate. Stem length is shown here and in the audit; CAPS has no stem-length column. Pipe schedule, branch and bolt fields stay blank.',
             reducing:'For scheduled reducing and branch fittings, run and branch schedules are read independently. Socket-weld reducing couplings, inserts and tees leave both blank.'
         };
@@ -231,6 +250,19 @@
             const unlisted=result.excluded.filter(r=>r.code==='no-mesc-listed').length;
             review.replaceChildren(make('h4',result.accepted.length+' exportable · '+result.issues.length+' to review · '+
                 (result.excluded.length-unlisted)+' not applicable'+(unlisted?' · '+unlisted+' blank cells with no MESC':'')));
+            if(CapsFamily.isBoltFamily(family)){
+                const incomplete=result.accepted.filter(r=>!r.cells[24]);
+                if(incomplete.length){
+                    const details=make('details'), list=make('ul');
+                    details.append(make('summary',incomplete.length+' CSV rows with Bolt length (in) blank (column Y)'));
+                    for(const r of incomplete){
+                        const invalid=r.derived.boltLengthIn.status==='invalid-input';
+                        list.append(make('li','Table '+r.at.table+', row '+r.at.row+', '+r.cells[23]+' mm: '+
+                            (invalid?'Invalid nominal inch length input.':'No nominal inch length supplied.')));
+                    }
+                    details.append(list);review.append(details);
+                }
+            }
             const waiting=result.waitingForClass.length;
             if(waiting)review.append(make('p',waiting+' otherwise mapped '+(waiting===1?'row is':'rows are')+
                 ' waiting for the piping-class settings above.'));
@@ -304,6 +336,11 @@
             for(const [rev,count] of Object.entries(match.revisionDifferences))
                 node.append(make('p','Revision differs: DOCX '+r.revision+' vs reference '+rev+' ('+count+' matched rows). Source revision is retained.'));
             const notes=make('ul');
+            if(match.unresolvedBoltLength?.length){
+                node.append(make('p',match.unresolvedBoltLength.length+' matched by key but not fully verified: Bolt length (in) is blank in the CSV and present in the workbook.'));
+                for(const r of match.unresolvedBoltLength)notes.append(make('li','Reference row '+r.referenceRow+
+                    ': nominal inch length unavailable for '+r.lengthMm+' mm; workbook lists '+r.reference+'.'));
+            }
             if(match.materialNotation?.length){
                 node.append(make('p',match.materialNotation.length+' ASTM A106 grade spelling differences only. The CSV retains the Word spelling.'));
                 for(const r of match.materialNotation)notes.append(make('li','Reference row '+r.referenceRow+': '+r.source+' / '+r.reference+' (same grade)'));
