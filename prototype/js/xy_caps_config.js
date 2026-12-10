@@ -54,7 +54,13 @@ const XYCapsDefaults = {
     "400": "16",
     "450": "18",
     "500": "20",
-    "600": "24"
+    "600": "24",
+    // Explicit nominal designations, not a conversion from physical millimetres.
+    // Verified against PTT Design Instruction for Piping Arrangement, PDF p. 42.
+    "750": "30",
+    "900": "36",
+    "1050": "42",
+    "1200": "48"
   },
   "bolt_fractions_map": {
     "1/2": "½",

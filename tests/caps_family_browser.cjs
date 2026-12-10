@@ -11,6 +11,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   return f.startsWith(root+path.sep)&&fs.existsSync(f)&&fs.statSync(f).isFile()?r.fulfill({body:fs.readFileSync(f),contentType:f.endsWith('.js')?'application/javascript':f.endsWith('.css')?'text/css':'text/html'}):r.fulfill({status:404});
  });
  await p.goto('http://localhost/Word-to-Table/');
+ const nps=await p.evaluate(()=>[750,900,1050,1200,751].map(d=>XYCapsDefaults.dn_to_nps_map[d]??null));
+ assert.deepEqual(nps,['30','36','42','48',null]);
  await p.getByRole('button',{name:'Docx to CAPS conversion'}).click();
  const sample=await p.evaluate(async()=>{
   const z=new JSZip(),cell=x=>'<w:tc><w:p><w:r><w:t>'+x+'</w:t></w:r></w:p></w:tc>',
