@@ -435,6 +435,35 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.deepEqual(twDup.held,[[255,7],[305,3]]);
   assert.equal((await compactThermowell('tw-alternative')).rows.length,0);
   console.log('PASS Compact thermowell: only named lengths export; generic, duplicate and Alternative codes are not guessed; Verify isolates short-code discrepancy.');
+  const smart=await p.evaluate(()=>{
+    const flange='Std bolt set flange Joint with PE x PE Lining', alias='Std bolt set flange Joint with PE x Roto Lining',
+      spacer='Std bolt set blind/spacer With PE x PE Lining';
+    const spec='9683378211', key=g=>CapsFamily.compactKey(g,500,24,'1¼',300,spec);
+    const v=(group,title)=>({group,title,key:key(group),pipe:500,mm:300,mesc:spec,missingLength:true});
+    const source={variants:[v('flange',flange),v('flange',alias),v('spacer',spacer)]};
+    const ref=(title,code,n,{inch='12',rev='01',rating='300',diameter='1 1/ 4'}={})=>{
+      const cells=Array(30).fill('');
+      Object.assign(cells,{0:'31422',4:rating,5:rev,6:'STB1',7:code,9:'Studbolt with nuts',10:title,
+        11:'OT',20:'500',22:diameter,23:'300',24:inch,25:'24',26:spec});
+      return {number:n,cells};
+    };
+    const a=ref(flange,'BSFT',2), b=ref(spacer,'BSST',3);
+    const propose=rows=>CapsFamilyVerify.boltSuggestions(source,{rows},'31422','01',300);
+    const ok=propose([a,b]);
+    const names=r=>r.proposals.map(x=>[x.field,x.value]);
+    return {ok:names(ok),holds:ok.holds,dup:names(propose([a,b,ref(alias,'BSFT',4)])),
+      conflict:names(propose([a,ref(spacer,'BSST',3,{inch:'12½'})])),
+      wrongRevision:names(propose([ref(flange,'BSFT',2,{rev:'02'}),b])),
+      wrongDiameter:names(propose([ref(flange,'BSFT',2,{diameter:'1 1/2'}),b]))};
+  });
+  assert.deepEqual(smart.ok,[['labels','Std bolt set flange Joint with PE x PE Lining'],['short','STB1'],
+    ['codes','BSFT'],['codes','BSST'],['lengths','12']]);
+  assert.deepEqual(smart.holds,[]);
+  for(const k of ['dup','wrongRevision','wrongDiameter']){
+    assert.equal(smart[k].some(([f])=>f==='labels'||f==='lengths'),false);
+  }
+  assert.equal(smart.conflict.some(([f])=>f==='lengths'),false);
+  console.log('PASS Smart Fill: only exact group, revision and physical matches; duplicate or inconsistent nominal lengths withheld.');
   const collision=await p.evaluate(()=>{
     const make=(key,{dn=50,branch=null,material='A',short='TEST'}={})=>{
       const cells=Array(30).fill(null);
