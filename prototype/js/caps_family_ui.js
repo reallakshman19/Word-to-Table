@@ -269,7 +269,7 @@
         pl.append(precision);precisionPanel.append(pl,precisionStatus);parent.append(precisionPanel);
         updatePrecisionStatus();
         const guidance={
-            misc:'Standard only. Orifice flange sets and butt-weld Y-strainers use the schedule at their exact DN. Gaskets, meter runs, threaded hex plugs and flanged Y-strainers leave schedule blank. Alternative Miscellaneous is not exported.',
+            misc:'Standard only. Legacy rated orifice flange sets and butt-weld Y-strainers use the schedule at their exact DN. The split-header orifice flange sets and gaskets have no schedule in this layout. Gaskets, meter runs, threaded hex plugs and flanged Y-strainers leave schedule blank. Alternative Miscellaneous is not exported.',
             pipe:'Each pipe uses the selected schedule at its exact DN.',
             flanges:'Weld-neck and socket-weld flanges in a standard matrix use its selected schedule. The split Flanges layout does not specify wall schedule, so it stays blank; the Pipe schedule is not inherited.',
             fittings:'Butt-weld fittings use the schedule. Socket-weld fittings leave it blank.',
