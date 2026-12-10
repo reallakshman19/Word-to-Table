@@ -21,9 +21,18 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     table(row('Test alloy','Plant'),row('Class no.','11000R1'),row('Revision letter','01'),row('ASME rating','Class 150'),row('Corrosion allowance','1 mm')),
     table(row('DN','Schedule'),row('15','80'),row('20',variant==='missing-schedule'?'':'40')),
     table(title('Pipe'),row('','','',''),row('PIPE','Pipe','DN 15','ASTM A106-B'),row('PIPE','Pipe','DN 20&#8209;25','ASTM A106&#8209;B')),
+    table(title('Flanges'),row('','','',''),
+     row('BLFL','Blind flange','DN 15&#8209;20','ASTM A182-F55'),
+     row('WNFL','Welding neck flange','DN 15&#8209;20','ASTM A105'),
+     row('LJFL','Lap joint flange','-','ASTM A105'),
+     ...(variant==='duplicate-definition'?[row('WNF2','Welding neck flange','DN 15','ASTM A105')]:[])),
     table(row('',{text:'Nominal pipe size',span:3}),row('','','15',variant==='duplicate-dn'?'15':'20'),row('Item description','MESC','','')),
     ...(variant==='non-adjacent'?[table(row('Other table'))]:[]),
-    table(title('Pipe'),row('Pipe','123456 7','001',''),row('Pipe','123456','',variant==='bad-suffix'?'002':'0002'))
+    table(title('Pipe'),row('Pipe','123456 7','001',''),row('Pipe','123456','',variant==='bad-suffix'?'002':'0002')),
+    ...(variant==='flange-gap'?[table(row('Unrelated table'))]:[]),
+    ...(variant==='flange-boundary'?[table(row('ALTERNATIVE PIPING COMPONENTS'))]:[]),
+    table(title('Flanges'),row('Welding neck flange','123455','0001',''),row('Blind flange','123454','',variant==='flange-bad-suffix'?'002':'0002'),
+     row('Lap joint flange','123453','',''))
    ];
    const z=new JSZip();
    z.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+synthetic.join('')+'</w:body></w:document>');
@@ -54,10 +63,32 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
       wrong:wrong.conflicts.length,unapproved:CapsFamilyVerify.compare(p,ref('ASTM A106B','01')).matched,
       wrongRev:CapsFamilyVerify.compare(p,ref('ASTM A106B','02'),'11000').matched};
   });
-  assert.deepEqual(computed,{header:[4,4],good:[2,0,2],wrong:2,unapproved:0,wrongRev:0});
+  assert.deepEqual(computed,{header:[5,5],good:[2,0,2],wrong:2,unapproved:0,wrongRev:0});
   for(const variant of ['duplicate-dn','non-adjacent'])assert.match(await open(variant),/0 exportable/);
   assert.match(await open('bad-suffix'),/1 exportable .*1 to review/);
   assert.match(await open('missing-schedule'),/1 exportable .*1 to review/);
-  assert.deepEqual(errors,[]);console.log('PASS split Pipe CSV, four structural/input negatives, grade boundary, explicit class/revision comparison, source locators');
+  async function flange(variant){
+    await open(variant);
+    await p.locator('[data-caps-family=flanges]').click();
+    await p.getByRole('button',{name:'Review mapped rows'}).click();
+    return p.locator('.family-review').innerText();
+  }
+  assert.match(await flange('positive'),/2 exportable/);
+  const flDownload=p.waitForEvent('download');
+  await p.getByRole('button',{name:'Download Flanges CSV',exact:true}).click();
+  const flCsv=fs.readFileSync(await(await flDownload).path(),'utf8');
+  assert.match(flCsv,/WNFL.*Welding neck flange/);
+  const flangeProof=await p.evaluate(async()=>{
+    const x=WordPreservationUI.get(),s=await CapsExplicit.readSource(x.converted.html,x.report),d=CapsFamily.discover(s);
+    // Trying to pass Pipe's schedule explicitly cannot contaminate Flanges.
+    const result=CapsFamily.map(s,d,'flanges',{matrixIds:d.matrices.flanges.map(x=>x.id),
+      contextIds:d.contexts.filter(x=>x.family==='flanges').map(x=>x.id),scheduleId:d.schedules[0].id},2);
+    return result.accepted.map(r=>[r.cells[6],r.cells[16],r.cells[17],r.cells[26],r.at.table,r.context.table,
+      r.derived.dnHeaderTable,r.derived.scheduleTable,r.derived.schedule]);
+  });
+  assert.deepEqual(flangeProof,[['WNFL',null,null,'1234550001',7,4,5,null,null],['BLFL',null,null,'1234540002',7,4,5,null,null]]);
+  for(const variant of ['flange-gap','flange-boundary','duplicate-dn','non-adjacent'])assert.match(await flange(variant),/0 exportable/);
+  for(const variant of ['flange-bad-suffix','duplicate-definition'])assert.match(await flange(variant),/1 exportable .*1 to review/);
+  assert.deepEqual(errors,[]);console.log('PASS split Pipe and Flanges CSVs, structural/input negatives, schedule isolation, grade boundary, explicit class/revision comparison, source locators');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

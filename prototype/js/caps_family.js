@@ -77,9 +77,9 @@ const CapsFamily = (() => {
         return [...result].sort(([a],[b])=>+a-+b);
     }
     const boltKey=(family,title,pipeDn,mesc)=>JSON.stringify([family,normalize(title).toLowerCase(),+pipeDn,mesc]);
-    // The split Pipe layout has a separate, immediately preceding DN header.
-    // Never carry the header over an intervening table or a section boundary.
-    function splitPipeHeader(entry) {
+    // A split DN header anchors Pipe directly. Flanges may follow that recognized
+    // Pipe matrix, but never carry the header over any other intervening table.
+    function splitDnHeader(entry) {
         const r=entry?.rows;
         if(r?.length!==3||r[0].length!==2||val(r[0],0)!==''||
             normalize(r[0][1]?.heading)!=='Nominal pipe size'||val(r[1],0)!==''||val(r[1],1)!==''||
@@ -88,7 +88,8 @@ const CapsFamily = (() => {
         const dns=r[1].slice(2).map(x=>normalize(x.text));
         return dns.length&&dns.every(dn)&&dns.every((d,i)=>!i||+d>+dns[i-1])?dns:null;
     }
-    const pipeDefinition=row=>/^DN ([1-9]\d*)(?:[-\u2011]([1-9]\d*))?$/.exec(val(row,2));
+    const splitFlangeDescriptions=new Set(['Blind flange','Spacer ring','Spade','Spectacle blind','Welding neck flange']);
+    const splitDefinitionRange=row=>/^DN ([1-9]\d*)(?:[-\u2011]([1-9]\d*))?$/.exec(val(row,2));
     function discover(source) {
         const tables=readTables(source);
         const matrices=Object.fromEntries(Object.keys(families).map(k=>[k,[]])), contexts=[], schedules=[];
@@ -98,15 +99,28 @@ const CapsFamily = (() => {
             const first=normalize(rows[0]?.[0]?.heading), second=val(rows[0],1);
             const boltFamily=boltFamilyForTitle(first);
             if(first==='Pipe'&&rows[0].length===1){
-                const header=tables[i-1], dns=splitPipeHeader(header);
+                const header=tables[i-1], dns=splitDnHeader(header);
                 if(dns&&header.table.table.parentElement===table.table.parentElement&&
                     rows[1]?.length===dns.length+2&&val(rows[1],0)==='Pipe'&&val(rows[1],1)){
                     matrices.pipe.push({id:table.id,number:table.number,title:first,dns,section,kind:'wide',
                         start:1,headerId:header.table.id,headerTable:header.table.number,dialect:'split-pipe/v1'});
                 }
                 if(rows[1]?.length===4&&rows[1].every(c=>c.text==='')&&rows.slice(2).some(row=>
-                    row.length===4&&val(row,0)==='PIPE'&&val(row,1)==='Pipe'&&pipeDefinition(row)&&val(row,3))){
+                    row.length===4&&val(row,0)==='PIPE'&&val(row,1)==='Pipe'&&splitDefinitionRange(row)&&val(row,3))){
                     contexts.push({family:'pipe',id:table.id,number:table.number,title:first,section,dialect:'split-pipe/v1'});
+                }
+            }
+            if(first==='Flanges'&&rows[0].length===1){
+                const prior=tables[i-1];
+                const pipe=matrices.pipe.find(m=>m.dialect==='split-pipe/v1'&&m.id===prior?.table.id&&m.section===section);
+                if(pipe&&prior.table.table.parentElement===table.table.parentElement&&
+                    rows[1]?.length===pipe.dns.length+2&&splitFlangeDescriptions.has(val(rows[1],0))){
+                    matrices.flanges.push({id:table.id,number:table.number,title:first,dns:pipe.dns,section,kind:'wide',
+                        start:1,headerId:pipe.headerId,headerTable:pipe.headerTable,dialect:'split-flanges/v1'});
+                }
+                if(rows[1]?.length===4&&rows[1].every(c=>c.text==='')&&rows.slice(2).some(row=>
+                    row.length===4&&boltCode(val(row,0))&&splitFlangeDescriptions.has(val(row,1))&&splitDefinitionRange(row)&&val(row,3))){
+                    contexts.push({family:'flanges',id:table.id,number:table.number,title:first,section,dialect:'split-flanges/v1'});
                 }
             }
             if(rows[0].length===2&&val(rows[0],0)==='DN'&&second==='Schedule'&&rows.length>1&&
@@ -195,12 +209,15 @@ const CapsFamily = (() => {
         if(/^(?:GASKET SPW CL [0-9]+(?:\/[0-9]+)?|METERRUN CL [0-9]+ (?:LJ|WN RF)\/ WN RF|PLUG HEX\. HEAD NPT|STRAINER Y-TYPE FL CL [0-9]+)$/.test(description))return false;
         return null;
     }
-    function scheduleRule(family,description){
+    function scheduleRule(family,description,dialect){
         if(family==='misc')return miscSchedule(description);
         if(family==='pipe')return true;
         // The valve profile has one nominal size and no pipe-schedule fields.
         if(family==='valves'||family==='thermowell')return false;
         if(family==='flanges'){
+            // The split flange specification lists no wall-thickness/schedule field.
+            // Its shared DN axis is not a reference to the Pipe schedule table.
+            if(dialect==='split-flanges/v1')return splitFlangeDescriptions.has(description)?false:null;
             if(/^(?:WN|FLANGE SW)\s/.test(description))return true;
             if(/^(?:BLIND FLANGE|SPECTACLE BLIND|SPADE|SPACER RING)\s/.test(description))return false;
         }
@@ -255,7 +272,7 @@ const CapsFamily = (() => {
             schedule.get(d).push({value,from:cell(row,1)});
         }
         const contexts=contextScopes.flatMap(t=>discovery.tables.get(t.id).map((row,i)=>{
-            const match=t.dialect?pipeDefinition(row):/^DN ([1-9]\d*)-([1-9]\d*)$/.exec(val(row,2));
+            const match=t.dialect?splitDefinitionRange(row):/^DN ([1-9]\d*)-([1-9]\d*)$/.exec(val(row,2));
             const hi=match?.[2]??match?.[1];
             if(!match||row.length!==4||!val(row,0)||!val(row,1)||!val(row,3)||+match[1]>+hi)return null;
             return {short:val(row,0),desc:val(row,1),lo:+match[1],hi:+hi,mat:val(row,3),
@@ -267,7 +284,7 @@ const CapsFamily = (() => {
             if(matching.length!==1){
                 issue(matching.length?'Multiple component definitions match this section and size.':'No exact component definition in this section for this size.');return;
             }
-            const x=matching[0], description=x.desc, needsSchedule=scheduleRule(family,description);
+            const x=matching[0], description=x.desc, needsSchedule=scheduleRule(family,description,m.dialect);
             if(needsSchedule===null){issue('Schedule applicability is not mapped for this component description.');return;}
             const sch=schedule.get(d), bsch=branch===null?null:schedule.get(branch);
             if(needsSchedule&&(sch?.length!==1||branch!==null&&bsch?.length!==1)){
@@ -383,7 +400,9 @@ const CapsFamily = (() => {
                         emit({m,at,d,mesc:stem+code,matching:definitions.filter(x=>x.dialect===m.dialect&&x.desc===description&&within(x,d)),
                             codeFact,descriptionFact:cell(row,0)?.fact,runFact:cell(dnHeader,col)?.fact,
                             derivation:{stem:cell(row,1)?.fact,suffix:codeFact,...(m.dialect?{dialect:m.dialect,
-                                dnHeaderTable:m.headerTable,dnHeader:cell(dnHeader,col)?.fact,scheduleTable:scheduleScope?.number??null}:{})}});
+                                dnHeaderTable:m.headerTable,dnHeader:cell(dnHeader,col)?.fact,
+                                scheduleTable:m.dialect==='split-pipe/v1'?scheduleScope?.number??null:null,
+                                ...(m.dialect==='split-flanges/v1'?{scheduleRule:'No schedule specified in split flange matrix'}:{})}:{})}});
                         continue;
                     }
                     const branch=val(row,m.branch), pair=m.kind==='pair';
