@@ -36,7 +36,7 @@ const CapsFamilyVerify = (() => {
                 const kind=norm(row.cells[7])||norm(row.cells[10])||desc==='Studbolt with nuts'?'bolting':
                     desc==='PLUG BOSSET SW X THRD'?'alternative':null;
                 if(kind){otherScope.push(row.number);otherScopeKinds[kind]++;continue;}
-                if(CapsFamily.miscSchedule(desc)===null){unclassified.push(row.number);continue;}
+                if(CapsFamily.miscSchedule(desc)===null&&!CapsFamily.isSplitMiscDescription(desc)){unclassified.push(row.number);continue;}
             }
             if(!valid(result.family,row.cells)||norm(row.cells[0])!==referenceClass||
                 classMapping&&norm(row.cells[5])!==norm(result.revision)){invalid.push(row.number);continue;}

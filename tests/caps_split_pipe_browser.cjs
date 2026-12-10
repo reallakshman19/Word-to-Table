@@ -49,6 +49,12 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
       ...(variant==='valve-definition-conflict'?[row('VOTHER','Flanged test valve','DN 15','Body: Grade D')]:[]),
       row('MTEST','Modular test valve','DN 20','Body: Grade E'),
       row('','','','Trim: Grade F'))]:[]),
+    ...(variant.startsWith('misc-')?[table(title('Miscellaneous'),row('','','',''),
+        row('ORFS','Orifice flange set','DN 15&#8209;20','Test Alloy 1'),
+        row('STBT','Studbolt with nuts','-','Test Alloy 9'),
+        row('GKSW','Gasket spiral wound','DN 15&#8209;20','Test Alloy 2'),
+        row('','','','Test ring detail'),
+        ...(variant==='misc-definition-conflict'?[row('GKSW','Gasket spiral wound','DN 20','Test Alloy 3')]:[]))]:[]),
     table(row('',{text:'Nominal pipe size',span:3}),row('','','15',variant==='duplicate-dn'?'15':'20'),row('Item description','MESC','','')),
     ...(variant==='non-adjacent'?[table(row('Other table'))]:[]),
     table(title('Pipe'),row('Pipe','123456 7','001',''),row('Pipe','123456','',variant==='bad-suffix'?'002':'0002')),
@@ -71,6 +77,14 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
       ...(variant==='valve-header-gap'?[table(row('Different table'))]:[]),
       table(title('Valves'),row('Flanged test valve','770500','0007','0011'),
         row('Modular test valve','77RGET','','B069'))]:[]),
+    ...(variant.startsWith('misc-')?[
+        table(row('',{text:'Nominal pipe size',span:3}),row('','','15','20'),row('Item description','MESC','','')),
+        table(title('Valves'),row('Test valve','770555','0001','0002')),
+        ...(variant==='misc-gap'?[table(row('Unrelated table'))]:[]),
+        ...(variant==='misc-alternative'?[table(row('ALTERNATIVE PIPING COMPONENTS'))]:[]),
+        table(title('Miscellaneous'),
+          row('Orifice flange set','766691','0007','0011'),
+          row('Gasket spiral wound','854158','',variant==='misc-bad-suffix'?'021':'0021'))]:[]),
     ...(variant==='branch-ranges'?[table(row('Branch','Run','','pipe','BRSB','BN3T'),
       row('15','50','&#8209;','50','1234567801',''),
       row('15','20','-','40','1234567802',''),
@@ -362,6 +376,32 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.equal((await valveEvidence('valve-header-gap')).rows.length,0);
   assert.equal((await valveEvidence('valve-wrong-section')).rows.length,0);
   console.log('PASS R5 valve dialect: exact split IDs, body and audit-only trim, ambiguous material and trim, heading and section isolation.');
+  async function miscEvidence(variant){
+    await open(variant);
+    await p.locator('[data-caps-family=misc]').click();
+    return p.evaluate(async()=>{
+      const x=WordPreservationUI.get(),s=await CapsExplicit.readSource(x.converted.html,x.report),d=CapsFamily.discover(s);
+      const r=CapsFamily.map(s,d,'misc',{matrixIds:d.matrices.misc.map(t=>t.id),contextIds:d.contexts.filter(t=>t.family==='misc').map(t=>t.id)},2);
+      return {rows:r.accepted.map(x=>[x.cells[6],x.cells[12],x.cells.slice(16,20),x.cells[26],x.cells[28],
+        x.fields.find(f=>f.index===28)?.supporting?.[0]?.value??null]),
+        blank:r.excluded.filter(x=>x.code==='no-mesc-listed').length};
+    });
+  }
+  const misc=await miscEvidence('misc-positive');
+  assert.deepEqual(misc.rows,[
+    ['ORFS',15,[null,null,null,null],'7666910007','Test Alloy 1',null],
+    ['ORFS',20,[null,null,null,null],'7666910011','Test Alloy 1',null],
+    ['GKSW',20,[null,null,null,null],'8541580021','Test Alloy 2','Test ring detail']]);
+  assert.equal(misc.blank,1);
+  await p.getByRole('button',{name:'Review mapped rows'}).click();
+  const miscDownload=p.waitForEvent('download');
+  await p.getByRole('button',{name:'Download Miscellaneous CSV',exact:true}).click();
+  assert.doesNotMatch(fs.readFileSync(await(await miscDownload).path(),'utf8'),/Test ring detail|STBT/);
+  for(const kind of ['bad-suffix','definition-conflict'])
+    assert.equal((await miscEvidence('misc-'+kind)).rows.length,2);
+  for(const kind of ['gap','alternative'])
+    assert.equal((await miscEvidence('misc-'+kind)).rows.length,0);
+  console.log('PASS Split Miscellaneous: literal IDs, blank schedules, ring evidence, unrelated table, Alternative section, malformed suffix and conflicting definitions.');
   const collision=await p.evaluate(()=>{
     const make=(key,{dn=50,branch=null,material='A',short='TEST'}={})=>{
       const cells=Array(30).fill(null);
