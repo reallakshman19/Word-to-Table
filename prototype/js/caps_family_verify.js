@@ -46,12 +46,30 @@ const CapsFamilyVerify = (() => {
         }
         const missing=[], extra=[], conflicts=[], materialNotation=[], unresolvedBoltLength=[], unresolvedOptional=new Map(), revisionDifferences=new Map();
         let matched=0;
+        // Retain exact short-name matching as the primary identity. A unique
+        // compact thermowell with the same explicit variant description, DN
+        // and MESC can expose a code conflict instead of a missing/extra pair.
+        const physical=row=>JSON.stringify([norm(row[9]).toLowerCase(),norm(row[12]),norm(row[26])]);
+        const physicalRefs=new Map(), physicalLocal=new Map(), reconciled=new Set();
+        const add=(map,k,v)=>map.set(k,[...(map.get(k)??[]),v]);
+        if(result.family==='thermowell'){
+            for(const items of expected.values())for(const row of items)add(physicalRefs,physical(row.cells),row);
+            for(const r of result.accepted)add(physicalLocal,physical(r.cells),r);
+        }
         for(const [k,items] of expected){
-            const actual=local.get(k);
+            let actual=local.get(k);
             if(items.length!==1){conflicts.push({key:k,referenceRows:items.map(r=>r.number),reason:'Duplicate reference key'});continue;}
             const row=items[0];
+            if(!actual&&result.family==='thermowell'){
+                const signature=physical(row.cells), candidates=physicalLocal.get(signature)??[];
+                const candidate=candidates[0];
+                if(physicalRefs.get(signature)?.length===1&&candidates.length===1&&
+                    candidate.derived?.dialect==='compact-thermowell/v1'&&!expected.has(candidate.key)){
+                    actual=candidate;
+                    reconciled.add(candidate.key);
+                }
+            }else if(actual)matched++;
             if(!actual){missing.push({key:k,referenceRow:row.number});continue;}
-            matched++;
             const differences=[];
             row.cells.forEach((value,i)=>{
                 if(i===0&&classMapping)return; // comparison only; source ID remains in CSV
@@ -76,7 +94,7 @@ const CapsFamilyVerify = (() => {
             });
             if(differences.length)conflicts.push({key:k,referenceRow:row.number,at:actual.at,differences});
         }
-        for(const [k,r] of local)if(!expected.has(k))extra.push({key:k,at:r.at});
+        for(const [k,r] of local)if(!expected.has(k)&&!reconciled.has(k))extra.push({key:k,at:r.at});
         return {matched,missing,extra,conflicts,invalid,otherScope,...(result.family==='misc'?{otherScopeKinds,unclassified}:{}),
             ...(unresolvedBoltLength.length?{unresolvedBoltLength}:{}),...(classMapping?{classMapping}:{}),...(materialNotation.length?{materialNotation}:{}),
             revisionDifferences:Object.fromEntries(revisionDifferences),unresolvedOptional:Object.fromEntries(unresolvedOptional)};

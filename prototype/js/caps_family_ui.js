@@ -276,7 +276,7 @@
             valves:'Valves use the exact DN and source body/trim description. Pipe schedule and branch fields are not applicable.',
             coated:'Only explicit coated tables are mapped. Pipe DN and bolt diameter, count and length (mm) are taken from Word. Inch length uses the nominal lookup or your explicit entry, not arithmetic rounding. Workbook-only variants remain visible in Verify.',
             standard:'Only explicit standard boltset tables are mapped. Coated boltsets have a separate profile and CSV. Use the nominal lookup or an explicit inch length; assembly uses do not supply missing boltset rows.',
-            thermowell:'Each length row uses its own full MESC and the explicit DN from its title. Named length variants are kept separate. Stem length is shown here and in the audit; CAPS has no stem-length column. Pipe schedule, branch and bolt fields stay blank.',
+            thermowell:'Each length row uses its own full MESC and the explicit DN from its title. Named length variants are kept separate. A shared length table does not assign a short code to unnamed lengths; check these in Audit. Stem length is shown here and in Audit; CAPS has no separate stem-length column. Pipe schedule, branch and bolt fields stay blank.',
             reducing:'For scheduled reducing and branch fittings, run and branch schedules are read independently. Socket-weld reducing couplings, inserts and tees leave both blank.'
         };
         parent.append(make('p',guidance[family]+' Application, material and component codes are not taken from the reference.'));

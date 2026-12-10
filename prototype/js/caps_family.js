@@ -105,11 +105,20 @@ const CapsFamily = (() => {
     const splitBranchCodes=new Set(['BN3P','BN3T','BR3B','BR6B','BROB','BRSB']);
     const standaloneReducing=m=>[splitReducingDialect,splitBranchDialect].includes(m.dialect);
     const scheduleToken=value=>/^[1-9]\d{0,2}S?$/i.test(value);
+    const compactThermowellDialect='compact-thermowell/v1';
+    function compactThermowellDefinition(row){
+        const t=thermowellTitle(val(row,1)), range=splitDefinitionRange(row);
+        if(row?.length!==4||!t||t.nps!==null||!boltCode(val(row,0))||!val(row,3))return null;
+        const exact=range&&+range[1]===t.size&&+(range[2]??range[1])===t.size;
+        // The dash marks a missing redundant DN field on named rows; the
+        // DN and length must still both be explicit in the description.
+        return (t.length===null?exact:exact||/^[-‐‑–]{1,3}$/.test(val(row,2)))?t:null;
+    }
     const splitDefinitionRange=row=>/^DN ([1-9]\d*)(?:[-\u2011]([1-9]\d*))?$/.exec(val(row,2));
     function discover(source) {
         const tables=readTables(source);
         const matrices=Object.fromEntries(Object.keys(families).map(k=>[k,[]])), contexts=[], schedules=[];
-        const discoveryIssues=[], standaloneSchedules=[], splitValveContexts=[], splitMiscContexts=[];
+        const discoveryIssues=[], standaloneSchedules=[], splitValveContexts=[], splitMiscContexts=[], compactThermowellContexts=[];
         let heading='', section='Standard', underBolting=false;
         for(const [i,{table,rows}] of tables.entries()){
             const first=normalize(rows[0]?.[0]?.heading), second=val(rows[0],1);
@@ -222,6 +231,13 @@ const CapsFamily = (() => {
                         headers:header.rows[hi].map(x=>x.fact??x.headingFact)});
                 }else discoveryIssues.push({family:boltFamily,table:table.number,reason:'Boltset title has no adjacent DN / nr / inch / x / mm / MESC number table.'});
             }
+            if(first==='Instruments'&&rows[0].length===1&&inScope('thermowell',section)&&
+                rows[1]?.length===4&&rows[1].every(c=>c.text==='')){
+                const parsed=rows.slice(2).map(compactThermowellDefinition).filter(Boolean);
+                const sizes=[...new Set(parsed.filter(x=>x.length===null&&parsed.some(y=>y.size===x.size&&y.length!==null)).map(x=>x.size))];
+                if(sizes.length)compactThermowellContexts.push({family:'thermowell',id:table.id,number:table.number,
+                    title:first,section,sizes,dialect:compactThermowellDialect});
+            }
             const title=thermowellTitle(first);
             if(title&&inScope('thermowell',section)&&rows[0].length<=2&&!second){
                 // The native source uses adjacent sibling tables. Also accept the same rows
@@ -238,6 +254,7 @@ const CapsFamily = (() => {
                 if(bodyOk){
                     matrices.thermowell.push({id:body.table.id,number:body.table.number,title:first,section,kind:'thermowell',
                         start,...title,titleTable:table.number,headerTable:head.table.number,titleFact:rows[0][0].headingFact,
+                        compactCandidate:headInTitle&&body===head&&title.length===null&&title.nps===null,
                         headers:head.rows[hi].map(x=>x.fact??x.headingFact)});
                 }else discoveryIssues.push({family:'thermowell',table:table.number,reason:'Thermowell title has no adjacent Length (mm) / MESC header and two-column data table.'});
             }
@@ -278,6 +295,13 @@ const CapsFamily = (() => {
                 c.section===m.section&&tableParents.get(c.id)===tableParents.get(m.id)).map(c=>c.id);
         const miscDefinitionIds=new Set(matrices.misc.flatMap(m=>m.definitionIds??[]));
         contexts.push(...splitMiscContexts.filter(c=>miscDefinitionIds.has(c.id)));
+        for(const m of matrices.thermowell.filter(x=>x.compactCandidate)){
+            const ids=compactThermowellContexts.filter(c=>c.number<m.titleTable&&c.section===m.section&&
+                c.sizes.includes(m.size)&&tableParents.get(c.id)===tableParents.get(m.id)).map(c=>c.id);
+            if(ids.length){m.dialect=compactThermowellDialect;m.definitionIds=ids;}
+        }
+        const compactDefinitionIds=new Set(matrices.thermowell.flatMap(m=>m.definitionIds??[]));
+        contexts.push(...compactThermowellContexts.filter(c=>compactDefinitionIds.has(c.id)));
         const splitPipe=matrices.pipe.some(m=>m.dialect==='split-pipe/v1');
         const splitReducing=matrices.reducing.filter(standaloneReducing);
         if(splitPipe||splitReducing.length){
@@ -413,6 +437,11 @@ const CapsFamily = (() => {
         }
         const contexts=contextScopes.flatMap(t=>discovery.tables.get(t.id).map((row,i,grid)=>{
             const dialect=t.dialects?(splitBranchCodes.has(val(row,0))?splitBranchDialect:splitReducingDialect):t.dialect;
+            if(dialect===compactThermowellDialect){
+                const x=compactThermowellDefinition(row);
+                return x?{short:val(row,0),desc:val(row,1),lo:x.size,hi:x.size,mat:val(row,3),
+                    id:t.id,table:t.number,row:i+1,from:row,section:t.section,dialect,length:x.length,gasketDetails:[]}:null;
+            }
             const match=dialect?splitDefinitionRange(row):/^DN ([1-9]\d*)-([1-9]\d*)$/.exec(val(row,2));
             const hi=match?.[2]??match?.[1];
             if(!match||row.length!==4||!val(row,0)||!val(row,1)||!val(row,3)||+match[1]>+hi)return null;
@@ -506,7 +535,9 @@ const CapsFamily = (() => {
             const fields=[
                 ...commonFields(output,identity,materialCell.headingFact,rating,corrosion),
                 field(output,6,'Word component short name',[x.from[0]?.fact],'source'),
-                field(output,9,'Word component description',[descriptionFact??x.from[1]?.fact],'source'),
+                {...field(output,9,'Word component description',[descriptionFact??x.from[1]?.fact],'source'),
+                    ...(m.dialect===compactThermowellDialect&&derivation.stemLength?.id?{supporting:[{
+                        label:'Stem length (mm; audit only, no separate CAPS field)',value:derivation.stemLengthMm,source:derivation.stemLength}]}:{})},
                 field(output,12,derivation?.runRange?.expanded?'Approved run expansion using the selected DN series':'Nominal size from Word',runFacts),
                 field(output,13,'DN/NPS lookup',runFacts),
                 ...(branch===null?[]:[field(output,14,'Branch DN from Word',[branchFact]),field(output,15,'DN/NPS lookup',[branchFact])]),
@@ -610,9 +641,24 @@ const CapsFamily = (() => {
                         issues.push({...at,source:m.titleFact,reason:'The NPS stated in the thermowell title conflicts with the DN/NPS profile.'});
                         continue;
                     }
-                    emit({m,at,d:String(m.size),mesc,matching:definitions.filter(x=>x.desc.toLowerCase()===m.title.toLowerCase()&&x.lo===m.size&&x.hi===m.size),
-                        codeFact,descriptionFact:m.titleFact,derivation:{title:m.titleFact,titleTable:m.titleTable,
-                            headers:m.headers,headerTable:m.headerTable,stemLengthMm:Number(length),stemLength:cell(row,0)?.fact}});
+                    const compact=m.dialect===compactThermowellDialect, stemLength=cell(row,0)?.fact;
+                    const scoped=definitions.filter(x=>x.lo===m.size&&x.hi===m.size&&
+                        (compact?x.dialect===m.dialect&&m.definitionIds.includes(x.id):x.dialect!==compactThermowellDialect));
+                    const matching=scoped.filter(x=>compact?x.length===+length:
+                        x.desc.toLowerCase()===m.title.toLowerCase());
+                    if(compact&&matching.length!==1){
+                        issues.push({...at,stemLengthMm:+length,mesc,code:'thermowell-short-code-unresolved',
+                            source:codeFact??null,notExported:[stemLength,codeFact,m.titleFact,
+                                ...matching.flatMap(x=>[x.from[0]?.fact,x.from[1]?.fact])].filter(Boolean),
+                            reason:(matching.length?'Conflicting Word short-code definitions':'No length-specific Word short code')+
+                                ' for the '+length+' mm thermowell; held from CSV.'});
+                        continue;
+                    }
+                    emit({m,at,d:String(m.size),mesc,matching,
+                        codeFact,descriptionFact:compact?matching[0].from[1]?.fact:m.titleFact,
+                        runFact:compact?m.titleFact:null,derivation:{title:m.titleFact,titleTable:m.titleTable,
+                            headers:m.headers,headerTable:m.headerTable,stemLengthMm:Number(length),stemLength,
+                            ...(compact?{dialect:m.dialect}:{})}});
                 }
                 continue;
             }
