@@ -331,7 +331,8 @@ const WordPreservation = (() => {
                 return groups.flat().filter(x=>x.status==='preserved').map(x=>x.id);
             };
             const green=new Set(evidence.exported.flatMap(tokens));
-            for(const id of evidence.notExported.flatMap(tokens))green.delete(id);
+            const yellow=new Set(evidence.notExported.flatMap(tokens));
+            for(const id of yellow)green.delete(id);
             const copied=await JSZip.loadAsync(bytes);
             const counts={green:0,yellow:0,magenta:0,unmarked:report.assets?.length||0};
             for(const p of parts){
@@ -366,6 +367,7 @@ const WordPreservation = (() => {
                         !run.getElementsByTagNameNS(W,'t').length)continue;
                     // Word applies highlight to the entire run. Never paint a mixed run green.
                     const exported=list.every(x=>x.kind==='text'&&green.has(x.id));
+                    if(evidence.onlyEvidence&&!exported&&!visible.some(x=>yellow.has(x.id)))continue;
                     if(markOwner(clone,run,exported?'caps-exported':'html-only')){
                         counts[exported?'green':'yellow']++;dirty=true;
                     }

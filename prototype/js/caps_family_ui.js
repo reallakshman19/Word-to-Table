@@ -9,7 +9,7 @@
         '<div id="family-workflow"><nav class="conversion-steps" aria-label="Family conversion steps">'+
         '<button type="button" data-family-page="source">1. DOCX → HTML</button>'+
         '<button type="button" data-family-page="caps">2. HTML → CAPS</button>'+
-        '<button type="button" data-family-page="verify">3. Verify</button></nav>'+
+        '<button type="button" data-family-page="verify">3. Audit</button></nav>'+
         '<section id="family-source" aria-label="DOCX to HTML"><h3>Review the source</h3>'+
         '<button type="button" id="family-open">Choose Word file</button> '+
         '<button type="button" id="family-convert">Convert to structured HTML</button> '+
@@ -33,7 +33,25 @@
         '<button type="button" data-caps-family="standard">2.6.2 Standard boltsets</button></details>'+
         '<button type="button" data-caps-family="lap">2.7 Lap Joint Flanges</button></nav>'+
         '<div><h3 id="family-heading" tabindex="-1"></h3><div id="family-editor"></div></div></div></section>'+
-        '<section id="family-verify" aria-label="Verify family exports" hidden><h3>Verify family exports</h3>'+
+        '<section id="family-verify" aria-label="Audit DOCX to CAPS" hidden><h3>Audit DOCX to CAPS</h3>'+
+        '<p id="pipeline-context" role="status"></p>'+
+        '<nav aria-label="Audit stages" class="pipeline-stages">'+
+        '<button type="button" data-pipeline-stage="word">1. DOCX to HTML</button>'+
+        '<button type="button" data-pipeline-stage="mapping">2. HTML to CAPS</button>'+
+        '<button type="button" data-pipeline-stage="csv">3. CSV export</button>'+
+        '<button type="button" id="pipeline-workbook">Workbook comparison</button></nav>'+
+        '<div class="pipeline-controls"><label>Audit filter <select id="pipeline-filter">'+
+        '<option value="action">Needs action</option><option value="all">All evidence</option>'+
+        '<option value="excluded">Excluded or unlisted</option><option value="exported">Exported</option></select></label>'+
+        '<label>Search audit <input id="pipeline-search" type="search" placeholder="MESC, Word table, field or reason"></label></div>'+
+        '<p id="pipeline-count" role="status"></p><div id="pipeline-rows"></div>'+
+        '<div class="pipeline-controls"><button type="button" id="pipeline-prev">Previous audit page</button>'+
+        '<button type="button" id="pipeline-next">Next audit page</button>'+
+        '<button type="button" id="pipeline-download">Download pipeline audit</button>'+
+        '<button type="button" id="pipeline-word">Download pipeline-highlighted Word copy</button></div>'+
+        '<p id="pipeline-status" role="status"></p>'+
+        '<section class="pipeline-workbook" aria-labelledby="pipeline-workbook-heading">'+
+        '<h4 id="pipeline-workbook-heading" tabindex="-1">Workbook comparison (optional)</h4>'+
         '<p>The reference workbook is used only here. It never supplies data to a CSV.</p>'+
         '<label>Reference CAPS workbook <input id="family-reference" type="file" accept=".xlsx"></label>'+
         '<p id="family-reference-status" role="status"></p>'+
@@ -42,7 +60,7 @@
         '<div id="family-comparison"></div>'+
         '<button type="button" id="family-download-receipt" disabled>Download audit receipt</button> '+
         '<button type="button" id="family-download-word" disabled>Download highlighted Word copy</button>'+
-        '<p id="family-verify-status" role="status"></p></section></div></div>';
+        '<p id="family-verify-status" role="status"></p></section></section></div></div>';
     root.append(legacy);
     legacy.hidden=true;
     const auditHome=document.createComment('Source audit home');
@@ -58,6 +76,7 @@
     let source=null, currentRun=null, discovery=null, reference=null, referenceNonce=0, conversionNonce=0;
     let activeFamily='pipe', selections=new Map(), results=new Map(), outputs=new Map();
     let classInchesPlaces=null,classBoltLengths={}, batchEpoch=0, batch=null;
+    let pipelineStage='word',pipelineOffset=0,pipelineCache=null,pipelineVersion=0,pipelineAdmissionError=null;
     const make=(tag,text)=>{
         const n=document.createElement(tag);if(text!=null)n.textContent=text;
         return n;
@@ -77,7 +96,7 @@
     el('family-next').onclick=()=>openPage('caps');
     function clearSource(){
         ++conversionNonce;++referenceNonce;
-        source=currentRun=discovery=reference=null;classInchesPlaces=null;classBoltLengths={};selections=new Map();results=new Map();outputs=new Map();
+        source=currentRun=discovery=reference=null;pipelineAdmissionError=null;classInchesPlaces=null;classBoltLengths={};selections=new Map();results=new Map();outputs=new Map();
         el('family-reference').value='';el('family-reference-status').textContent='';el('family-reference-class').replaceChildren();
         el('family-next').disabled=true;invalidateBatch();renderEditor();renderVerify();
         el('family-source-status').textContent=WordPreservationUI.selected()?.name||'Choose a DOCX to begin.';
@@ -94,9 +113,18 @@
             const run=await pending;
             if(token!==conversionNonce||file!==WordPreservationUI.selected())return;
             if(!run)throw Error(el('word-preserve-status').textContent);
-            const next=await CapsExplicit.readSource(run.converted.html,run.report);
+            let next;
+            try{next=await CapsExplicit.readSource(run.converted.html,run.report);}
+            catch(error){
+                if(token!==conversionNonce||run!==WordPreservationUI.get())return;
+                currentRun=run;source=discovery=null;pipelineAdmissionError=error.message;
+                invalidateBatch();renderVerify();throw error;
+            }
             if(token!==conversionNonce||run!==WordPreservationUI.get())return;
-            if(currentRun!==run){source=next;discovery=CapsFamily.discover(source);currentRun=run;invalidateBatch();}
+            if(currentRun!==run||!source){
+                source=next;discovery=CapsFamily.discover(source);currentRun=run;pipelineAdmissionError=null;
+                invalidateBatch();renderVerify();
+            }
             el('family-next').disabled=false;
             msg.textContent=source.tables.length+' preserved tables · '+(source.classIdentity?
                 'Class '+source.classIdentity.classId+' · Rev '+source.classIdentity.classRevision:'Class and revision are not uniquely stated');
@@ -347,17 +375,6 @@
             notes.append(make('li','Conflicting CSV values; group omitted: '+conflict.sources.map(x=>
                 x.family+' Table '+x.at.table+' row '+x.at.row).join(' / ')));
         }
-        function reviewFamily(family,tableNumber){
-            const tab=root.querySelector('[data-caps-family="'+family+'"]');
-            if(!tab)return;
-            if(tab.parentElement.tagName==='DETAILS')tab.parentElement.open=true;
-            tab.click();
-            if(tableNumber!=null){
-                const preview=[...el('family-editor').querySelectorAll('[data-batch-source-table]')]
-                    .find(node=>node.dataset.batchSourceTable===String(tableNumber));
-                if(preview){preview.open=true;preview.querySelector('summary').focus();}
-            }
-        }
         for(const entry of run.entries){
             const row=make('tr'), link=make('button',entry.title);
             link.type='button';
@@ -391,7 +408,7 @@
                 const name=run.classId+'-'+run.revision+(run.partial?'-partial':'')+'-consolidated-CAPS.csv';
                 download(name,data,'text/csv;charset=utf-8');
                 run.output={name,sha256,rows:run.combined.accepted.length};
-                batchStatus.textContent='Downloaded '+name+' ('+run.output.rows+' rows).';
+                batchStatus.textContent='Downloaded '+name+' ('+run.output.rows+' rows).';renderVerify();
             }catch(error){if(batch===run)batchStatus.textContent=error.message;}
         };
         auditButton.onclick=()=>{
@@ -438,20 +455,142 @@
                 revision:currentSource.classIdentity?.classRevision??null,wordSha:currentSource.revision,
                 htmlSha:currentSource.htmlSha256,inchesPlaces:inches,entries,combined,
                 partial:!!(combined.conflicts.length||entries.some(x=>!['ready','absent','empty'].includes(x.state)))};
-            renderBatch();
+            renderBatch();renderVerify();
         }catch(error){batchStatus.textContent=error.message;}
         finally{if(epoch===batchEpoch)batchRun.disabled=!source;}
     };
-    const comparison=()=>Object.fromEntries(reference?[...results].map(([k,v])=>[k,CapsFamilyVerify.compare(v,reference,el('family-reference-class').value)]):[]);
+    function reviewFamily(family,tableNumber){
+        const tab=root.querySelector('[data-caps-family="'+family+'"]');
+        if(!tab)return;
+        if(tab.parentElement.tagName==='DETAILS')tab.parentElement.open=true;
+        activeFamily=family;openPage('caps');el('family-heading').focus();
+        if(tableNumber!=null){
+            const preview=[...el('family-editor').querySelectorAll('[data-batch-source-table]')]
+                .find(node=>node.dataset.batchSourceTable===String(tableNumber));
+            if(preview){preview.open=true;preview.querySelector('summary').focus();}
+        }
+    }
+    const auditView=()=>pipelineCache??(pipelineCache=CapsPipelineAudit.build({run:currentRun,source,batch,results,outputs,admissionError:pipelineAdmissionError}));
+    const pipelinePageSize=35;
+    const wordLink=(node,fact,label='Open Word source audit')=>{
+        if(!fact?.id)return;
+        const receipt=currentRun?.report;
+        if(!receipt)return;
+        const original=source?.ledger.get(fact.id)??fact;
+        const b=make('button',label);b.type='button';b.onclick=()=>{
+            openPage('source');WordPreservationUI.focusOccurrence(original);
+        };
+        node.append(b);
+    };
+    function renderPipeline(){
+        if(el('family-verify').hidden)return;
+        const audit=auditView(), {labels,action,title}=CapsPipelineAudit;
+        const scope=el('pipeline-filter').value,q=el('pipeline-search').value.trim().toLowerCase();
+        const stageButtons=[...root.querySelectorAll('[data-pipeline-stage]')];
+        for(const b of stageButtons)b.setAttribute('aria-pressed',String(b.dataset.pipelineStage===pipelineStage));
+        el('pipeline-context').textContent=currentRun?
+            (audit.classId?'Class '+audit.classId+' | Rev '+audit.revision+' | ':'')+
+            audit.totals.wordOccurrences+' Word occurrences, '+audit.totals.wordResources+' resources | '+
+            (pipelineAdmissionError?'CAPS could not read HTML':batch?audit.totals.mappedBatchRows+' mapped batch rows':'Batch not run')+' | '+
+            (audit.files.length?audit.files.map(x=>x.rows+' rows in '+x.scope+' CSV').join('; '):'No CSV download recorded')+
+            '. Word occurrences and CAPS rows are different counts.':
+            'Convert a DOCX in Step 1 to begin the audit.';
+        el('pipeline-download').disabled=!currentRun;el('pipeline-word').disabled=!currentRun;
+        const here=audit.items.filter(x=>x.stage===pipelineStage);
+        const rows=here.filter(x=>(scope==='all'||(scope==='action'&&action.has(x.state))||
+            (scope==='excluded'&&['excluded','unlisted'].includes(x.state))||(scope==='exported'&&x.state==='exported'))&&
+            (!q||[labels[x.state],x.reason,x.mesc,x.column,x.family&&title(x.family),x.file,x.key,x.id,
+                x.word?.text,x.word?.htmlText,x.word&&WordPreservationUI.sourceLocation(x.word),
+                x.at?.table&&'table '+x.at.table,x.at?.row&&'row '+x.at.row,
+                ...(x.fields??[]).map(f=>CapsFamily.columns[f.index]+' '+(f.value??''))]
+                .some(v=>typeof v==='string'&&v.toLowerCase().includes(q))));
+        pipelineOffset=Math.min(pipelineOffset,Math.max(0,Math.floor((rows.length-1)/pipelinePageSize)*pipelinePageSize));
+        el('pipeline-count').textContent=labels[pipelineStage]+': '+rows.length+' of '+here.length+
+            ' audit entries'+(rows.length?' | '+(pipelineOffset+1)+'–'+Math.min(pipelineOffset+pipelinePageSize,rows.length):'')+
+            (pipelineStage==='csv'&&scope==='action'?' | Use All evidence to see ready rows.':'');
+        el('pipeline-prev').disabled=pipelineOffset===0;el('pipeline-next').disabled=pipelineOffset+pipelinePageSize>=rows.length;
+        const list=make('ol');
+        for(const x of rows.slice(pipelineOffset,pipelineOffset+pipelinePageSize)){
+            const li=make('li'), location=x.at?.table?'Table '+x.at.table+
+                (x.at.row?', row '+x.at.row:'')+(x.at.column?', column '+x.at.column:''):
+                x.word?WordPreservationUI.sourceLocation(x.word):'';
+            const caption=[labels[x.state],x.family&&title(x.family),location,x.column,x.mesc&&'MESC '+x.mesc,
+                x.csvRow&&'CSV row '+x.csvRow,x.scope].filter(Boolean).join(' | ');
+            li.append(make('strong',caption),make('p',x.stage==='word'&&x.word?WordPreservationUI.humanReason(x.word):x.reason));
+            if(x.stage==='word'&&x.word?.text)li.append(make('p',x.word.text));
+            if(x.state==='changed'&&typeof x.word?.htmlText==='string'&&x.word.htmlText!==x.word.text)
+                li.append(make('p','In HTML: '+(x.word.htmlText||'(empty)')));
+            if(x.word)wordLink(li,x.word);
+            else if(x.sources?.length)wordLink(li,x.sources[0]);
+            if(x.family&&x.stage==='mapping'){
+                const review=make('button','Open '+title(x.family));review.type='button';
+                review.onclick=()=>reviewFamily(x.family,x.at?.table);li.append(review);
+            }
+            if(x.fields?.length||x.contributors?.length||x.versions?.length){
+                const d=make('details');d.append(make('summary','Trace fields and sources'));
+                d.addEventListener('toggle',()=>{
+                    if(!d.open||d.childElementCount>1)return;
+                    if(x.file)d.append(make('p',x.file+' | CSV record '+x.csvRow+' (header = row 1)'));
+                    const trace=make('ul'), contributors=x.contributors?.length?x.contributors:[x];
+                    for(const c of contributors){
+                        if(c.at)d.append(make('p',title(c.family??x.family)+' | Table '+c.at.table+' row '+c.at.row));
+                        for(const f of c.fields??[]){
+                            const tag=f.basis==='unresolved'?' (not exported)':f.sources.length===0&&f.basis!=='rule'?
+                                ' (source locator unavailable)':'';
+                            const row=make('li',CapsFamily.columns[f.index]+': '+(f.value??'(blank)')+' | '+f.rule+tag);
+                            for(const ref of f.sources)wordLink(row,ref,WordPreservationUI.sourceLocation(ref));
+                            trace.append(row);
+                        }
+                    }
+                    if(x.versions?.length)d.append(make('pre',JSON.stringify(x.versions,null,2)));
+                    d.append(trace);
+                });
+                li.append(d);
+            }
+            list.append(li);
+        }
+        el('pipeline-rows').replaceChildren(...(list.children.length?[list]:[make('p','Nothing matches this stage and filter.')]));
+    }
+    for(const b of root.querySelectorAll('[data-pipeline-stage]'))b.onclick=()=>{
+        pipelineStage=b.dataset.pipelineStage;pipelineOffset=0;
+        el('pipeline-filter').value=pipelineStage==='csv'?'all':'action';renderPipeline();
+    };
+    el('pipeline-filter').onchange=el('pipeline-search').oninput=()=>{pipelineOffset=0;renderPipeline();};
+    el('pipeline-prev').onclick=()=>{pipelineOffset-=pipelinePageSize;renderPipeline();};
+    el('pipeline-next').onclick=()=>{pipelineOffset+=pipelinePageSize;renderPipeline();};
+    el('pipeline-workbook').onclick=()=>el('pipeline-workbook-heading').focus();
+    el('pipeline-download').onclick=()=>{
+        if(currentRun)download('CAPS-pipeline-audit.json',JSON.stringify({...auditView(),workbookComparison:comparison(),
+            referenceSha:reference?.sha256??null},null,2),'application/json');
+    };
+    el('pipeline-word').onclick=async()=>{
+        const run=currentRun, version=pipelineVersion, msg=el('pipeline-status');
+        if(!run)return;
+        try{
+            const marked=await run.converted.capsHighlighted(CapsPipelineAudit.highlights(auditView()),run.report);
+            if(run!==currentRun||version!==pipelineVersion)return;
+            download(run.name+'-CAPS-pipeline-review.docx',marked.bytes,'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+            msg.textContent=marked.counts.green+' green literal transfers | '+marked.counts.yellow+' yellow unresolved or awaiting export | '+
+                marked.counts.magenta+' pink Word omissions. Other or uncertain runs are unmarked. '+
+                'When a batch CSV is available, its trace takes precedence over individual previews.';
+        }catch(error){if(run===currentRun&&version===pipelineVersion)msg.textContent=error.message;}
+    };
+    const verificationResults=()=>[
+        ...results,
+        ...(batch?.entries??[]).filter(e=>e.result&&!results.has(e.family)).map(e=>[e.family,e.result])
+    ];
+    const comparison=()=>Object.fromEntries(reference?verificationResults().map(([k,v])=>[k,CapsFamilyVerify.compare(v,reference,el('family-reference-class').value)]):[]);
     function renderVerify(){
+        ++pipelineVersion;pipelineCache=null;el('pipeline-status').textContent='';renderPipeline();
         el('family-reference-scope').hidden=!reference||el('family-reference-class').options.length<2;
         const node=el('family-comparison');node.replaceChildren();
-        if(!results.size){node.append(make('p','Review mapped rows in Tab 2 first.')); }
+        const reviewed=verificationResults();
+        if(!reviewed.length){node.append(make('p','Run the batch or review mapped rows in Tab 2 first.')); }
         const compared=comparison(), across=new Map();
-        for(const [family,r] of results){
-            const title=CapsFamily.families[family].title, out=outputs.get(family), match=compared[family];
+        for(const [family,r] of reviewed){
+            const title=CapsFamily.families[family].title, out=results.has(family)?outputs.get(family):null, match=compared[family];
             node.append(make('h4',title));
-            node.append(make('p',r.accepted.length+' exportable · '+r.issues.length+' issues · '+(out?'CSV downloaded':'CSV not downloaded')));
+            node.append(make('p',r.accepted.length+' exportable · '+r.issues.length+' issues · '+(out?'CSV downloaded':results.has(family)?'CSV not downloaded':'Batch mapping; see CSV export for consolidated status')));
             r.accepted.forEach(row=>{const found=across.get(row.key)||new Set();found.add(family);across.set(row.key,found);});
             if(!match)continue;
             if(match.classMapping)node.append(make('p','Comparison only: Word class '+match.classMapping.source+' → workbook class '+match.classMapping.reference+' (Rev '+match.classMapping.revision+').'));
