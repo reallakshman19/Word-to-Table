@@ -19,9 +19,9 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
    const title=x=>row({text:x,span:4});
    const synthetic=[
     table(row('Test alloy','Plant'),row('Class no.','11000R1'),row('Revision letter','01'),row('ASME rating','Class 150'),row('Corrosion allowance','1 mm')),
-    ...(variant==='fitting-nested-schedule'
+    ...(['fitting-nested-schedule','reducing-nested-schedule'].includes(variant)
       ?['<w:tbl><w:tr><w:tc><w:p/>'+table(row('DN','Schedule'),row('15','160'),row('20','160'))+'<w:p/></w:tc></w:tr></w:tbl>']
-      :[table(row('DN','Schedule'),row('15',variant==='fitting-placeholder'?'&#8211;':'80'),
+      :[table(row('DN','Schedule'),row('15',['fitting-placeholder','reducing-placeholder'].includes(variant)?'&#8211;':'80'),
         row('20',['missing-schedule','fitting-missing-schedule'].includes(variant)?'':'40'))]),
     table(title('Pipe'),row('','','',''),row('PIPE','Pipe','DN 15','ASTM A106-B'),row('PIPE','Pipe','DN 20&#8209;25','ASTM A106&#8209;B')),
     table(title('Flanges'),row('','','',''),
@@ -33,6 +33,11 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
       row('CAPB','Cap bw','DN 15&#8209;20','ASTM A234&#8209;WPB'),row('E45B','Elbow 45 deg LR bw','DN 15&#8209;20','Alloy B'),
       ...(variant==='fitting-conflict'?[row('CAPZ','Cap bw','DN 15','Alloy C')]:[])),
       ...(variant==='fitting-two-schedules'?[table(row('DN','Schedule'),row('15','100'),row('20','100'))]:[])]:[]),
+    ...(variant.startsWith('reducing-')?[table(title('Reducing fittings'),row('','','',''),
+      row('RECB','Reducer concentric bw','DN 20&#8209;25','ASTM A234&#8209;WPB'),
+      row('REEB','Reducer eccentric bw','DN 20&#8209;25','ASTM A234&#8209;WPB'),
+      row('TERB','Tee reducing bw','DN 20&#8209;25','ASTM A234&#8209;WPB'),
+      ...(variant==='reducing-conflict'?[row('RECB','Reducer concentric bw','DN 20','ASTM A105')]:[]))]:[]),
     table(row('',{text:'Nominal pipe size',span:3}),row('','','15',variant==='duplicate-dn'?'15':'20'),row('Item description','MESC','','')),
     ...(variant==='non-adjacent'?[table(row('Other table'))]:[]),
     table(title('Pipe'),row('Pipe','123456 7','001',''),row('Pipe','123456','',variant==='bad-suffix'?'002':'0002')),
@@ -44,7 +49,11 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     ...(variant==='fitting-boundary'?[table(row('ALTERNATIVE PIPING COMPONENTS'))]:[]),
     ...(variant.startsWith('fitting-')?[table(title('Fittings'),row('Cap bw','763017','0001',''),
      row('Elbow 45 deg LR bw','763034','',variant==='fitting-bad-suffix'?'002':'0002'),
-     row('Cap thrd','760518','',''))]:[])
+     row('Cap thrd','760518','',''))]:[]),
+    ...(variant.startsWith('reducing-')?[table(row('Run','x',variant==='reducing-wrong-header'?'Other':'Br','RECB','REEB','TERB'),
+      row('20','x','15','1234567890',variant==='reducing-short-code'?'123':'1234567891','1234567892'),
+      row('20','x','20','1234567893','','')),
+      table(row('Branch','Run','','pipe','TERB'),row('15','20','-','25','1234567894'))]:[])
    ];
    const z=new JSZip();
    z.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+synthetic.join('')+'<w:p><w:r><w:t>Visible field text</w:t></w:r><w:r><w:instrText>DOCPROPERTY Title</w:instrText></w:r></w:p></w:body></w:document>');
@@ -140,6 +149,20 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     return [d.schedules.length,d.matrices.fittings.length,CapsFamily.schedulesFor(d,'fittings').length];
   });
   assert.deepEqual(nested,[1,1,0]);
+  async function reducing(variant){
+    await open(variant);
+    await p.locator('[data-caps-family=reducing]').click();
+    await p.getByRole('button',{name:'Review mapped rows'}).click();
+    return p.locator('.family-review').innerText();
+  }
+  assert.match(await reducing('reducing-positive'),/3 exportable .*1 to review/);
+  const rPending=p.waitForEvent('download');
+  await p.getByRole('button',{name:'Download Reducing Fittings CSV',exact:true}).click();
+  const rCsv=fs.readFileSync(await(await rPending).path(),'utf8');
+  assert.match(rCsv,/RECB.*"40","40","80","80".*1234567890.*A234/);
+  assert.doesNotMatch(rCsv,/123456789[34]/);
+  for(const variant of ['reducing-conflict','reducing-short-code'])assert.match(await reducing(variant),/2 exportable .*2 to review/);
+  for(const variant of ['reducing-wrong-header','reducing-placeholder','reducing-nested-schedule'])assert.match(await reducing(variant),/0 exportable/);
   await open('missing-schedule');
   const batch=p.locator('#family-batch-results');
   await p.getByRole('button',{name:'Run all CAPS subtabs'}).click();
