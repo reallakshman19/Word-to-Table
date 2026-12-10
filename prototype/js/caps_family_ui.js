@@ -137,9 +137,10 @@
     };
     const hasSchedule=family=>family!=='valves'&&family!=='thermowell'&&!CapsFamily.isBoltFamily(family);
     const schedulesFor=family=>CapsFamily.schedulesFor(discovery,family);
+    const contextTables=family=>[...new Map(discovery.contexts.filter(t=>t.family===family).map(t=>[t.id,t])).values()];
     function initial(family){
         return {matrixIds:discovery.matrices[family].map(t=>t.id),
-            contextIds:discovery.contexts.filter(t=>t.family===family).map(t=>t.id),
+            contextIds:contextTables(family).map(t=>t.id),
             scheduleId:hasSchedule(family)&&schedulesFor(family).length===1?schedulesFor(family)[0].id:'',
             expandRanges:false,...(CapsFamily.isBoltFamily(family)?{boltCodes:{},studboltCode:'',boltLengths:classBoltLengths}:{})};
     }
@@ -183,7 +184,7 @@
             parent.append(group);
         }
         scopes(CapsFamily.isBoltFamily(family)?CapsFamily.families[family].title+' source tables':family==='thermowell'?'Thermowell length and MESC tables':'MESC / DN matrices',discovery.matrices[family],'matrixIds');
-        scopes(CapsFamily.isBoltFamily(family)?'Word studbolt definition and material':'Short name, size range and material',discovery.contexts.filter(t=>t.family===family),'contextIds');
+        scopes(CapsFamily.isBoltFamily(family)?'Word studbolt definition and material':'Short name, size range and material',contextTables(family),'contextIds');
         if(CapsFamily.isBoltFamily(family)){
             const profile=make('fieldset');
             profile.append(make('legend',CapsFamily.families[family].title+' mapping profile'),make('p',
@@ -584,7 +585,7 @@
             (x.layout&&scope==='layout-'+x.layout.type)||
             (scope==='excluded'&&['excluded','unlisted'].includes(x.state))||(scope==='exported'&&x.state==='exported'))&&
             (!q||[labels[x.state],x.reason,x.mesc,x.column,x.family&&title(x.family),x.file,x.key,x.id,
-                x.layout?.command,x.word?.text,x.word?.htmlText,x.word&&WordPreservationUI.sourceLocation(x.word),
+                x.at?.component,x.layout?.command,x.word?.text,x.word?.htmlText,x.word&&WordPreservationUI.sourceLocation(x.word),
                 x.at?.table&&'table '+x.at.table,x.at?.row&&'row '+x.at.row,
                 ...(x.fields??[]).map(f=>CapsFamily.columns[f.index]+' '+(f.value??''))]
                 .some(v=>typeof v==='string'&&v.toLowerCase().includes(q))));
@@ -598,7 +599,8 @@
             const li=make('li'), location=x.at?.table?'Table '+x.at.table+
                 (x.at.row?', row '+x.at.row:'')+(x.at.column?', column '+x.at.column:''):
                 x.word?WordPreservationUI.sourceLocation(x.word):'';
-            const caption=[x.layout?'Word layout only':labels[x.state],x.layout?.command,x.family&&title(x.family),location,x.column,x.mesc&&'MESC '+x.mesc,
+            const caption=[x.layout?'Word layout only':labels[x.state],x.layout?.command,x.family&&title(x.family),
+                x.at?.component,location,x.column,x.mesc&&(x.at?.code==='valve-alphanumeric-identifier'?'Identifier ':'MESC ')+x.mesc,
                 x.csvRow&&'CSV row '+x.csvRow,x.scope].filter(Boolean).join(' | ');
             li.append(make('strong',caption),make('p',x.stage==='word'&&x.word?WordPreservationUI.humanReason(x.word):x.reason));
             if(x.stage==='word'&&x.word?.text)li.append(make('p',x.word.text));
@@ -628,6 +630,10 @@
                                 ' (source locator unavailable)':'';
                             const row=make('li',CapsFamily.columns[f.index]+': '+(f.value??'(blank)')+' | '+f.rule+tag);
                             for(const ref of f.sources)wordLink(row,ref,WordPreservationUI.sourceLocation(ref));
+                            for(const detail of f.supporting??[]){
+                                const note=make('p',detail.label+': '+detail.value);
+                                wordLink(note,detail.source,WordPreservationUI.sourceLocation(detail.source));row.append(note);
+                            }
                             trace.append(row);
                         }
                     }

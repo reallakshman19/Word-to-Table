@@ -96,6 +96,7 @@ const CapsPipelineAudit = (() => {
             for(const id of [...result.selection.matrixIds,...result.selection.contextIds,result.selection.scheduleId])
                 if(id)checkedTables.add(id);
             for(const issue of result.issues)add('mapping',(issue.code==='branch-schedule-input'||inputReason(issue))?'input':
+                issue.code==='valve-alphanumeric-identifier'||
                 /applicability is not mapped|has no NPS entry|not supported by this profile/i.test(issue.reason)?'unsupported':'review',{family,scope,
                 at:issue,mesc:issue.mesc,reason:issue.reason,sources:issue.notExported??
                     [issue.source,issue.scheduleDnSource].filter(Boolean)});
@@ -164,10 +165,12 @@ const CapsPipelineAudit = (() => {
                 const exact=fields.filter(f=>f.basis==='source'&&f.sources.length===1&&
                     f.value!=null&&String(f.value)===f.sources[0].raw).flatMap(f=>f.sources);
                 (x.state==='exported'?exported:notExported).push(...exact);
+                notExported.push(...fields.flatMap(f=>(f.supporting??[]).map(d=>d.source).filter(Boolean)));
                 if(x.state==='ready')notExported.push(...fields.flatMap(f=>f.sources));
             }else if(x.stage==='csv'&&x.state==='conflict'){
                 notExported.push(...x.contributors.flatMap(c=>(c.fields??[]).flatMap(f=>f.sources)));
-            }else if(x.stage==='mapping'&&(x.state==='input'||x.state==='review')&&!x.column){
+            }else if(x.stage==='mapping'&&(x.state==='input'||x.state==='review'||
+                x.at?.code==='valve-alphanumeric-identifier')&&!x.column){
                 notExported.push(...(x.sources??[]));
             }
         }

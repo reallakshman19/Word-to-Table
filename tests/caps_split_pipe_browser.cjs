@@ -42,6 +42,13 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
       row('REEB','Reducer eccentric bw','DN 20&#8209;25','ASTM A234&#8209;WPB'),
       row('TERB','Tee reducing bw','DN 20&#8209;25','ASTM A234&#8209;WPB'),
       ...(variant==='reducing-conflict'?[row('RECB','Reducer concentric bw','DN 20','ASTM A105')]:[]))]:[]),
+    ...(variant.startsWith('valve-')?[table(title('Valves'),row('','','',''),
+      row('VTEST','Flanged test valve','DN 15&#8209;20','Body: Grade A'),
+      row('','','','Trim: Grade B'),
+      ...(variant==='valve-trim-conflict'?[row('','','','Trim: Grade C')]:[]),
+      ...(variant==='valve-definition-conflict'?[row('VOTHER','Flanged test valve','DN 15','Body: Grade D')]:[]),
+      row('MTEST','Modular test valve','DN 20','Body: Grade E'),
+      row('','','','Trim: Grade F'))]:[]),
     table(row('',{text:'Nominal pipe size',span:3}),row('','','15',variant==='duplicate-dn'?'15':'20'),row('Item description','MESC','','')),
     ...(variant==='non-adjacent'?[table(row('Other table'))]:[]),
     table(title('Pipe'),row('Pipe','123456 7','001',''),row('Pipe','123456','',variant==='bad-suffix'?'002':'0002')),
@@ -58,6 +65,12 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
       row('20','x','15','1234567890',variant==='reducing-short-code'?'123':'1234567891','1234567892'),
       row('20','x','20','1234567893','','')),
       table(row('Branch','Run','','pipe','TERB'),row('15','20','-','25','1234567894'))]:[]),
+    ...(variant.startsWith('valve-')?[
+      ...(variant==='valve-wrong-section'?[table(row('ALTERNATIVE PIPING COMPONENTS'))]:[]),
+      table(row('',{text:'Nominal pipe size',span:3}),row('','','15','20'),row('Item description','MESC','','')),
+      ...(variant==='valve-header-gap'?[table(row('Different table'))]:[]),
+      table(title('Valves'),row('Flanged test valve','770500','0007','0011'),
+        row('Modular test valve','77RGET','','B069'))]:[]),
     ...(variant==='branch-ranges'?[table(row('Branch','Run','','pipe','BRSB','BN3T'),
       row('15','50','&#8209;','50','1234567801',''),
       row('15','20','-','40','1234567802',''),
@@ -318,6 +331,37 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await p.locator('[data-family-page=caps]').click();
   assert.equal(await batch.locator('button').count(),0);
   assert.equal(await p.getByRole('button',{name:'Run all CAPS subtabs'}).isDisabled(),true);
+  async function valveEvidence(variant){
+    await open(variant);
+    await p.locator('[data-caps-family=valves]').click();
+    await p.getByRole('button',{name:'Review mapped rows'}).click();
+    return p.evaluate(async()=>{
+      const x=WordPreservationUI.get(),s=await CapsExplicit.readSource(x.converted.html,x.report),d=CapsFamily.discover(s);
+      const r=CapsFamily.map(s,d,'valves',{matrixIds:d.matrices.valves.map(t=>t.id),contextIds:d.contexts.map(t=>t.id)},2);
+      return {rows:r.accepted.map(r=>[r.cells[6],r.cells[12],r.cells[16],r.cells[26],r.cells[28],
+        r.fields.find(f=>f.index===28)?.supporting?.[0]?.value??null]),
+        held:r.issues.filter(x=>x.code==='valve-alphanumeric-identifier').map(x=>[x.component,x.dn,x.mesc]),
+        issues:r.issues.map(x=>x.reason)};
+    });
+  }
+  const liveValves=await valveEvidence('valve-positive');
+  assert.deepEqual(liveValves.rows,[
+    ['VTEST',15,null,'7705000007','Body: Grade A','Trim: Grade B'],
+    ['VTEST',20,null,'7705000011','Body: Grade A','Trim: Grade B']]);
+  assert.deepEqual(liveValves.held,[['MTEST',20,'77RGETB069']]);
+  const valveDownload=p.waitForEvent('download');
+  await p.getByRole('button',{name:'Download Valves CSV',exact:true}).click();
+  const exportedValves=fs.readFileSync(await(await valveDownload).path(),'utf8');
+  assert.match(exportedValves,/7705000007/);
+  assert.doesNotMatch(exportedValves,/Trim: Grade B|77RGETB069/);
+  const conflictingTrim=await valveEvidence('valve-trim-conflict');
+  assert.equal(conflictingTrim.rows.length,2);
+  assert.ok(conflictingTrim.rows.every(r=>r[5]===null));
+  assert.equal(conflictingTrim.issues.filter(v=>v.includes('No unique adjacent Word trim')).length,2);
+  assert.equal((await valveEvidence('valve-definition-conflict')).rows.length,1);
+  assert.equal((await valveEvidence('valve-header-gap')).rows.length,0);
+  assert.equal((await valveEvidence('valve-wrong-section')).rows.length,0);
+  console.log('PASS R5 valve dialect: exact split IDs, body and audit-only trim, ambiguous material and trim, heading and section isolation.');
   const collision=await p.evaluate(()=>{
     const make=(key,{dn=50,branch=null,material='A',short='TEST'}={})=>{
       const cells=Array(30).fill(null);
