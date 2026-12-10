@@ -49,6 +49,11 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
       ...(variant==='valve-definition-conflict'?[row('VOTHER','Flanged test valve','DN 15','Body: Grade D')]:[]),
       row('MTEST','Modular test valve','DN 20','Body: Grade E'),
       row('','','','Trim: Grade F'))]:[]),
+    ...(variant.startsWith('tw-')?[table(title('Instruments'),row('','','',''),
+        row('TWGEN','Thermowell flgd DN 50','DN 50&#8209;50','Test Alloy'),
+        row('TWA','Thermowell flgd DN 50 L=230 mm','&#8209;&#8209;&#8209;','Test Alloy'),
+        row('TWB','Thermowell flgd DN 50 L=255 mm','&#8209;','Test Alloy'),
+        ...(variant==='tw-duplicate'?[row('TWALT','Thermowell flgd DN 50 L=255 mm','-','Different Alloy')]:[]))]:[]),
     ...(variant.startsWith('misc-')?[table(title('Miscellaneous'),row('','','',''),
         row('ORFS','Orifice flange set','DN 15&#8209;20','Test Alloy 1'),
         row('STBT','Studbolt with nuts','-','Test Alloy 9'),
@@ -85,6 +90,10 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
         table(title('Miscellaneous'),
           row('Orifice flange set','766691','0007','0011'),
           row('Gasket spiral wound','854158','',variant==='misc-bad-suffix'?'021':'0021'))]:[]),
+    ...(variant.startsWith('tw-')?[
+        ...(variant==='tw-alternative'?[table(row('ALTERNATIVE PIPING COMPONENTS'))]:[]),
+        table(title('Thermowell flgd DN 50'),row('Length (mm)','MESC number'),
+          row('230','9683378211'),row('255','9683378221'),row('305','9683378231'))]:[]),
     ...(variant==='branch-ranges'?[table(row('Branch','Run','','pipe','BRSB','BN3T'),
       row('15','50','&#8209;','50','1234567801',''),
       row('15','20','-','40','1234567802',''),
@@ -402,6 +411,30 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   for(const kind of ['gap','alternative'])
     assert.equal((await miscEvidence('misc-'+kind)).rows.length,0);
   console.log('PASS Split Miscellaneous: literal IDs, blank schedules, ring evidence, unrelated table, Alternative section, malformed suffix and conflicting definitions.');
+  async function compactThermowell(variant){
+    await open(variant);
+    await p.locator('[data-caps-family=thermowell]').click();
+    return p.evaluate(async()=>{
+      const x=WordPreservationUI.get(),s=await CapsExplicit.readSource(x.converted.html,x.report),d=CapsFamily.discover(s);
+      const r=CapsFamily.map(s,d,'thermowell',{matrixIds:d.matrices.thermowell.map(t=>t.id),
+        contextIds:d.contexts.filter(t=>t.family==='thermowell').map(t=>t.id)},2);
+      const ref=r.accepted.map((a,i)=>({number:i+2,cells:[...a.cells]}));
+      if(ref[1])ref[1].cells[6]='WRONG';
+      const v=CapsFamilyVerify.compare(r,{rows:ref});
+      return {rows:r.accepted.map(t=>[t.cells[6],t.derived.stemLengthMm,t.cells[26]]),
+        held:r.issues.filter(x=>x.code==='thermowell-short-code-unresolved').map(x=>[x.stemLengthMm,x.notExported.length]),
+        verify:[v.matched,v.missing.length,v.extra.length,v.conflicts.map(c=>c.differences)]};
+    });
+  }
+  const tw=await compactThermowell('tw-positive');
+  assert.deepEqual(tw.rows,[['TWA',230,'9683378211'],['TWB',255,'9683378221']]);
+  assert.deepEqual(tw.held,[[305,3]]);
+  assert.deepEqual(tw.verify,[1,0,0,[[{field:'Short name',source:'TWB',reference:'WRONG'}]]]);
+  const twDup=await compactThermowell('tw-duplicate');
+  assert.deepEqual(twDup.rows,[['TWA',230,'9683378211']]);
+  assert.deepEqual(twDup.held,[[255,7],[305,3]]);
+  assert.equal((await compactThermowell('tw-alternative')).rows.length,0);
+  console.log('PASS Compact thermowell: only named lengths export; generic, duplicate and Alternative codes are not guessed; Verify isolates short-code discrepancy.');
   const collision=await p.evaluate(()=>{
     const make=(key,{dn=50,branch=null,material='A',short='TEST'}={})=>{
       const cells=Array(30).fill(null);
