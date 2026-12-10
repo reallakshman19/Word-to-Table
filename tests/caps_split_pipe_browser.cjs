@@ -184,12 +184,48 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     const x=WordPreservationUI.get(),s=await CapsExplicit.readSource(x.converted.html,x.report),d=CapsFamily.discover(s);
     const result=CapsFamily.map(s,d,'reducing',{matrixIds:d.matrices.reducing.map(m=>m.id),
       contextIds:d.contexts.map(c=>c.id),scheduleId:CapsFamily.schedulesFor(d,'reducing')[0].id,expandRanges:true},2);
+    const settings={...result.selection,branchSchedules:{[result.branchScheduleNeeds[0].key]:
+      {value:'80',reference:'Test engineering reference, revision 01'}}};
+    const map=(source=s)=>CapsFamily.map(source,d,'reducing',settings,2);
+    const amended=map();
+    const changedRevision=map({...s,classIdentity:{...s.classIdentity,classRevision:'02'}});
+    const changedSource=map({...s,revision:'different-document-digest'});
+    const changedHtml=map({...s,htmlSha256:'different-html-digest'});
     return {contexts:d.contexts.filter(c=>c.family==='reducing').length,
       expanded:result.accepted.filter(r=>r.derived.runRange.expanded).map(r=>[r.cells[12],r.cells[14],r.cells[16],r.cells[18]]),
-      issues:result.issues.map(r=>r.reason)};
+      issues:result.issues.map(r=>r.reason),recovered:amended.accepted.filter(r=>r.derived.branchScheduleInput).length,
+      remaining:amended.issues.map(r=>r.reason),
+      stale:[changedRevision,changedSource,changedHtml].map(x=>x.accepted.some(r=>r.derived.branchScheduleInput))};
   });
   assert.deepEqual(branchProof,{contexts:1,expanded:[[20,15,'40','80'],[40,15,'30','80']],
-    issues:['No unique schedule in Word for run DN 25.','No unique schedule in Word for branch DN 25.']});
+    issues:['No unique schedule in Word for run DN 25.','No unique schedule in Word for branch DN 25.'],
+    recovered:1,remaining:['No unique schedule in Word for run DN 25.'],stale:[false,false,false]});
+  await p.getByRole('button',{name:'3. Audit',exact:true}).click();
+  const panel=p.locator('#branch-schedule-form');
+  const bs=panel.getByLabel('BN3T branch DN 25 schedule');
+  const ref=panel.getByLabel('BN3T branch DN 25 engineering reference');
+  assert.equal(await panel.locator('fieldset').count(),1);
+  assert.equal(await bs.inputValue(),'');
+  await bs.fill('80');
+  await panel.getByRole('button',{name:'Apply confirmed branch schedules'}).click();
+  assert.match(await panel.locator('[role=status]').innerText(),/Add the engineering reference/);
+  await ref.fill('Test engineering reference, revision 01');
+  await panel.getByRole('button',{name:'Apply confirmed branch schedules'}).click();
+  await panel.getByRole('button',{name:'Go to Reducing Fittings'}).click();
+  await p.getByRole('button',{name:'Review mapped rows'}).click();
+  assert.match(await p.locator('.family-review').innerText(),/4 exportable .*1 to review/);
+  const approvedPending=p.waitForEvent('download');
+  await p.getByRole('button',{name:'Download Reducing Fittings CSV',exact:true}).click();
+  const approvedCsv=fs.readFileSync(await(await approvedPending).path(),'utf8');
+  assert.match(approvedCsv,/BN3T.*"30","30","80","80".*1234567803/);
+  await p.getByRole('button',{name:'3. Audit',exact:true}).click();
+  await bs.fill('');
+  await ref.fill('');
+  await panel.getByRole('button',{name:'Apply confirmed branch schedules'}).click();
+  await panel.getByRole('button',{name:'Go to Reducing Fittings'}).click();
+  assert.equal(await p.getByRole('button',{name:'Download Reducing Fittings CSV',exact:true}).count(),0);
+  await p.getByRole('button',{name:'Review mapped rows'}).click();
+  assert.match(await p.locator('.family-review').innerText(),/3 exportable .*2 to review/);
   await open('missing-schedule');
   const batch=p.locator('#family-batch-results');
   await p.getByRole('button',{name:'Run all CAPS subtabs'}).click();

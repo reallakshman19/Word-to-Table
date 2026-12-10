@@ -343,14 +343,30 @@ const CapsFamily = (() => {
         const matrixScopes=discovery.matrices[family].filter(x=>inScope(family,x.section)&&selection.matrixIds.includes(x.id));
         const contextScopes=discovery.contexts.filter(x=>x.family===family&&inScope(family,x.section)&&selection.contextIds.includes(x.id));
         const scheduleScope=schedulesFor(discovery,family).find(x=>x.id===selection.scheduleId);
-        const schedule=new Map(), listedSizes=new Map();
-        for(const row of (discovery.tables.get(scheduleScope?.id)||[]).slice(scheduleScope?.start??0)){
+        const schedule=new Map(), listedSizes=new Map(), scheduleRows=new Map(), branchScheduleNeeds=new Map();
+        const hasBlankScheduleCell=entry=>{
+            const fact=entry.from?.fact;
+            if(!fact?.id||normalize(fact.raw))return false;
+            // A cell with Word content not carried into the structured text is not empty.
+            return ![...source.ledger.values()].some(x=>x.part===fact.part&&x.path?.startsWith(fact.path+'/')&&
+                (x.status==='not-converted'||x.status==='changed'||['image','drawing','table'].includes(x.kind)));
+        };
+        const blankScheduleDns=new Set();
+        for(const [i,row] of (discovery.tables.get(scheduleScope?.id)||[]).slice(scheduleScope?.start??0).entries()){
             const d=val(row,0), value=val(row,1);
-            if(dn(d))listedSizes.set(d,cell(row,0)?.fact??null);
+            if(dn(d)){
+                listedSizes.set(d,cell(row,0)?.fact??null);
+                if(!scheduleRows.has(d))scheduleRows.set(d,[]);
+                scheduleRows.get(d).push({value,from:cell(row,1),dnFact:cell(row,0)?.fact,row:scheduleScope.start+i+1});
+            }
             if(!value&&dn(d)&&scheduleScope.dialect==='split-pipe/v1')continue; // blank is unlisted; a populated MESC still requires a schedule.
             if(!dn(d)||!value){if(row.some(c=>normalize(c.text)))issues.push({table:scheduleScope.number,reason:'Unreadable schedule entry.'});continue;}
             if(!schedule.has(d))schedule.set(d,[]);
             schedule.get(d).push({value,from:cell(row,1),dnFact:cell(row,0)?.fact});
+        }
+        if(family==='reducing'&&scheduleScope?.dialect==='split-pipe/v1'){
+            for(const [size,entries] of scheduleRows)
+                if(entries.length===1&&!entries[0].value&&hasBlankScheduleCell(entries[0]))blankScheduleDns.add(size);
         }
         const contexts=contextScopes.flatMap(t=>discovery.tables.get(t.id).map((row,i)=>{
             const dialect=t.dialects?(splitBranchCodes.has(val(row,0))?splitBranchDialect:splitReducingDialect):t.dialect;
@@ -373,10 +389,36 @@ const CapsFamily = (() => {
             const compatible=m.dialect==='split-fittings/v1'?scheduleScope&&splitScheduleForFitting(scheduleScope,m):
                 standaloneReducing(m)?scheduleScope&&splitScheduleForReducing(scheduleScope,m):
                 ['fittings','reducing'].includes(family)?!scheduleScope?.dialect:true;
-            const sch=compatible?schedule.get(d):null, bsch=branch===null?null:schedule.get(branch);
+            const sch=compatible?schedule.get(d):null;
+            let bsch=branch===null?null:schedule.get(branch), branchScheduleInput=null, branchNeed=null;
             if(needsSchedule&&m.dialect===splitBranchDialect){
+                const listed=scheduleRows.get(branch);
+                // Only a uniquely located, physically blank schedule cell can receive an explicit input.
+                // A missing DN, conflicting Word entries or a nonblank unsupported token are not blanks.
+                if(compatible&&sch?.length===1&&scheduleToken(sch[0].value)&&listed?.length===1&&
+                    blankScheduleDns.has(branch)&&listed[0].dnFact?.id&&Object.hasOwn(npsByDn,d)&&Object.hasOwn(npsByDn,branch)){
+                    const key=JSON.stringify([source.revision,source.htmlSha256,identity.classId,identity.classRevision,
+                        scheduleScope.id,x.id,x.short,branch]);
+                    const entered=Object.hasOwn(selection.branchSchedules??{},key)?selection.branchSchedules[key]:null;
+                    const value=normalize(entered?.value).toUpperCase(), reference=normalize(entered?.reference);
+                    const dnSource=listed[0].dnFact;
+                    if(scheduleToken(value)&&reference&&reference.length<=240){
+                        branchScheduleInput={value,reference,key};
+                        bsch=[{value}];
+                    }
+                    if(!branchScheduleNeeds.has(key))branchScheduleNeeds.set(key,{key,component:x.short,dn:+branch,
+                        table:scheduleScope.number,row:listed[0].row,dnSource,blankCell:listed[0].from.fact,input:branchScheduleInput,rows:[]});
+                    branchNeed=branchScheduleNeeds.get(key);
+                    branchNeed.rows.push({at,mesc,expanded:!!derivation?.runRange?.expanded});
+                }
                 const absent=[['run',d,sch],['branch',branch,bsch]].filter(([, ,v])=>v?.length!==1||!scheduleToken(v[0].value));
-                if(absent.length){issue('No unique schedule in Word for '+absent.map(([end,dn])=>end+' DN '+dn).join(' and ')+'.');return;}
+                if(absent.length){
+                    const reason='No unique schedule in Word for '+absent.map(([end,dn])=>end+' DN '+dn).join(' and ')+'.';
+                    if(branchNeed)issues.push({...at,reason,code:'branch-schedule-input',source:codeFact??null,
+                        mesc,branchScheduleKey:branchNeed.key,scheduleDnSource:branchNeed.dnSource});
+                    else issue(reason);
+                    return;
+                }
             }
             if(needsSchedule&&(sch?.length!==1||branch!==null&&bsch?.length!==1||
                 m.dialect==='split-fittings/v1'&&!scheduleToken(sch[0].value)||
@@ -407,8 +449,10 @@ const CapsFamily = (() => {
                 field(output,12,derivation?.runRange?.expanded?'Approved run expansion using the selected DN series':'Nominal size from Word',runFacts),
                 field(output,13,'DN/NPS lookup',runFacts),
                 ...(branch===null?[]:[field(output,14,'Branch DN from Word',[branchFact]),field(output,15,'DN/NPS lookup',[branchFact])]),
-                ...[16,17,18,19].filter(i=>output[i]!=null).map(i=>field(output,i,'Schedule from the selected Word table',
-                    [i<18?sch[0].from?.fact:bsch[0].from?.fact],'source')),
+                ...[16,17,18,19].filter(i=>output[i]!=null).map(i=>i>=18&&branchScheduleInput?
+                    {...field(output,i,'Confirmed branch schedule | Reference: '+branchScheduleInput.reference,[branchNeed.blankCell],'input'),
+                        input:branchScheduleInput}:
+                    field(output,i,'Schedule from the selected Word table',[i<18?sch[0].from?.fact:bsch[0].from?.fact],'source')),
                 field(output,26,m.kind==='wide'?'Join the Word MESC stem and suffix':'Full MESC in Word',
                     [derivation?.stem,codeFact],m.kind==='wide'?'derived':'source'),
                 field(output,28,'Word component material',[x.from[3]?.fact],'source')
@@ -418,6 +462,7 @@ const CapsFamily = (() => {
                 derived:{...derivation,range:x.from[2]?.fact,classMaterial:materialCell.headingFact,rating:rating.source,
                     corrosion:corrosion.source,schedule:needsSchedule?sch[0].from?.fact:null,
                     branchSchedule:needsSchedule&&branch!==null?bsch[0].from?.fact:null,
+                    ...(branchScheduleInput?{branchScheduleInput}:{}),
                     npsRule:'family-profile-dn-nps/v1',inchesPlaces}});
         }
         for(const m of matrixScopes){
@@ -572,7 +617,7 @@ const CapsFamily = (() => {
         const accepted=rows.filter(unique), waitingForClass=blockedByClass.filter(unique);
         return {family,columns,accepted,issues,excluded,waitingForClass,corrosion,revision:identity.classRevision,
             classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,
-            selection:{...selection,inchesPlaces},profile:'caps-family-30/v1'};
+            selection:{...selection,inchesPlaces},branchScheduleNeeds:[...branchScheduleNeeds.values()],profile:'caps-family-30/v1'};
     }
     // Use physical identity, not MESC alone or a family's display label.
     // Keep bolt variants independent even if the source reuses a MESC.
@@ -602,5 +647,5 @@ const CapsFamily = (() => {
         }
         return {columns,accepted,duplicates,conflicts};
     }
-    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isBoltFamily,boltFamilyForTitle,boltKey,missingBoltLengths,schedulesFor,consolidate};
+    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isBoltFamily,boltFamilyForTitle,boltKey,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

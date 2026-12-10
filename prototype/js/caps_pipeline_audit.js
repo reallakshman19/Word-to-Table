@@ -95,9 +95,10 @@ const CapsPipelineAudit = (() => {
         function mapping(family,result,scope){
             for(const id of [...result.selection.matrixIds,...result.selection.contextIds,result.selection.scheduleId])
                 if(id)checkedTables.add(id);
-            for(const issue of result.issues)add('mapping',inputReason(issue)?'input':
+            for(const issue of result.issues)add('mapping',(issue.code==='branch-schedule-input'||inputReason(issue))?'input':
                 /applicability is not mapped|has no NPS entry|not supported by this profile/i.test(issue.reason)?'unsupported':'review',{family,scope,
-                at:issue,reason:issue.reason,sources:issue.notExported??(issue.source?[issue.source]:[])});
+                at:issue,mesc:issue.mesc,reason:issue.reason,sources:issue.notExported??
+                    [issue.source,issue.scheduleDnSource].filter(Boolean)});
             for(const waiting of result.waitingForClass)add('mapping','input',{family,scope,at:waiting.at,
                 reason:'Mapped row is waiting for piping-class settings.',sources:waiting.source?[waiting.source]:[],key:waiting.key});
             for(const x of result.excluded)add('mapping',x.code==='no-mesc-listed'?'unlisted':'excluded',

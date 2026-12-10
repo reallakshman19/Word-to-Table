@@ -46,6 +46,7 @@
         '<option value="layout-note-separator">Word layout only: note separators</option>'+
         '<option value="excluded">Excluded or unlisted</option><option value="exported">Exported</option></select></label>'+
         '<label>Search audit <input id="pipeline-search" type="search" placeholder="MESC, Word table, field or reason"></label></div>'+
+        '<div id="pipeline-branch-schedules" hidden></div>'+
         '<div id="pipeline-layout-notices" hidden></div><p id="pipeline-count" role="status"></p><div id="pipeline-rows"></div>'+
         '<div class="pipeline-controls"><button type="button" id="pipeline-prev">Previous audit page</button>'+
         '<button type="button" id="pipeline-next">Next audit page</button>'+
@@ -446,6 +447,7 @@
                     if(result.accepted.length)CapsTypedExport.csv(result);
                     const inchBlanks=CapsFamily.isBoltFamily(family)?result.accepted.filter(r=>r.cells[24]==null).length:0;
                     const needsInput=result.waitingForClass.length||result.issues.some(x=>x.scope==='class')||
+                        result.issues.some(x=>x.code==='branch-schedule-input')||
                         (!selection.scheduleId&&result.issues.some(x=>x.reason.includes('unique schedule')))||
                         result.issues.some(x=>/explicit expansion|Enter a unique CAPS variant code|Enter the exact Word studbolt/i.test(x.reason));
                     const state=needsInput?'input':result.issues.length||inchBlanks?'review':result.accepted.length?'ready':'empty';
@@ -484,6 +486,65 @@
         };
         node.append(b);
     };
+    function renderBranchSchedules(){
+        const host=el('pipeline-branch-schedules');
+        host.hidden=true;host.replaceChildren();
+        if(el('family-verify').hidden||!source?.classIdentity||!discovery.matrices.reducing.some(
+            m=>m.dialect==='split-branch-ranges/v1'))return;
+        const selected=selections.get('reducing')??initial('reducing');
+        // List all available resolutions, without changing the user's range expansion setting.
+        const {branchScheduleNeeds:groups}=CapsFamily.map(source,discovery,'reducing',
+            {...selected,expandRanges:true},classInchesPlaces);
+        if(!groups.length)return;
+        const form=make('form');form.id='branch-schedule-form';
+        const heading=make('h4','Reducing Fittings: Resolve branch schedules');
+        const intro=make('p','For '+source.classIdentity.classId+' Rev '+source.classIdentity.classRevision+
+            '. Fill only values confirmed by an engineering reference. Blank inputs leave those rows excluded. '+
+            'Entries apply only to this document and never replace a Word value.');
+        const note=make('p');note.setAttribute('role','status');
+        form.append(heading,intro);
+        const controls=[];
+        for(const g of groups.sort((a,b)=>a.component.localeCompare(b.component)||a.dn-b.dn)){
+            const title=g.component+' branch DN '+g.dn;
+            const box=make('fieldset');box.append(make('legend',title));
+            const n=g.rows.filter(r=>r.expanded).length;
+            const evidence=make('p',g.rows.length+' affected '+(g.rows.length===1?'row':'rows')+
+                (n?' ('+n+' only with run-range expansion)':'')+' | Blank schedule: Word Table '+g.table+
+                ', row '+g.row+', column 2.');
+            wordLink(evidence,g.blankCell,'Open blank Word schedule cell');box.append(evidence);
+            const schedule=make('input');schedule.type='text';schedule.maxLength=4;schedule.size=7;
+            schedule.value=g.input?.value??'';
+            const reference=make('input');reference.type='text';reference.maxLength=240;reference.size=35;
+            reference.value=g.input?.reference??'';
+            const a=make('label',title+' schedule '),b=make('label',title+' engineering reference ');
+            a.append(schedule);b.append(reference);box.append(a,b);form.append(box);
+            controls.push({g,schedule,reference});
+        }
+        const apply=make('button','Apply confirmed branch schedules');apply.type='submit';
+        const go=make('button','Go to Reducing Fittings');go.type='button';go.onclick=()=>reviewFamily('reducing');
+        form.append(apply,' ',go,note);
+        form.onsubmit=event=>{
+            event.preventDefault();
+            const next={...selected.branchSchedules};
+            for(const {g,schedule,reference} of controls){
+                const value=schedule.value.trim().toUpperCase(), ref=reference.value.trim();
+                if(!value&&!ref){delete next[g.key];continue;}
+                if(!CapsFamily.scheduleToken(value)){
+                    note.textContent='Enter a numeric schedule (for example, 40 or 40S), or clear both fields.';
+                    schedule.focus();return;
+                }
+                if(!ref){note.textContent='Add the engineering reference for this branch schedule.';reference.focus();return;}
+                next[g.key]={value,reference:ref};
+            }
+            selections.set('reducing',{...selected,branchSchedules:next});
+            results.delete('reducing');outputs.delete('reducing');invalidateBatch();renderVerify();
+            const updated=el('branch-schedule-form');
+            updated?.querySelector('[role="status"]').replaceChildren(
+                'Entries saved for this document. Rerun Reducing Fittings or the batch before downloading.');
+            updated?.querySelector('button[type="submit"]').focus();
+        };
+        host.append(form);host.hidden=false;
+    }
     function renderPipeline(){
         if(el('family-verify').hidden)return;
         const audit=auditView(), {labels,action,title}=CapsPipelineAudit;
@@ -609,7 +670,7 @@
     ];
     const comparison=()=>Object.fromEntries(reference?verificationResults().map(([k,v])=>[k,CapsFamilyVerify.compare(v,reference,el('family-reference-class').value)]):[]);
     function renderVerify(){
-        ++pipelineVersion;pipelineCache=null;el('pipeline-status').textContent='';renderPipeline();
+        ++pipelineVersion;pipelineCache=null;el('pipeline-status').textContent='';renderPipeline();renderBranchSchedules();
         el('family-reference-scope').hidden=!reference||el('family-reference-class').options.length<2;
         const node=el('family-comparison');node.replaceChildren();
         const reviewed=verificationResults();
