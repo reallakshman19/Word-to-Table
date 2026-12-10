@@ -16,6 +16,9 @@
         '<button type="button" id="family-next" disabled>Continue to HTML → CAPS</button>'+
         '<p id="family-source-status" role="status"></p><div id="family-audit"></div></section>'+
         '<section id="family-caps" aria-label="HTML to CAPS" hidden>'+
+        '<div class="family-batch"><button type="button" id="family-batch-run" disabled><span aria-hidden="true">&#9654; </span>Run all CAPS subtabs</button>'+
+        '<p id="family-batch-status" role="status">Convert a Word document in Step 1 first.</p>'+
+        '<div id="family-batch-results"></div></div>'+
         '<div class="family-grid"><nav aria-label="Component families" class="family-links">'+
         '<details open><summary>2.1 Piping Components</summary>'+
         '<button type="button" data-caps-family="pipe">2.1.1 Pipe</button>'+
@@ -54,7 +57,7 @@
     el('family-mode').onclick=()=>showLegacy(legacy.hidden);
     let source=null, currentRun=null, discovery=null, reference=null, referenceNonce=0, conversionNonce=0;
     let activeFamily='pipe', selections=new Map(), results=new Map(), outputs=new Map();
-    let classInchesPlaces=null,classBoltLengths={};
+    let classInchesPlaces=null,classBoltLengths={}, batchEpoch=0, batch=null;
     const make=(tag,text)=>{
         const n=document.createElement(tag);if(text!=null)n.textContent=text;
         return n;
@@ -76,7 +79,7 @@
         ++conversionNonce;++referenceNonce;
         source=currentRun=discovery=reference=null;classInchesPlaces=null;classBoltLengths={};selections=new Map();results=new Map();outputs=new Map();
         el('family-reference').value='';el('family-reference-status').textContent='';el('family-reference-class').replaceChildren();
-        el('family-next').disabled=true;renderEditor();renderVerify();
+        el('family-next').disabled=true;invalidateBatch();renderEditor();renderVerify();
         el('family-source-status').textContent=WordPreservationUI.selected()?.name||'Choose a DOCX to begin.';
     }
     document.addEventListener('word-preservation-invalidated',clearSource);
@@ -93,7 +96,7 @@
             if(!run)throw Error(el('word-preserve-status').textContent);
             const next=await CapsExplicit.readSource(run.converted.html,run.report);
             if(token!==conversionNonce||run!==WordPreservationUI.get())return;
-            if(currentRun!==run){source=next;discovery=CapsFamily.discover(source);currentRun=run;}
+            if(currentRun!==run){source=next;discovery=CapsFamily.discover(source);currentRun=run;invalidateBatch();}
             el('family-next').disabled=false;
             msg.textContent=source.tables.length+' preserved tables · '+(source.classIdentity?
                 'Class '+source.classIdentity.classId+' · Rev '+source.classIdentity.classRevision:'Class and revision are not uniquely stated');
@@ -121,6 +124,9 @@
         if(!selections.has(family))selections.set(family,initial(family));
         const selected=selections.get(family);
         function invalidate(){
+            invalidateBatch();clearReview();
+        }
+        function clearReview(){
             results.delete(family);outputs.delete(family);review.replaceChildren();renderVerify();
         }
         function scopes(legend, items, prop){
@@ -131,7 +137,7 @@
                 const label=make('label');label.append(x,' Table '+t.number+' · '+t.section+' · '+t.title+(t.dns?' · '+t.dns.length+' DN columns':''));
                 x.onchange=()=>{selected[prop]=x.checked?[...selected[prop],t.id]:selected[prop].filter(i=>i!==t.id);invalidate();};
                 group.append(label);
-                const details=make('details');details.append(make('summary','Preview Table '+t.number+(t.headerTable&&t.dialect?' with DN header from Table '+t.headerTable:'')));
+                const details=make('details');details.dataset.batchSourceTable=t.number;details.append(make('summary','Preview Table '+t.number+(t.headerTable&&t.dialect?' with DN header from Table '+t.headerTable:'')));
                 const matrix=make('table');
                 if(t.headerId){
                     const tr=make('tr');
@@ -224,7 +230,7 @@
             const next=precision.value===''?null:+precision.value;
             if(next===classInchesPlaces)return;
             const staleCount=results.size-Number(results.has(family));
-            classInchesPlaces=next;
+            classInchesPlaces=next;invalidateBatch();
             results.clear();outputs.clear();renderVerify();
             updatePrecisionStatus(staleCount);runReview();
         };
@@ -300,7 +306,7 @@
         }
         if(results.has(family))renderReview(results.get(family));
         function runReview(){
-            invalidate();msg.textContent='';
+            clearReview();msg.textContent='';
             try{
                 const result=CapsFamily.map(source,discovery,family,structuredClone(selected),classInchesPlaces);
                 results.set(family,result);renderReview(result);renderVerify();
@@ -315,6 +321,127 @@
         const url=URL.createObjectURL(new Blob([data],{type})),a=make('a');
         a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
     }
+    const batchRun=el('family-batch-run'), batchStatus=el('family-batch-status'), batchResults=el('family-batch-results');
+    function invalidateBatch(){
+        ++batchEpoch;
+        const invalidated=!!batch||batchResults.hasChildNodes()||(batchRun.disabled&&!!source);
+        batch=null;batchResults.replaceChildren();batchRun.disabled=!source;
+        batchStatus.textContent=!source?'Convert a Word document in Step 1 first.':
+            invalidated?'Batch cleared. Run again with the current settings.':'Uses the current settings in each subtab.';
+    }
+    const batchLabels={ready:'Ready',review:'Needs review',input:'Needs input',empty:'No rows to export',
+        absent:'No matching source',unsupported:'Not supported yet',failed:'Failed'};
+    function renderBatch(){
+        const run=batch, table=make('table'), tr=make('tr');
+        for(const name of ['Subtab','CSV rows','Issues','Result']){
+            const h=make('th',name);h.scope='col';tr.append(h);
+        }
+        table.append(tr);
+        const details=make('details'), notes=make('ul');
+        details.append(make('summary','Review issues and exclusions'),notes);
+        const byFamily=new Map();
+        for(const row of run.combined.accepted)byFamily.set(row.family,(byFamily.get(row.family)??0)+1);
+        const collisionCounts=new Map();
+        for(const conflict of run.combined.conflicts){
+            for(const family of new Set(conflict.sources.map(x=>x.family)))collisionCounts.set(family,(collisionCounts.get(family)??0)+1);
+            notes.append(make('li','Conflicting CSV values; group omitted: '+conflict.sources.map(x=>
+                x.family+' Table '+x.at.table+' row '+x.at.row).join(' / ')));
+        }
+        function reviewFamily(family,tableNumber){
+            const tab=root.querySelector('[data-caps-family="'+family+'"]');
+            if(!tab)return;
+            if(tab.parentElement.tagName==='DETAILS')tab.parentElement.open=true;
+            tab.click();
+            if(tableNumber!=null){
+                const preview=[...el('family-editor').querySelectorAll('[data-batch-source-table]')]
+                    .find(node=>node.dataset.batchSourceTable===String(tableNumber));
+                if(preview){preview.open=true;preview.querySelector('summary').focus();}
+            }
+        }
+        for(const entry of run.entries){
+            const row=make('tr'), link=make('button',entry.title);
+            link.type='button';
+            link.onclick=()=>reviewFamily(entry.family);
+            const name=make('td');name.append(link);
+            const result=entry.result, blocked=result?.waitingForClass.length??0;
+            const missingInches=entry.inchBlanks??0, collisionCount=collisionCounts.get(entry.family)??0;
+            const issues=(result?.issues.length??0)+collisionCount;
+            const label=collisionCount&&entry.state==='ready'?'Needs review':batchLabels[entry.state];
+            row.append(name,make('td',byFamily.get(entry.family)??0),make('td',issues),
+                make('td',label+(blocked?' · '+blocked+' rows waiting':'')+(missingInches?' · '+missingInches+' blank inch lengths':'')));
+            table.append(row);
+            if(entry.message)notes.append(make('li',entry.title+': '+entry.message));
+            for(const issue of result?.issues??[]){
+                const item=make('li'), locator=make('button',entry.title+(issue.table?' · Table '+issue.table:'')+
+                    (issue.row?' row '+issue.row:'')+(issue.column?' column '+issue.column:''));
+                locator.type='button';locator.onclick=()=>reviewFamily(entry.family,issue.table);
+                item.append(locator,' '+issue.reason);notes.append(item);
+            }
+            if(result?.excluded.length)notes.append(make('li',entry.title+': '+result.excluded.length+' excluded or unlisted cells (see audit).'));
+        }
+        if(run.combined.duplicates.length)notes.append(make('li',run.combined.duplicates.length+' identical row groups combined; all source locations retained.'));
+        const scroll=make('div');scroll.className='family-scroll';scroll.append(table);
+        const csvButton=make('button',run.partial?'Download partial CSV':'Download consolidated CAPS CSV');
+        const auditButton=make('button','Download batch audit');
+        csvButton.type=auditButton.type='button';csvButton.disabled=!run.combined.accepted.length;
+        csvButton.onclick=async()=>{
+            try{
+                const data=CapsTypedExport.csv(run.combined), sha256=await XYInventory.hash(data);
+                if(batch!==run)return;
+                const name=run.classId+'-'+run.revision+(run.partial?'-partial':'')+'-consolidated-CAPS.csv';
+                download(name,data,'text/csv;charset=utf-8');
+                run.output={name,sha256,rows:run.combined.accepted.length};
+                batchStatus.textContent='Downloaded '+name+' ('+run.output.rows+' rows).';
+            }catch(error){if(batch===run)batchStatus.textContent=error.message;}
+        };
+        auditButton.onclick=()=>{
+            if(batch===run)download('CAPS-batch-audit.json',JSON.stringify(run,null,2),'application/json');
+        };
+        batchResults.replaceChildren(scroll,details,csvButton,auditButton);
+        batchStatus.textContent=run.combined.accepted.length+' CSV rows across '+byFamily.size+' subtabs. '+
+            (run.partial?'Partial: see statuses and audit for excluded or incomplete work.':'All detected mapping work is ready.');
+    }
+    batchRun.onclick=async()=>{
+        if(!source||batchRun.disabled)return;
+        const epoch=++batchEpoch, currentSource=source, currentDiscovery=discovery, inches=classInchesPlaces;
+        const ordered=[...root.querySelectorAll('[data-caps-family]')].map(button=>{
+            const family=button.dataset.capsFamily;
+            return {family,title:button.textContent,selection:CapsFamily.families[family]?
+                structuredClone(selections.get(family)??initial(family)):null};
+        });
+        batch=null;batchResults.replaceChildren();batchRun.disabled=true;
+        const entries=[];
+        try{
+            for(const [i,entry] of ordered.entries()){
+                const {family,selection}=entry;
+                batchStatus.textContent='Checking '+(i+1)+' of '+ordered.length+': '+entry.title;
+                await new Promise(resolve=>setTimeout(resolve,0));
+                if(epoch!==batchEpoch)return;
+                if(!selection){entries.push({...entry,state:'unsupported',message:'No source-backed exporter is wired for this subtab.'});continue;}
+                if(!currentDiscovery.matrices[family].length&&!currentDiscovery.discoveryIssues.some(x=>x.family===family)){
+                    entries.push({...entry,state:'absent',message:'No matrix matched this subtab’s supported layouts.'});continue;
+                }
+                try{
+                    const result=CapsFamily.map(currentSource,currentDiscovery,family,selection,inches);
+                    // A serialization failure stays local to this family; other valid exports survive.
+                    if(result.accepted.length)CapsTypedExport.csv(result);
+                    const inchBlanks=CapsFamily.isBoltFamily(family)?result.accepted.filter(r=>r.cells[24]==null).length:0;
+                    const needsInput=result.waitingForClass.length||result.issues.some(x=>x.scope==='class')||
+                        (!selection.scheduleId&&result.issues.some(x=>x.reason.includes('unique schedule')))||
+                        result.issues.some(x=>/explicit expansion|Enter a unique CAPS variant code|Enter the exact Word studbolt/i.test(x.reason));
+                    const state=needsInput?'input':result.issues.length||inchBlanks?'review':result.accepted.length?'ready':'empty';
+                    entries.push({...entry,state,inchBlanks,result});
+                }catch(error){entries.push({...entry,state:'failed',message:error.message});}
+            }
+            const combined=CapsFamily.consolidate(entries);
+            batch={schema:'caps-family-batch/v1',classId:currentSource.classIdentity?.classId??null,
+                revision:currentSource.classIdentity?.classRevision??null,wordSha:currentSource.revision,
+                htmlSha:currentSource.htmlSha256,inchesPlaces:inches,entries,combined,
+                partial:!!(combined.conflicts.length||entries.some(x=>!['ready','absent','empty'].includes(x.state)))};
+            renderBatch();
+        }catch(error){batchStatus.textContent=error.message;}
+        finally{if(epoch===batchEpoch)batchRun.disabled=!source;}
+    };
     const comparison=()=>Object.fromEntries(reference?[...results].map(([k,v])=>[k,CapsFamilyVerify.compare(v,reference,el('family-reference-class').value)]):[]);
     function renderVerify(){
         el('family-reference-scope').hidden=!reference||el('family-reference-class').options.length<2;

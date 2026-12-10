@@ -442,5 +442,33 @@ const CapsFamily = (() => {
             classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,
             selection:{...selection,inchesPlaces},profile:'caps-family-30/v1'};
     }
-    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isBoltFamily,boltFamilyForTitle,boltKey,missingBoltLengths};
+    // Use physical identity, not MESC alone or a family's display label.
+    // Keep bolt variants independent even if the source reuses a MESC.
+    function batchIdentity(family,row){
+        const c=row.cells;
+        if(isBoltFamily(family))return JSON.stringify(['bolt',...JSON.parse(row.key)]);
+        return JSON.stringify(['component',c[6],c[12],c[14]??null,c[26]]);
+    }
+    function consolidate(entries){
+        const groups=new Map(), accepted=[], duplicates=[], conflicts=[];
+        for(const {family,result} of entries){
+            for(const row of result?.accepted??[]){
+                const key=batchIdentity(family,row);
+                if(!groups.has(key))groups.set(key,[]);
+                groups.get(key).push({family,row});
+            }
+        }
+        for(const [identity,group] of groups){
+            const [first]=group, serialized=JSON.stringify(first.row.cells);
+            const sources=group.map(({family,row})=>({family,key:row.key,at:row.at,context:row.context}));
+            if(group.some(({row})=>JSON.stringify(row.cells)!==serialized)){
+                conflicts.push({identity,sources,versions:group.map(({row})=>row.cells)});
+                continue;
+            }
+            if(group.length>1)duplicates.push({identity,sources});
+            accepted.push({...first.row,family:first.family,sources});
+        }
+        return {columns,accepted,duplicates,conflicts};
+    }
+    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isBoltFamily,boltFamilyForTitle,boltKey,missingBoltLengths,consolidate};
 })();
