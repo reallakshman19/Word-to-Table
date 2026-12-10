@@ -33,7 +33,10 @@
         '<section id="family-verify" aria-label="Verify family exports" hidden><h3>Verify family exports</h3>'+
         '<p>The reference workbook is used only here. It never supplies data to a CSV.</p>'+
         '<label>Reference CAPS workbook <input id="family-reference" type="file" accept=".xlsx"></label>'+
-        '<p id="family-reference-status" role="status"></p><div id="family-comparison"></div>'+
+        '<p id="family-reference-status" role="status"></p>'+
+        '<div id="family-reference-scope" hidden><label>Workbook class for comparison <select id="family-reference-class"></select></label>'+
+        '<p>Only choose a different class ID for a confirmed match to this Word revision. This does not change the CSV.</p></div>'+
+        '<div id="family-comparison"></div>'+
         '<button type="button" id="family-download-receipt" disabled>Download audit receipt</button> '+
         '<button type="button" id="family-download-word" disabled>Download highlighted Word copy</button>'+
         '<p id="family-verify-status" role="status"></p></section></div></div>';
@@ -72,7 +75,7 @@
     function clearSource(){
         ++conversionNonce;++referenceNonce;
         source=currentRun=discovery=reference=null;classInchesPlaces=null;selections=new Map();results=new Map();outputs=new Map();
-        el('family-reference').value='';el('family-reference-status').textContent='';
+        el('family-reference').value='';el('family-reference-status').textContent='';el('family-reference-class').replaceChildren();
         el('family-next').disabled=true;renderEditor();renderVerify();
         el('family-source-status').textContent=WordPreservationUI.selected()?.name||'Choose a DOCX to begin.';
     }
@@ -99,10 +102,11 @@
         finally{el('family-convert').disabled=false;}
     };
     const hasSchedule=family=>family!=='valves'&&family!=='thermowell'&&!CapsFamily.isBoltFamily(family);
+    const schedulesFor=family=>discovery.schedules.filter(s=>!s.dialect||family==='pipe');
     function initial(family){
         return {matrixIds:discovery.matrices[family].map(t=>t.id),
             contextIds:discovery.contexts.filter(t=>t.family===family).map(t=>t.id),
-            scheduleId:hasSchedule(family)&&discovery.schedules.length===1?discovery.schedules[0].id:'',
+            scheduleId:hasSchedule(family)&&schedulesFor(family).length===1?schedulesFor(family)[0].id:'',
             expandRanges:false,...(CapsFamily.isBoltFamily(family)?{boltCodes:{},studboltCode:''}:{})};
     }
     function renderEditor(){
@@ -127,8 +131,13 @@
                 const label=make('label');label.append(x,' Table '+t.number+' · '+t.section+' · '+t.title+(t.dns?' · '+t.dns.length+' DN columns':''));
                 x.onchange=()=>{selected[prop]=x.checked?[...selected[prop],t.id]:selected[prop].filter(i=>i!==t.id);invalidate();};
                 group.append(label);
-                const details=make('details');details.append(make('summary','Preview Table '+t.number));
+                const details=make('details');details.append(make('summary','Preview Table '+t.number+(t.headerTable&&t.dialect?' with DN header from Table '+t.headerTable:'')));
                 const matrix=make('table');
+                if(t.headerId){
+                    const tr=make('tr');
+                    for(const heading of ['Item description','MESC',...t.dns])tr.append(make('th',heading));
+                    matrix.append(tr);
+                }
                 for(const row of discovery.tables.get(t.id).slice(0,7)){
                     const tr=make('tr');for(const column of row)tr.append(make('td',column.heading??'—'));matrix.append(tr);
                 }
@@ -156,7 +165,7 @@
         const sch=make('select'), label=make('label','Schedule source ');
         function option(value,label){const o=make('option',label);o.value=value;return o;}
         sch.append(option('','Select the schedule table'));
-        discovery.schedules.forEach(t=>sch.append(option(t.id,'Table '+t.number+' · DN and Schedule')));
+        schedulesFor(family).forEach(t=>sch.append(option(t.id,'Table '+t.number+' · DN and Schedule')));
         sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();};label.append(sch);if(hasSchedule(family))parent.append(label);
         if(family==='reducing'){
             const expand=make('input');expand.type='checkbox';expand.checked=selected.expandRanges;
@@ -219,7 +228,9 @@
         const review=make('div');review.className='family-review';parent.append(review);
         const msg=make('p');msg.setAttribute('role','status');parent.append(msg);
         function renderReview(result){
-            review.replaceChildren(make('h4',result.accepted.length+' exportable · '+result.issues.length+' to review · '+result.excluded.length+' not applicable'));
+            const unlisted=result.excluded.filter(r=>r.code==='no-mesc-listed').length;
+            review.replaceChildren(make('h4',result.accepted.length+' exportable · '+result.issues.length+' to review · '+
+                (result.excluded.length-unlisted)+' not applicable'+(unlisted?' · '+unlisted+' blank cells with no MESC':'')));
             const waiting=result.waitingForClass.length;
             if(waiting)review.append(make('p',waiting+' otherwise mapped '+(waiting===1?'row is':'rows are')+
                 ' waiting for the piping-class settings above.'));
@@ -272,8 +283,9 @@
         const url=URL.createObjectURL(new Blob([data],{type})),a=make('a');
         a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
     }
-    const comparison=()=>Object.fromEntries(reference?[...results].map(([k,v])=>[k,CapsFamilyVerify.compare(v,reference)]):[]);
+    const comparison=()=>Object.fromEntries(reference?[...results].map(([k,v])=>[k,CapsFamilyVerify.compare(v,reference,el('family-reference-class').value)]):[]);
     function renderVerify(){
+        el('family-reference-scope').hidden=!reference||el('family-reference-class').options.length<2;
         const node=el('family-comparison');node.replaceChildren();
         if(!results.size){node.append(make('p','Review mapped rows in Tab 2 first.')); }
         const compared=comparison(), across=new Map();
@@ -283,6 +295,7 @@
             node.append(make('p',r.accepted.length+' exportable · '+r.issues.length+' issues · '+(out?'CSV downloaded':'CSV not downloaded')));
             r.accepted.forEach(row=>{const found=across.get(row.key)||new Set();found.add(family);across.set(row.key,found);});
             if(!match)continue;
+            if(match.classMapping)node.append(make('p','Comparison only: Word class '+match.classMapping.source+' → workbook class '+match.classMapping.reference+' (Rev '+match.classMapping.revision+').'));
             node.append(make('p',match.matched+' matched by '+(CapsFamily.isBoltFamily(family)?'Word variant title, pipe DN and MESC':family==='reducing'?'short name, run DN, branch DN and MESC':'short name, DN and MESC')+' · '+match.missing.length+' missing · '+match.extra.length+
                 ' extra · '+match.conflicts.length+' conflicts · '+match.invalid.length+' invalid or other-class reference rows'+(family==='flanges'?' · '+match.otherScope.length+' Lap Joint rows reserved for their own tab':'')));
             if(family==='misc')node.append(make('p',match.otherScopeKinds.bolting+' boltset and '+
@@ -291,6 +304,10 @@
             for(const [rev,count] of Object.entries(match.revisionDifferences))
                 node.append(make('p','Revision differs: DOCX '+r.revision+' vs reference '+rev+' ('+count+' matched rows). Source revision is retained.'));
             const notes=make('ul');
+            if(match.materialNotation?.length){
+                node.append(make('p',match.materialNotation.length+' ASTM A106 grade spelling differences only. The CSV retains the Word spelling.'));
+                for(const r of match.materialNotation)notes.append(make('li','Reference row '+r.referenceRow+': '+r.source+' / '+r.reference+' (same grade)'));
+            }
             for(const [field,count] of Object.entries(match.unresolvedOptional))notes.append(make('li',field+': '+count+' reference values not supplied by this mapping.'));
             for(const row of match.conflicts)notes.append(make('li','Reference row(s) '+(row.referenceRows??[row.referenceRow]).join(', ')+': '+
                 (row.reason??row.differences.map(x=>x.field+' ['+x.source+' / '+x.reference+']').join(', '))));
@@ -305,19 +322,26 @@
         el('family-download-word').disabled=!currentRun||!results.size;
         return duplicates;
     }
+    el('family-reference-class').onchange=renderVerify;
     el('family-reference').onchange=async e=>{
         const file=e.target.files[0], token=++referenceNonce,msg=el('family-reference-status');
         if(!file)return;
         try{
             const next=await CapsFamilyVerify.read(file);
             if(token!==referenceNonce)return;
-            reference=next;msg.textContent=file.name+' · '+reference.rows.length+' reference rows';renderVerify();
+            reference=next;
+            const select=el('family-reference-class'), sourceClass=source?.classIdentity?.classId;
+            const def=make('option','Exact Word class ID');def.value='';select.replaceChildren(def);
+            const alternatives=new Set(next.rows.filter(r=>String(r.cells[5]).trim()===source?.classIdentity?.classRevision)
+                .map(r=>String(r.cells[0]).trim()).filter(x=>/^[A-Za-z0-9-]{1,32}$/.test(x)&&x!==sourceClass));
+            for(const id of alternatives){const opt=make('option',id);opt.value=id;select.append(opt);}
+            msg.textContent=file.name+' · '+reference.rows.length+' reference rows';renderVerify();
         }catch(error){if(token===referenceNonce)msg.textContent=error.message+(reference?' Previous reference retained.':'');}
     };
     el('family-download-receipt').onclick=()=>{
         if(!source||!results.size)return;
         const receipt={schema:'caps-family-trace/v1',wordSha:source.revision,htmlSha:source.htmlSha256,
-            referenceSha:reference?.sha256??null,families:Object.fromEntries(results),outputs:Object.fromEntries(outputs),
+            referenceSha:reference?.sha256??null,referenceProfile:reference?.profile??null,families:Object.fromEntries(results),outputs:Object.fromEntries(outputs),
             comparison:comparison(),crossFamilyDuplicateKeys:renderVerify()};
         download('CAPS-family-audit.json',JSON.stringify(receipt,null,2),'application/json');
     };
