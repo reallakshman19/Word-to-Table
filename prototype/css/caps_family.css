@@ -13,3 +13,8 @@
 .family-precision-required label { font-weight: 700; }
 .family-precision p { margin-block: .35rem; }
 #family-editor .family-export-ready { outline: 2px solid currentColor; font-weight: 700; margin-block: .5rem; }
+
+.family-batch { margin-block-end: 1.2rem; padding-block-end: .8rem; border-block-end: 1px solid currentColor; }
+.family-batch p { margin-block: .4rem; }
+.family-batch details { margin-block: .5rem; }
+#family-batch-results > button { margin: .25rem .4rem .25rem 0; }

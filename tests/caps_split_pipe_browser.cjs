@@ -89,6 +89,48 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.deepEqual(flangeProof,[['WNFL',null,null,'1234550001',7,4,5,null,null],['BLFL',null,null,'1234540002',7,4,5,null,null]]);
   for(const variant of ['flange-gap','flange-boundary','duplicate-dn','non-adjacent'])assert.match(await flange(variant),/0 exportable/);
   for(const variant of ['flange-bad-suffix','duplicate-definition'])assert.match(await flange(variant),/1 exportable .*1 to review/);
+  await open('missing-schedule');
+  const batch=p.locator('#family-batch-results');
+  await p.getByRole('button',{name:'Run all CAPS subtabs'}).click();
+  await p.getByRole('button',{name:'Download partial CSV'}).waitFor();
+  assert.equal(await batch.locator('tr').count(),11);
+  assert.match(await batch.innerText(),/Lap Joint Flanges.*Not supported yet/s);
+  const csvPending=p.waitForEvent('download');
+  await p.getByRole('button',{name:'Download partial CSV'}).click();
+  const batchCsv=fs.readFileSync(await(await csvPending).path(),'utf8');
+  assert.equal(batchCsv.trimEnd().split(/\r?\n/).length,4); // Header + one Pipe + two Flanges.
+  assert.match(batchCsv,/1234567001/);assert.doesNotMatch(batchCsv,/1234560002/);
+  assert.match(batchCsv,/1234550001/);assert.match(batchCsv,/1234540002/);
+  const auditPending=p.waitForEvent('download');
+  await p.getByRole('button',{name:'Download batch audit'}).click();
+  const receipt=JSON.parse(fs.readFileSync(await(await auditPending).path(),'utf8'));
+  assert.equal(receipt.output.rows,3);assert.match(receipt.output.sha256,/^[a-f0-9]{64}$/);
+  assert.equal(receipt.entries.find(x=>x.family==='pipe').result.issues.length,1);
+  assert.ok(receipt.combined.accepted.every(row=>row.sources[0].at.table));
+  await p.getByLabel('Corrosion allowance in inches').selectOption('3');
+  assert.equal(await p.getByRole('button',{name:'Download partial CSV'}).count(),0);
+  await p.getByRole('button',{name:'Run all CAPS subtabs'}).click();
+  await p.getByRole('button',{name:'Download partial CSV'}).waitFor();
+  await p.locator('[data-family-page=source]').click();
+  await p.locator('#fileInput').setInputFiles({name:'replacement.docx',mimeType:'application/octet-stream',buffer:Buffer.from(await fixture('positive'),'base64')});
+  await p.locator('[data-family-page=caps]').click();
+  assert.equal(await batch.locator('button').count(),0);
+  assert.equal(await p.getByRole('button',{name:'Run all CAPS subtabs'}).isDisabled(),true);
+  const collision=await p.evaluate(()=>{
+    const make=(key,{dn=50,branch=null,material='A',short='TEST'}={})=>{
+      const cells=Array(30).fill(null);
+      Object.assign(cells,{6:short,12:dn,14:branch,26:'1234560001',28:material});
+      return {key,cells,at:{table:1,row:1},context:{table:2,row:1}};
+    };
+    const wrap=(family,...accepted)=>({family,result:{accepted}});
+    const a=make('a'), b=make('b',{dn:80}), c=make('c',{branch:25}), d=make('d',{dn:80,material:'B'});
+    const b1=make(CapsFamily.boltKey('standard','variant one',50,'1234560001'));
+    const b2=make(CapsFamily.boltKey('standard','variant two',50,'1234560001'));
+    const x=CapsFamily.consolidate([wrap('pipe',a,b),wrap('flanges',a,d),wrap('reducing',c),wrap('standard',b1,b2)]);
+    return [x.accepted.length,x.accepted[0].sources.length,x.duplicates.length,x.conflicts.length,x.conflicts[0].sources.length];
+  });
+  assert.deepEqual(collision,[4,2,1,1,2]);
+  console.log('PASS batch CSV, ten-subtab coverage, partial exports, audit receipt, input and source invalidation, duplicate/variant handling');
   assert.deepEqual(errors,[]);console.log('PASS split Pipe and Flanges CSVs, structural/input negatives, schedule isolation, grade boundary, explicit class/revision comparison, source locators');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
