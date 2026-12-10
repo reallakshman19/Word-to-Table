@@ -171,7 +171,7 @@ const CapsFamily = (() => {
     const rowKey=(family,short,run,branch,mesc)=>JSON.stringify(family==='reducing'?[short,+run,+branch,mesc]:[short,+run,mesc]);
     function miscSchedule(description){
         if(/^(?:ORIFICE FLANGE SET CL [0-9]+ RF|STRAINER Y-TYPE BW CL [0-9]+)$/.test(description))return true;
-        if(/^(?:GASKET SPW CL [0-9]+|METERRUN CL [0-9]+ LJ\/ WN RF|PLUG HEX\. HEAD NPT|STRAINER Y-TYPE FL CL [0-9]+)$/.test(description))return false;
+        if(/^(?:GASKET SPW CL [0-9]+(?:\/[0-9]+)?|METERRUN CL [0-9]+ (?:LJ|WN RF)\/ WN RF|PLUG HEX\. HEAD NPT|STRAINER Y-TYPE FL CL [0-9]+)$/.test(description))return false;
         return null;
     }
     function scheduleRule(family,description){

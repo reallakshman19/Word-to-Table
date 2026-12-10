@@ -253,6 +253,25 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  assert.equal(Number(decision.sourceMm),3);assert.equal(decision.inchesPlaces,2);
  assert.equal(decision.rounding,'decimal half-up');assert.equal(decision.outputInches,0.12);
  assert.ok(decision.source);
+ const followUp=await p.evaluate(async({reference})=>{
+   const original=await JSZip.loadAsync(reference,{base64:true});
+   const part='xl/worksheets/sheet1.xml', xml=await original.file(part).async('string');
+   const concise=xml.replace('Appl code (NOT REQUIRED)','Appl code').replace('Comp Group(NOT REQUIRED)','Comp Group')
+    .replace('Mat. Code (Not required)','Mat. code').replace('Comp. code  (Not required)','Comp. code');
+   const open=async text=>{
+    original.file(part,text);
+    return CapsFamilyVerify.read(new File([await original.generateAsync({type:'uint8array'})],'reference.xlsx'));
+   };
+   const good=await open(concise);
+   let wrong=false;
+   try{await open(concise.replace('Class Material description','Wrong material header'));}catch(e){wrong=/supported 30-column/.test(e.message);}
+   return {profile:good.profile,rows:good.rows.length,wrong,known:CapsFamily.miscSchedule('GASKET SPW CL 150/300'),
+    unknown:CapsFamily.miscSchedule('GASKET OTHER CL 150/300'),incomplete:CapsFamily.miscSchedule('GASKET SPW CL 150/'),
+    meterRuns:['METERRUN CL 600 LJ/ WN RF','METERRUN CL 600 WN RF/ WN RF',
+      'METERRUN CL 600 SW RF/ WN RF','METERRUN CL 600 WN RF/ WN RTJ','METERRUN CL 600 WN RF/'].map(CapsFamily.miscSchedule)};
+ },{reference});
+ assert.deepEqual(followUp,{profile:'caps-concise-30/v1',rows:6,wrong:true,known:false,unknown:null,incomplete:null,
+   meterRuns:[false,false,null,null,null]});
  await p.locator('[data-family-page=caps]').click();
  await precision.selectOption('3');
  await p.locator('[data-family-page=verify]').click();
