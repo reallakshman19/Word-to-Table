@@ -19,6 +19,23 @@ engineering values from neighbouring rows or workbook examples.
   when a class profile is active. A plain positive whole number is stored as
   a number; other nonempty labels are kept literally. CAPS-28 omits Rating.
 
+## Family export policy
+
+In **2. HTML to CAPS**, open **CAPS export policy** to inspect the versioned
+30-column rules used by both family and combined CSVs. DN/NPS and schedule
+applicability are format rules, not replacement Word values. A required
+schedule must still have evidence; you can omit optional component group codes.
+
+The built-in nominal bolt length table is off for a newly opened document.
+Opt in once for this document, or leave column Y blank where no explicit
+profile value exists. In **Review nominal bolt lengths**, choose an individual
+metric length and select **Leave blank** or **Override with reference**.
+A missing or invalid override does not fall back to the table. These choices
+apply across Standard and Coated Boltsets; they never change the Word-sourced
+bolt diameter (W) or metric bolt length (X). The audit records the rule,
+choice, and any override reference. Changing the policy clears old previews
+and downloads so the next run uses the current settings.
+
 ## Physical layouts
 
 Confirm a single-DN suffix matrix, a full-MESC run/branch table, an inclusive

@@ -82,6 +82,11 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  });
  await p.locator('#fileInput').setInputFiles({name:'family-fixture.docx',mimeType:'application/octet-stream',buffer:Buffer.from(sample,'base64')});
  await p.locator('#family-convert').click();await p.locator('#family-next').click();
+ await p.getByText(/^CAPS export policy/).click();
+ const lookup=p.getByLabel('Use built-in nominal bolt lengths (column Y)',{exact:true});
+ assert.equal(await lookup.isChecked(),false);
+ await lookup.check();
+
  assert.equal(await p.locator('[data-caps-family]').count(),10);
  const precision=p.getByLabel('Corrosion allowance in inches');
  const review=p.getByRole('button',{name:'Review mapped rows'});
@@ -320,6 +325,53 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  assert.equal(await p.locator('#conversion-show-all').isVisible(),true);
  await p.getByRole('button',{name:'Open family conversion'}).click();
  assert.equal(await p.locator('#family-reference').isVisible(),true);
+
+ await p.locator('[data-family-page=caps]').click();
+ await p.locator('[data-caps-family=coated]').click();
+ await p.getByText(/^CAPS export policy/).click();
+ await lookup.uncheck();
+ const exportCoated=async()=>{
+    await review.click();
+    const downloading=p.waitForEvent('download');
+    await p.getByRole('button',{name:'Download Coated Boltsets CSV'}).click();
+    return fs.readFileSync(await(await downloading).path(),'utf8');
+ };
+ const wordOnly=await exportCoated();
+ assert.match(wordOnly,/,"\u00bd",70,,4,"0123498781",/);
+ await lookup.check();
+ assert.equal(await p.getByRole('button',{name:'Download Coated Boltsets CSV'}).count(),0);
+ const configured=await exportCoated();
+ assert.match(configured,/,"\u00bd",70,"2\u00be",4,"0123498781",/);
+ await p.getByText(/^Review nominal bolt lengths/).click();
+ const nominalDecision=p.getByLabel('Nominal decision for 70 mm',{exact:true});
+ await nominalDecision.selectOption('override');
+ await p.getByLabel('Override inches for 70 mm',{exact:true}).fill('3 1/4');
+ assert.match(await exportCoated(),/,"\u00bd",70,,4,"0123498781",/);
+ await p.getByLabel('Override reference for 70 mm',{exact:true}).fill('Fixture approval');
+ const overridden=await exportCoated();
+ assert.match(overridden,/,"\u00bd",70,"3\u00bc",4,"0123498781",/);
+ const batchAudit=async()=>{
+    await p.getByRole('button',{name:'Run all CAPS subtabs'}).click();
+    const download=p.waitForEvent('download');
+    await p.getByRole('button',{name:'Download batch audit'}).click();
+    return JSON.parse(fs.readFileSync(await(await download).path(),'utf8'));
+ };
+ const b=await batchAudit();
+ for(const family of ['coated','standard']){
+    const v=b.entries.find(e=>e.family===family).result.accepted.find(r=>r.cells[23]===70);
+    assert.deepEqual(v.cells.slice(22,25),['\u00bd',70,'3\u00bc']);
+    assert.equal(v.derived.boltLengthIn.reference,'Fixture approval');
+ }
+ assert.equal(b.exportPolicy.version,'caps-family-30/v1');
+ await nominalDecision.selectOption('blank');
+ assert.equal(await p.getByRole('button',{name:'Download batch audit'}).count(),0);
+ assert.match(await exportCoated(),/,"\u00bd",70,,4,"0123498781",/);
+ await p.getByLabel('Include CAPS component group codes',{exact:true}).uncheck();
+ const blank=await batchAudit();
+ assert.equal(blank.combined.accepted.find(r=>r.family==='coated').cells[11],null);
+ assert.equal(blank.combined.accepted.find(r=>r.family==='coated').cells[24],null);
+ assert.equal(blank.combined.accepted.find(r=>r.family==='pipe').cells[26],'0123456001');
+ console.log('PASS shared export policy: opt-in, explicit blank, referenced override, shared batch, optional groups, and stale exports.');
  assert.deepEqual(errors,[]);console.log('PASS nested CAPS navigation, explicit precision, seven CSV scopes including Flanged Thermowells, Standard Miscellaneous and reference isolation, exact valve body/trim text and ambiguous valve exclusion, scoped material, explicit run expansion and independent schedules, leading zeros, revision mismatch, independent state and stale export invalidation');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
