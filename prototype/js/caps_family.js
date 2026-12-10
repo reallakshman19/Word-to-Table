@@ -91,6 +91,10 @@ const CapsFamily = (() => {
     const splitFlangeDescriptions=new Set(['Blind flange','Spacer ring','Spade','Spectacle blind','Welding neck flange']);
     const splitFittingDescriptions=new Set(['Cap bw','Elbow 45 deg LR bw','Elbow 90 deg LR bw','Tee equal bw']);
     const splitReducingCodes=Object.freeze({RECB:'Reducer concentric bw',REEB:'Reducer eccentric bw',TERB:'Tee reducing bw'});
+    const splitValveDialect='split-valves/v1';
+    const splitValveBody=row=>row?.length===4&&boltCode(val(row,0))&&val(row,1)&&
+        splitDefinitionRange(row)&&/^Body:\s*\S/i.test(val(row,3));
+    const valveContinuation=row=>row?.length===4&&row.slice(0,3).every(c=>c.text==='');
     const splitReducingDialect='split-reducing-pairs/v1';
     const splitBranchDialect='split-branch-ranges/v1';
     const splitBranchCodes=new Set(['BN3P','BN3T','BR3B','BR6B','BROB','BRSB']);
@@ -100,7 +104,7 @@ const CapsFamily = (() => {
     function discover(source) {
         const tables=readTables(source);
         const matrices=Object.fromEntries(Object.keys(families).map(k=>[k,[]])), contexts=[], schedules=[];
-        const discoveryIssues=[], standaloneSchedules=[];
+        const discoveryIssues=[], standaloneSchedules=[], splitValveContexts=[];
         let heading='', section='Standard', underBolting=false;
         for(const [i,{table,rows}] of tables.entries()){
             const first=normalize(rows[0]?.[0]?.heading), second=val(rows[0],1);
@@ -143,6 +147,16 @@ const CapsFamily = (() => {
                     row.length===4&&boltCode(val(row,0))&&splitFittingDescriptions.has(val(row,1))&&splitDefinitionRange(row)&&val(row,3))){
                     contexts.push({family:'fittings',id:table.id,number:table.number,title:first,section,dialect:'split-fittings/v1'});
                 }
+            }
+            if(first==='Valves'&&rows[0].length===1){
+                const header=tables[i-1], dns=splitDnHeader(header);
+                if(dns&&header.table.number+1===table.number&&header.table.table.parentElement===table.table.parentElement&&
+                    rows.slice(1).some(row=>row.length===dns.length+2&&val(row,0)&&/^[A-Z0-9]{6}$/.test(val(row,1)))){
+                    matrices.valves.push({id:table.id,number:table.number,title:first,dns,section,kind:'wide',
+                        start:1,headerId:header.table.id,headerTable:header.table.number,dialect:splitValveDialect});
+                }
+                if(rows[1]?.length===4&&rows[1].every(c=>c.text==='')&&rows.slice(2).some(splitValveBody))
+                    splitValveContexts.push({family:'valves',id:table.id,number:table.number,title:first,section,dialect:splitValveDialect});
             }
             if(first==='Reducing fittings'&&rows[0].length===1&&rows[1]?.length===4&&rows[1].every(c=>c.text==='')){
                 const definitionRows=rows.slice(2).filter(row=>row.length===4&&splitDefinitionRange(row)&&val(row,3));
@@ -235,10 +249,16 @@ const CapsFamily = (() => {
                     contexts.push({family,id:table.id,number:table.number,title:'Studbolt definitions',section});
             }
         }
+        const tableParents=new Map(tables.map(({table})=>[table.id,table.table.parentElement]));
+        for(const m of matrices.valves.filter(x=>x.dialect===splitValveDialect))
+            m.definitionIds=splitValveContexts.filter(c=>c.number<m.headerTable&&
+                c.section===m.section&&tableParents.get(c.id)===tableParents.get(m.id)).map(c=>c.id);
+        const valveDefinitionIds=new Set(matrices.valves.flatMap(m=>m.definitionIds??[]));
+        contexts.push(...splitValveContexts.filter(c=>valveDefinitionIds.has(c.id)));
         const splitPipe=matrices.pipe.some(m=>m.dialect==='split-pipe/v1');
         const splitReducing=matrices.reducing.filter(standaloneReducing);
         if(splitPipe||splitReducing.length){
-            const parents=new Map(tables.map(({table})=>[table.id,table.table.parentElement]));
+            const parents=tableParents;
             for(const m of splitReducing){
                 m.definitionIds=contexts.filter(c=>c.dialects?.includes(m.dialect)&&c.number<m.number&&
                     c.section===m.section&&parents.get(c.id)===parents.get(m.id)).map(c=>c.id);
@@ -368,13 +388,22 @@ const CapsFamily = (() => {
             for(const [size,entries] of scheduleRows)
                 if(entries.length===1&&!entries[0].value&&hasBlankScheduleCell(entries[0]))blankScheduleDns.add(size);
         }
-        const contexts=contextScopes.flatMap(t=>discovery.tables.get(t.id).map((row,i)=>{
+        const contexts=contextScopes.flatMap(t=>discovery.tables.get(t.id).map((row,i,grid)=>{
             const dialect=t.dialects?(splitBranchCodes.has(val(row,0))?splitBranchDialect:splitReducingDialect):t.dialect;
             const match=dialect?splitDefinitionRange(row):/^DN ([1-9]\d*)-([1-9]\d*)$/.exec(val(row,2));
             const hi=match?.[2]??match?.[1];
             if(!match||row.length!==4||!val(row,0)||!val(row,1)||!val(row,3)||+match[1]>+hi)return null;
+            let trim=null, trimCandidates=[];
+            if(dialect===splitValveDialect){
+                if(!splitValveBody(row))return null;
+                for(let j=i+1;valveContinuation(grid[j]);j++){
+                    const fact=cell(grid[j],3)?.fact;
+                    if(fact?.id&&/^Trim:\s*\S/i.test(normalize(fact.raw)))trimCandidates.push(fact);
+                }
+                if(trimCandidates.length===1)trim=trimCandidates[0];
+            }
             return {short:val(row,0),desc:val(row,1),lo:+match[1],hi:+hi,mat:val(row,3),
-                id:t.id,table:t.number,row:i+1,from:row,section:t.section,dialect};
+                id:t.id,table:t.number,row:i+1,from:row,section:t.section,dialect,trim,trimCandidates};
         }).filter(Boolean));
         if(!matrixScopes.length||!contextScopes.length)issues.push({reason:'Select at least one matching matrix and component definition table.'});
         function emit({m,at,d,branch=null,mesc,matching,codeFact,descriptionFact,runFact,branchFact,derivation}){
@@ -455,8 +484,12 @@ const CapsFamily = (() => {
                     field(output,i,'Schedule from the selected Word table',[i<18?sch[0].from?.fact:bsch[0].from?.fact],'source')),
                 field(output,26,m.kind==='wide'?'Join the Word MESC stem and suffix':'Full MESC in Word',
                     [derivation?.stem,codeFact],m.kind==='wide'?'derived':'source'),
-                field(output,28,'Word component material',[x.from[3]?.fact],'source')
+                {...field(output,28,'Word component material',[x.from[3]?.fact],'source'),
+                    ...(x.trim?{supporting:[{label:'Valve trim (audit only; no CAPS field)',value:x.trim.raw,source:x.trim}]}:{})}
             ];
+            if(m.dialect===splitValveDialect&&!x.trim)
+                issues.push({...at,reason:'No unique adjacent Word trim entry; body material exported, trim not inferred.',
+                    notExported:x.trimCandidates,mesc});
             rows.push({key,cells:output,at,fields,
                 context:{table:x.table,row:x.row,section:m.section},direct,
                 derived:{...derivation,range:x.from[2]?.fact,classMaterial:materialCell.headingFact,rating:rating.source,
@@ -564,10 +597,23 @@ const CapsFamily = (() => {
                     if(code==='-'||(m.dialect&&code==='')){excluded.push({...at,...(code===''?{code:'no-mesc-listed'}:{}),reason:code==='-'?'Explicit not-applicable marker':'Blank split matrix cell; no MESC listed'});continue;}
                     const issue=reason=>issues.push({...at,reason,source:codeFact??null});
                     if(wide){
-                        if(!description||!/^\d{1,9}$/.test(stem)||!/^\d+$/.test(code)||stem.length+code.length!==10){
+                        const splitValve=m.dialect===splitValveDialect;
+                        const matching=definitions.filter(x=>x.dialect===m.dialect&&x.desc===description&&within(x,d)&&
+                            (!splitValve||m.definitionIds.includes(x.id)));
+                        if(splitValve&&/^[A-Z0-9]{6}$/.test(stemRaw)&&/^[A-Z0-9]{4}$/.test(code)&&/[A-Z]/.test(stemRaw+code)){
+                            issues.push({...at,code:'valve-alphanumeric-identifier',mesc:stemRaw+code,
+                                component:matching.length===1?matching[0].short:null,source:codeFact??null,
+                                notExported:[cell(row,0)?.fact,cell(row,1)?.fact,codeFact,cell(dnHeader,col)?.fact,
+                                    ...(matching.length===1?[matching[0].from[3]?.fact,matching[0].trim]:[])].filter(Boolean),
+                                reason:'Source valve has an alphanumeric identifier. The numeric CAPS export does not support it.'});
+                            continue;
+                        }
+                        const codeMatches=splitValve?/^\d{6}$/.test(stemRaw)&&/^\d{4}$/.test(code):
+                            /^\d{1,9}$/.test(stem)&&/^\d+$/.test(code)&&stem.length+code.length===10;
+                        if(!description||!codeMatches){
                             issue('No exact ten-digit MESC from preserved stem and suffix.');continue;
                         }
-                        emit({m,at,d,mesc:stem+code,matching:definitions.filter(x=>x.dialect===m.dialect&&x.desc===description&&within(x,d)),
+                        emit({m,at,d,mesc:stem+code,matching,
                             codeFact,descriptionFact:cell(row,0)?.fact,runFact:cell(dnHeader,col)?.fact,
                             derivation:{stem:cell(row,1)?.fact,suffix:codeFact,...(m.dialect?{dialect:m.dialect,
                                 dnHeaderTable:m.headerTable,dnHeader:cell(dnHeader,col)?.fact,
