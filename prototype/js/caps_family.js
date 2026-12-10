@@ -77,8 +77,8 @@ const CapsFamily = (() => {
         return [...result].sort(([a],[b])=>+a-+b);
     }
     const boltKey=(family,title,pipeDn,mesc)=>JSON.stringify([family,normalize(title).toLowerCase(),+pipeDn,mesc]);
-    // A split DN header anchors Pipe directly. Flanges may follow that recognized
-    // Pipe matrix, but never carry the header over any other intervening table.
+    // A split DN header anchors Pipe directly. Flanges and Fittings may
+    // continue that axis only in the recognized contiguous sibling sequence.
     function splitDnHeader(entry) {
         const r=entry?.rows;
         if(r?.length!==3||r[0].length!==2||val(r[0],0)!==''||
@@ -89,6 +89,7 @@ const CapsFamily = (() => {
         return dns.length&&dns.every(dn)&&dns.every((d,i)=>!i||+d>+dns[i-1])?dns:null;
     }
     const splitFlangeDescriptions=new Set(['Blind flange','Spacer ring','Spade','Spectacle blind','Welding neck flange']);
+    const splitFittingDescriptions=new Set(['Cap bw','Elbow 45 deg LR bw','Elbow 90 deg LR bw','Tee equal bw']);
     const splitDefinitionRange=row=>/^DN ([1-9]\d*)(?:[-\u2011]([1-9]\d*))?$/.exec(val(row,2));
     function discover(source) {
         const tables=readTables(source);
@@ -123,10 +124,24 @@ const CapsFamily = (() => {
                     contexts.push({family:'flanges',id:table.id,number:table.number,title:first,section,dialect:'split-flanges/v1'});
                 }
             }
+            if(first==='Fittings'&&rows[0].length===1){
+                const prior=tables[i-1];
+                const flange=matrices.flanges.find(m=>m.dialect==='split-flanges/v1'&&m.id===prior?.table.id&&m.section===section);
+                if(flange&&flange.number+1===table.number&&flange.headerTable+3===table.number&&
+                    prior.table.table.parentElement===table.table.parentElement&&rows.slice(1).some(row=>
+                        row.length===flange.dns.length+2&&splitFittingDescriptions.has(val(row,0)))){
+                    matrices.fittings.push({id:table.id,number:table.number,title:first,dns:flange.dns,section,kind:'wide',
+                        start:1,headerId:flange.headerId,headerTable:flange.headerTable,dialect:'split-fittings/v1'});
+                }
+                if(rows[1]?.length===4&&rows[1].every(c=>c.text==='')&&rows.slice(2).some(row=>
+                    row.length===4&&boltCode(val(row,0))&&splitFittingDescriptions.has(val(row,1))&&splitDefinitionRange(row)&&val(row,3))){
+                    contexts.push({family:'fittings',id:table.id,number:table.number,title:first,section,dialect:'split-fittings/v1'});
+                }
+            }
             if(rows[0].length===2&&val(rows[0],0)==='DN'&&second==='Schedule'&&rows.length>1&&
                 rows.slice(1).every(r=>r.length===2&&dn(val(r,0)))&&
                 new Set(rows.slice(1).map(r=>val(r,0))).size===rows.length-1&&rows.slice(1).some(r=>val(r,1))){
-                standaloneSchedules.push({id:table.id,number:table.number,start:1,dialect:'split-pipe/v1'});
+                standaloneSchedules.push({id:table.id,number:table.number,start:1,dialect:'split-pipe/v1',section});
             }
             if(rows.length===1&&rows[0].length===1&&first){
                 if(!boltFamily)underBolting=/^BOLTING$/i.test(first);
@@ -198,6 +213,10 @@ const CapsFamily = (() => {
         }
         return {tables:new Map(tables.map(t=>[t.table.id,t.rows])), matrices, contexts, schedules, discoveryIssues};
     }
+    const splitScheduleForFitting=(schedule,matrix)=>schedule.dialect==='split-pipe/v1'&&
+        matrix.dialect==='split-fittings/v1'&&schedule.section===matrix.section&&schedule.number<matrix.headerTable;
+    const schedulesFor=(discovery,family)=>discovery.schedules.filter(s=>!s.dialect||family==='pipe'||
+        family==='fittings'&&discovery.matrices.fittings.some(m=>splitScheduleForFitting(s,m)));
     // Explicit 30-column profile uses the application's DN/NPS lookup without the legacy numeric fallback.
     // The existing config's underscore for DN 20 is not a size; this profile declares the correct literal.
     const npsByDn=Object.freeze({...XYCapsDefaults.dn_to_nps_map,20:'\u00be'});
@@ -222,6 +241,7 @@ const CapsFamily = (() => {
             if(/^(?:BLIND FLANGE|SPECTACLE BLIND|SPADE|SPACER RING)\s/.test(description))return false;
         }
         if(family==='fittings'){
+            if(dialect==='split-fittings/v1')return splitFittingDescriptions.has(description)?true:null;
             if(/^(?:CAP|COUPLING|ELBOW|TEE EQUAL|UNION)\b.*\bBW$/.test(description))return true;
             if(/^(?:CAP|COUPLING|ELBOW|TEE EQUAL|UNION)\b.*\bSW$/.test(description))return false;
         }
@@ -276,7 +296,7 @@ const CapsFamily = (() => {
         issues.push(...classIssues,...(discovery.discoveryIssues??[]).filter(x=>x.family===family));
         const matrixScopes=discovery.matrices[family].filter(x=>inScope(family,x.section)&&selection.matrixIds.includes(x.id));
         const contextScopes=discovery.contexts.filter(x=>x.family===family&&inScope(family,x.section)&&selection.contextIds.includes(x.id));
-        const scheduleScope=discovery.schedules.find(x=>x.id===selection.scheduleId&&(!x.dialect||family==='pipe'));
+        const scheduleScope=schedulesFor(discovery,family).find(x=>x.id===selection.scheduleId);
         const schedule=new Map();
         for(const row of (discovery.tables.get(scheduleScope?.id)||[]).slice(scheduleScope?.start??0)){
             const d=val(row,0), value=val(row,1);
@@ -300,7 +320,11 @@ const CapsFamily = (() => {
             }
             const x=matching[0], description=x.desc, needsSchedule=scheduleRule(family,description,m.dialect);
             if(needsSchedule===null){issue('Schedule applicability is not mapped for this component description.');return;}
-            const sch=schedule.get(d), bsch=branch===null?null:schedule.get(branch);
+            // The recognized split BW rows use the class DN/Schedule table, not a
+            // schedule selected from a later section or a different matrix layout.
+            const compatible=m.dialect==='split-fittings/v1'?scheduleScope&&splitScheduleForFitting(scheduleScope,m):
+                family==='fittings'?!scheduleScope?.dialect:true;
+            const sch=compatible?schedule.get(d):null, bsch=branch===null?null:schedule.get(branch);
             if(needsSchedule&&(sch?.length!==1||branch!==null&&bsch?.length!==1)){
                 issue('No unique schedule for the run or branch DN in the selected table.');return;
             }
@@ -447,7 +471,7 @@ const CapsFamily = (() => {
                             codeFact,descriptionFact:cell(row,0)?.fact,runFact:cell(dnHeader,col)?.fact,
                             derivation:{stem:cell(row,1)?.fact,suffix:codeFact,...(m.dialect?{dialect:m.dialect,
                                 dnHeaderTable:m.headerTable,dnHeader:cell(dnHeader,col)?.fact,
-                                scheduleTable:m.dialect==='split-pipe/v1'?scheduleScope?.number??null:null,
+                                scheduleTable:m.dialect==='split-pipe/v1'||m.dialect==='split-fittings/v1'?scheduleScope?.number??null:null,
                                 ...(m.dialect==='split-flanges/v1'?{scheduleRule:'No schedule specified in split flange matrix'}:{})}:{})}});
                         continue;
                     }
@@ -516,5 +540,5 @@ const CapsFamily = (() => {
         }
         return {columns,accepted,duplicates,conflicts};
     }
-    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isBoltFamily,boltFamilyForTitle,boltKey,missingBoltLengths,consolidate};
+    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isBoltFamily,boltFamilyForTitle,boltKey,missingBoltLengths,schedulesFor,consolidate};
 })();

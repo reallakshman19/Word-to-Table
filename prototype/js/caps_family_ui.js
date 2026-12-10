@@ -135,7 +135,7 @@
         finally{el('family-convert').disabled=false;}
     };
     const hasSchedule=family=>family!=='valves'&&family!=='thermowell'&&!CapsFamily.isBoltFamily(family);
-    const schedulesFor=family=>discovery.schedules.filter(s=>!s.dialect||family==='pipe');
+    const schedulesFor=family=>CapsFamily.schedulesFor(discovery,family);
     function initial(family){
         return {matrixIds:discovery.matrices[family].map(t=>t.id),
             contextIds:discovery.contexts.filter(t=>t.family===family).map(t=>t.id),
@@ -636,7 +636,7 @@
                     ': nominal inch length unavailable for '+r.lengthMm+' mm; workbook lists '+r.reference+'.'));
             }
             if(match.materialNotation?.length){
-                node.append(make('p',match.materialNotation.length+' ASTM A106 grade spelling differences only. The CSV retains the Word spelling.'));
+                node.append(make('p',match.materialNotation.length+' material grade spelling differences only. The CSV retains the Word spelling.'));
                 for(const r of match.materialNotation)notes.append(make('li','Reference row '+r.referenceRow+': '+r.source+' / '+r.reference+' (same grade)'));
             }
             for(const [field,count] of Object.entries(match.unresolvedOptional))notes.append(make('li',field+': '+count+' reference values not supplied by this mapping.'));
