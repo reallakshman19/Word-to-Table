@@ -1,4 +1,4 @@
-/* Source-backed family mappings for wide and reducing matrices. No workbook values are used to generate CAPS rows. */
+/* Source-backed family mappings for wide and reducing matrices. Only explicitly accepted export-profile values may supplement Word. */
 const CapsFamily = (() => {
     'use strict';
     const normalize = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
@@ -51,8 +51,11 @@ const CapsFamily = (() => {
     const thermowellHeader=row=>row?.length===2&&/^Length\s*\(\s*mm\s*\)$/i.test(val(row,0))&&
         /^MESC(?:\s+(?:number|no\.?))?$/i.test(val(row,1));
     const isBoltFamily=family=>family==='coated'||family==='standard';
+    const compactBoltGroup=title=>/^Std bolt set flange Joint with /i.test(title)?'flange':
+        /^Std bolt set blind\/spacer (?:With )?/i.test(title)?'spacer':null;
+    const compactBoltDialect='compact-standard-bolt/v1';
     const boltFamilyForTitle=value=>/^Coated boltset\b/i.test(value)?'coated':
-        /^(?:Std|Standard) boltset\b/i.test(value)?'standard':null;
+        (/^(?:Std|Standard) boltset\b/i.test(value)||compactBoltGroup(value))?'standard':null;
     const boltHeader=row=>row?.length===6&&['dn','nr','inch','x','mm','mesc number'].every((v,i)=>val(row,i).toLowerCase()===v);
     const boltCode=value=>/^[A-Z0-9]{2,12}$/.test(value);
     const nominalBoltLengths=XYCapsDefaults.bolt_length_mm_to_in_map;
@@ -66,6 +69,26 @@ const CapsFamily = (() => {
         return match&&Object.hasOwn(inchGlyphs,match[2])?(match[1]??'')+inchGlyphs[match[2]]:null;
     }
     const validBoltRow=row=>row.length===6&&[0,1,4].every(i=>dn(val(row,i)))&&val(row,3).toLowerCase()==='x'&&/^\d{10}$/.test(val(row,5));
+    const boltInch=value=>explicitInches(normalize(value).replace(/\s*\/\s*/g,'/'));
+    const compactDefinition=r=>r.length===4&&boltCode(val(r,0))&&/^Studbolt with nuts$/i.test(val(r,1))&&
+        /^[-\u2011\u2013]{1,3}$/.test(val(r,2))&&val(r,3);
+    const compactKey=(group,pipe,count,diameter,mm,mesc)=>JSON.stringify([group,+pipe,+count,diameter,+mm,mesc]);
+    function compactBoltSource(discovery,selection){
+        const variants=[],defs=new Map();
+        for(const m of discovery.matrices.standard.filter(t=>t.dialect===compactBoltDialect&&selection.matrixIds.includes(t.id))){
+            for(const id of m.definitionIds.filter(x=>selection.contextIds.includes(x))){
+                discovery.tables.get(id).forEach((r,i)=>{if(compactDefinition(r))defs.set(id+':'+i,{code:val(r,0),material:val(r,3)});});
+            }
+            const grid=discovery.tables.get(m.id);
+            for(const [i,r] of grid.slice(m.start).entries()){
+                const dia=boltInch(val(r,2));if(!validBoltRow(r)||!dia||!Object.hasOwn(npsByDn,val(r,0)))continue;
+                variants.push({key:compactKey(m.group,val(r,0),val(r,1),dia,val(r,4),val(r,5)),
+                    group:m.group,title:m.title,pipe:+val(r,0),mm:+val(r,4),mesc:val(r,5),
+                    missingLength:!Object.hasOwn(nominalBoltLengths,val(r,4)),table:m.number,row:m.start+i+1});
+            }
+        }
+        return {variants,definitions:[...defs.values()]};
+    }
     function missingBoltLengths(discovery){
         const result=new Map();
         for(const family of ['coated','standard'])for(const m of discovery.matrices[family]){
@@ -217,7 +240,8 @@ const CapsFamily = (() => {
                 else if(/^(?:PIPING COMPONENTS|REDUCING\/(?:PIPING|BRANCH) COMPONENTS)$/i.test(first))section='Standard';
                 heading=/^(?:pipes?|flanges|fittings|valves|miscellaneous|reducing fittings|instruments|table of schedules)$/i.test(first)?first:'';
             }
-            if(underBolting&&boltFamily&&inScope(boltFamily,section)&&rows[0].length<=2&&!second){
+            const compactGroup=compactBoltGroup(first);
+            if((underBolting||compactGroup&&rows[0].length===1&&boltHeader(rows[1]))&&boltFamily&&inScope(boltFamily,section)&&rows[0].length<=2&&!second){
                 const jointHeader=boltHeader(rows[1]);
                 const header=jointHeader?tables[i]:rows.length===1?tables[i+1]:null;
                 const hi=jointHeader?1:0;
@@ -228,7 +252,7 @@ const CapsFamily = (() => {
                 if(body&&sameParent(body)&&body.rows[start]?.length===6){
                     matrices[boltFamily].push({id:body.table.id,number:body.table.number,title:first,titleTable:table.number,
                         titleFact:rows[0][0].headingFact,section,kind:'bolt',start,headerTable:header.table.number,
-                        headers:header.rows[hi].map(x=>x.fact??x.headingFact)});
+                        headers:header.rows[hi].map(x=>x.fact??x.headingFact),...(compactGroup?{dialect:compactBoltDialect,group:compactGroup}:{})});
                 }else discoveryIssues.push({family:boltFamily,table:table.number,reason:'Boltset title has no adjacent DN / nr / inch / x / mm / MESC number table.'});
             }
             if(first==='Instruments'&&rows[0].length===1&&inScope('thermowell',section)&&
@@ -278,6 +302,9 @@ const CapsFamily = (() => {
                 /^[A-Z0-9]{2,12}$/.test(val(row,0))&&/^DN \d+-\d+$/.test(val(row,2)))){
                 contexts.push({family:contextFamily,id:table.id,number:table.number,title:heading,section});
             }
+            if(first==='Miscellaneous'&&rows[1]?.length===4&&rows[1].every(c=>!c.text)&&rows.some(compactDefinition)&&inScope('standard',section)){
+                contexts.push({family:'standard',id:table.id,number:table.number,title:'Studbolt definitions',section,dialect:compactBoltDialect});
+            }
             if(heading.toLowerCase()==='miscellaneous'&&rows.some(r=>
                 r.length===4&&boltCode(val(r,0))&&/^Studbolt with nuts$/i.test(val(r,1))&&val(r,2)==='-'&&val(r,3))){
                 for(const family of ['coated','standard'])if(inScope(family,section))
@@ -285,6 +312,9 @@ const CapsFamily = (() => {
             }
         }
         const tableParents=new Map(tables.map(({table})=>[table.id,table.table.parentElement]));
+        for(const m of matrices.standard.filter(t=>t.dialect===compactBoltDialect))
+            m.definitionIds=contexts.filter(c=>c.dialect===compactBoltDialect&&c.section===m.section&&c.number<m.number&&
+                tableParents.get(c.id)===tableParents.get(m.id)).map(c=>c.id);
         for(const m of matrices.valves.filter(x=>x.dialect===splitValveDialect))
             m.definitionIds=splitValveContexts.filter(c=>c.number<m.headerTable&&
                 c.section===m.section&&tableParents.get(c.id)===tableParents.get(m.id)).map(c=>c.id);
@@ -400,6 +430,7 @@ const CapsFamily = (() => {
         const rating=source.classRating?.status==='mapped'?source.classRating:null;
         const corrosion=corrosionDecision(source,inchesPlaces);
         const issues=[], excluded=[], rows=[], blockedByClass=[];
+        const boltProfile=selection.compactBolt??{};
         const classIssues=[
             [!classMaterial,'class-material','Class material description is not available from the class table.'],
             [!rating,'class-rating','Rating is not uniquely stated in Word.'],
@@ -408,7 +439,7 @@ const CapsFamily = (() => {
         ].filter(([condition])=>condition).map(([,code,reason])=>({scope:'class',code,reason}));
         issues.push(...classIssues,...(discovery.discoveryIssues??[]).filter(x=>x.family===family));
         const matrixScopes=discovery.matrices[family].filter(x=>inScope(family,x.section)&&selection.matrixIds.includes(x.id));
-        const contextScopes=discovery.contexts.filter(x=>x.family===family&&inScope(family,x.section)&&selection.contextIds.includes(x.id));
+        const contextScopes=[...new Map(discovery.contexts.filter(x=>x.family===family&&inScope(family,x.section)&&selection.contextIds.includes(x.id)).map(x=>[x.id,x])).values()];
         const scheduleScope=schedulesFor(discovery,family).find(x=>x.id===selection.scheduleId);
         const schedule=new Map(), listedSizes=new Map(), scheduleRows=new Map(), branchScheduleNeeds=new Map();
         const hasBlankScheduleCell=entry=>{
@@ -566,43 +597,49 @@ const CapsFamily = (() => {
         for(const m of matrixScopes){
             const grid=discovery.tables.get(m.id), definitions=contexts.filter(x=>x.section===m.section);
             if(m.kind==='bolt'){
-                const assigned=normalize(selection.boltCodes?.[m.title]);
+                const compact=m.dialect===compactBoltDialect;
+                const assigned=normalize(compact?boltProfile.codes?.[m.group]:selection.boltCodes?.[m.title]);
                 const part=normalize(selection.studboltCode);
-                const selectedTitles=[...new Set(matrixScopes.map(t=>t.title))];
-                const codeUnique=selectedTitles.filter(title=>normalize(selection.boltCodes?.[title])===assigned).length===1;
-                const materialDefs=contextScopes.filter(t=>t.section===m.section).flatMap(t=>discovery.tables.get(t.id).map((row,i)=>({row,table:t.number,i})))
-                    .filter(({row})=>row.length===4&&val(row,0)===part&&/^Studbolt with nuts$/i.test(val(row,1))&&val(row,2)==='-'&&val(row,3));
+                const exportPart=compact?normalize(boltProfile.short)||part:part;
+                const selectedTitles=[...new Set(matrixScopes.filter(t=>t.dialect!==compactBoltDialect).map(t=>t.title))];
+                const codeUnique=compact?assigned!==normalize(boltProfile.codes?.[m.group==='flange'?'spacer':'flange']):
+                    selectedTitles.filter(title=>normalize(selection.boltCodes?.[title])===assigned).length===1;
+                const materialDefs=contextScopes.filter(t=>t.section===m.section&&(!compact||m.definitionIds.includes(t.id)))
+                    .flatMap(t=>discovery.tables.get(t.id).map((row,i)=>({row,table:t.number,i})))
+                    .filter(({row})=>val(row,0)===part&&(compact?compactDefinition(row):
+                        row.length===4&&/^Studbolt with nuts$/i.test(val(row,1))&&val(row,2)==='-'&&val(row,3)));
                 for(const [i,row] of grid.slice(m.start).entries()){
-                    const pipe=val(row,0), count=val(row,1), diameter=val(row,2), mm=val(row,4), mesc=val(row,5);
+                    const pipe=val(row,0), count=val(row,1), diameter=compact?boltInch(val(row,2)):val(row,2), mm=val(row,4), mesc=val(row,5);
                     const fromLookup=Object.hasOwn(nominalBoltLengths,mm);
-                    const specified=Object.hasOwn(selection.boltLengths??{},mm)?selection.boltLengths[mm]:null;
+                    const lengths=compact?boltProfile.lengths:selection.boltLengths;
+                    const specified=Object.hasOwn(lengths??{},mm)?lengths[mm]:null;
                     const inch=fromLookup?nominalBoltLengths[mm]:explicitInches(specified);
                     const at={table:m.number,row:m.start+i+1,column:6,section:m.section,dn:Number(pipe)};
                     const fact=cell(row,5)?.fact;
-                    const issue=reason=>issues.push({...at,source:fact??null,reason});
+                    const issue=reason=>issues.push({...at,source:fact??null,...(compact?{mesc}:{}),reason});
                     if(!validBoltRow(row)){
                         issue('Invalid physical bolt row; expected DN, count, diameter, x, mm and a ten-digit MESC.');continue;
                     }
-                    if(!Object.hasOwn(npsByDn,pipe)||
+                    if(!Object.hasOwn(npsByDn,pipe)||!diameter||
                         !/^(?:[1-9]\d*|(?:[1-9]\d*)?[¼½¾⅛⅜⅝⅞])$/.test(diameter)){
                         issue('Pipe NPS or literal inch diameter is not supported by this profile.');continue;
                     }
-                    if(!boltCode(assigned)||!codeUnique||!boltCode(part)||materialDefs.length!==1){
-                        issue(!boltCode(assigned)||!codeUnique?'Enter a unique CAPS variant code for this Word title.':
+                    if(!boltCode(assigned)||!codeUnique||!boltCode(part)||!boltCode(exportPart)||materialDefs.length!==1){
+                        issue(!boltCode(assigned)||!codeUnique?(compact?'Enter distinct CAPS codes for the flange and blind/spacer groups.':'Enter a unique CAPS variant code for this Word title.'):
                             'Enter the exact Word studbolt short name with a unique definition and material.');continue;
                     }
                     const key=boltKey(family,m.title,pipe,mesc);
                     if(classIssues.length){blockedByClass.push({at,key,source:fact??null});continue;}
                     const x=materialDefs[0], rawMaterial=x.row[3].text;
                     const cells=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
-                        part,assigned,null,val(x.row,1),m.title,traits.group,null,null,null,null,null,null,null,null,
+                        exportPart,assigned,null,val(x.row,1),m.title,traits.group,null,null,null,null,null,null,null,null,
                         +pipe,npsByDn[pipe],diameter,+mm,inch,+count,mesc,null,rawMaterial,null];
                     const direct=[identity.sources.classId,identity.sources.classRevision,materialCell.headingFact,
                         x.row[0].fact,x.row[1].fact,x.row[3].fact,m.titleFact,...[0,1,2,4,5].map(j=>row[j].fact)]
                         .filter(f=>f&&f.raw&&(normalize(f.raw)===f.raw||f===x.row[3].fact));
                     const fields=[
                         ...commonFields(cells,identity,materialCell.headingFact,rating,corrosion),
-                        field(cells,6,'Selected Word studbolt short name',[x.row[0].fact],'source'),
+                        field(cells,6,exportPart===part?'Selected Word studbolt short name':'Explicit CAPS short-name override',[x.row[0].fact],exportPart===part?'source':'input'),
                         field(cells,7,'User-supplied CAPS variant code',[m.titleFact],'input'),
                         field(cells,9,'Word studbolt description',[x.row[1].fact],'source'),
                         field(cells,10,'Word boltset variant title',[m.titleFact],'source'),
@@ -619,6 +656,8 @@ const CapsFamily = (() => {
                     ];
                     rows.push({key,cells,at,fields,context:{table:x.table,row:x.i+1,section:m.section},direct,derived:{
                         title:m.titleFact,titleTable:m.titleTable,headerTable:m.headerTable,headers:m.headers,
+                        ...(compact?{compactKey:compactKey(m.group,pipe,count,diameter,mm,mesc),group:m.group,
+                            sourceShort:part}:{}),
                         variantCode:{value:assigned,authority:'user profile'},boltLengthIn:{value:inch,
                             status:inch?'resolved':normalize(specified)?'invalid-input':'not-supplied',
                             rule:fromLookup?'XYCapsDefaults nominal bolt length lookup':inch?'explicit class profile nominal bolt length':null,
@@ -742,7 +781,38 @@ const CapsFamily = (() => {
             issues.push({...r.at,reason:'Duplicate component, sizes and MESC in selected matrices.',key:r.key,
                 source:r.source,notExported:r.direct});return false;
         };
-        const accepted=rows.filter(unique), waitingForClass=blockedByClass.filter(unique);
+        let accepted=rows.filter(unique);
+        const waitingForClass=blockedByClass.filter(unique);
+        if(family==='standard'&&boltProfile.consolidate){
+            const groups=new Map(), output=[];
+            for(const r of accepted){
+                const key=r.derived.compactKey;
+                if(!key){output.push(r);continue;}
+                if(!groups.has(key))groups.set(key,[]);
+                groups.get(key).push(r);
+            }
+            for(const [key,variants] of groups){
+                if(variants.length===1){output.push(variants[0]);continue;}
+                const picks=variants.filter(r=>r.cells[10]===boltProfile.labels?.[key]);
+                if(picks.length!==1){
+                    for(const r of variants)issues.push({...r.at,code:'bolt-label-input',mesc:r.cells[26],
+                        reason:'Choose the CAPS label for this grouped bolt specification.',notExported:r.direct});
+                    continue;
+                }
+                const row=picks[0], aliases=variants.filter(r=>r!==row);
+                row.derived.groupedVariants=variants.map(r=>({at:r.at,title:r.cells[10],source:r.derived.title}));
+                const physical=[20,22,23,25,26];
+                row.direct.push(...aliases.flatMap(r=>r.fields.filter(f=>physical.includes(f.index)).flatMap(f=>f.sources)));
+                const labelField=row.fields.find(f=>f.index===10);
+                if(labelField)labelField.supporting=aliases.map(r=>({label:'Other Word connection variant',value:r.cells[10],source:r.derived.title}));
+                for(const j of physical){
+                    const f=row.fields.find(f=>f.index===j);
+                    if(f)f.sources.push(...aliases.flatMap(r=>r.fields.find(x=>x.index===j)?.sources??[]));
+                }
+                output.push(row);
+            }
+            accepted=output;
+        }
         return {family,columns,accepted,issues,excluded,waitingForClass,corrosion,revision:identity.classRevision,
             classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,
             selection:{...selection,inchesPlaces},branchScheduleNeeds:[...branchScheduleNeeds.values()],profile:'caps-family-30/v1'};
@@ -775,5 +845,5 @@ const CapsFamily = (() => {
         }
         return {columns,accepted,duplicates,conflicts};
     }
-    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

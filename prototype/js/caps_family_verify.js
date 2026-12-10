@@ -1,4 +1,4 @@
-/* Reference-only reconciliation. No reference cells can feed the mapper. */
+/* Comparison and review-only suggestions. Applying a suggestion requires explicit UI approval. */
 const CapsFamilyVerify = (() => {
     'use strict';
     const norm = v => String(v??'').trim().replace(/\s+/g,' ');
@@ -74,7 +74,7 @@ const CapsFamilyVerify = (() => {
             row.cells.forEach((value,i)=>{
                 if(i===0&&classMapping)return; // comparison only; source ID remains in CSV
                 const a=norm(actual.cells[i]),b=norm(value);
-                if(a===b||numColumns.has(i)&&a!==''&&b!==''&&Number(a)===Number(b))return;
+                if(a===b||actual.derived?.compactKey&&[22,24].includes(i)&&CapsFamily.boltInch(a)&&CapsFamily.boltInch(a)===CapsFamily.boltInch(b)||numColumns.has(i)&&a!==''&&b!==''&&Number(a)===Number(b))return;
                 const notation=i!==28?null:
                     result.family==='pipe'&&actual.derived?.dialect==='split-pipe/v1'&&a106Grade(a)&&a106Grade(a)===a106Grade(b)
                         ?'same ASTM A106 grade; optional hyphen only':
@@ -82,6 +82,10 @@ const CapsFamilyVerify = (() => {
                         ?'same ASTM A234 WPB grade; optional hyphen only':null;
                 if(notation){
                     materialNotation.push({referenceRow:row.number,at:actual.at,source:a,reference:b,rule:notation});
+                    return;
+                }
+                if(i===28&&actual.derived?.compactKey&&/^ASTM A193[-\u2011]?B7M\/A194[-\u2011]?2HM$/i.test(a)&&/^ASTM A193[-\u2011]?B7M\/A194[-\u2011]?2HM$/i.test(b)){
+                    materialNotation.push({referenceRow:row.number,at:actual.at,source:a,reference:b,rule:'same stud/nut grades; hyphen notation only'});
                     return;
                 }
                 if(i===5){revisionDifferences.set(b,(revisionDifferences.get(b)||0)+1);return;}
@@ -142,5 +146,55 @@ const CapsFamilyVerify = (() => {
         if(!profile)throw Error('Reference headers do not match a supported 30-column CAPS profile.');
         return {profile,rows:rows.slice(1).filter(r=>r.cells.some(Boolean)),sha256:await XYInventory.hash(bytes)};
     }
-    return {read,compare};
+    function boltSuggestions(physical,reference,classId,revision,rating){
+        const proposals=[], holds=[];
+        const sourceGroups=new Map(), workbookGroups=new Map(), lengthKeys=new Set();
+        const add=(map,k,v)=>map.set(k,[...(map.get(k)??[]),v]);
+        for(const v of physical.variants){
+            add(sourceGroups,v.key,v);if(v.missingLength)lengthKeys.add(String(v.mm));
+        }
+        const code=v=>/^[A-Z0-9]{2,12}$/.test(v);
+        const integer=v=>/^[1-9]\d{0,4}$/.test(v);
+        for(const r of reference.rows){
+            const c=r.cells.map(norm), group=CapsFamily.compactBoltGroup(c[10]), dia=CapsFamily.boltInch(c[22]);
+            if(!group||c[0]!==classId||c[5]!==revision||c[4]!==String(rating)||c[11]!=='OT'||
+                !/^Studbolt with nuts$/i.test(c[9])||![20,23,25].every(i=>integer(c[i]))||!dia||
+                !/^\d{10}$/.test(c[26]))continue;
+            const key=CapsFamily.compactKey(group,c[20],c[25],dia,c[23],c[26]);
+            add(workbookGroups,key,{c,number:r.number});
+        }
+        const witnessed=[], unresolvedLengths=new Set();
+        for(const [k,variants] of sourceGroups){
+            const candidates=workbookGroups.get(k)??[], hit=candidates[0];
+            if(candidates.length!==1||variants.filter(v=>norm(v.title).toLowerCase()===hit.c[10].toLowerCase()).length!==1){
+                unresolvedLengths.add(String(variants[0].mm));
+                holds.push('DN '+variants[0].pipe+' / '+variants[0].mesc+': no unique workbook match to a Word connection label.');
+                continue;
+            }
+            witnessed.push({r:hit,v:variants[0]});
+            if(variants.length>1)proposals.push({field:'labels',key:k,value:variants.find(v=>norm(v.title).toLowerCase()===hit.c[10].toLowerCase()).title,
+                label:'DN '+variants[0].pipe+' · '+variants[0].mesc+' · '+variants[0].group,rows:[hit.number]});
+        }
+        const singleton=(field,key,label,values,read,validate)=>{
+            const choices=new Set(values.map(x=>read(x.r.c)));
+            const value=[...choices][0];
+            if(choices.size===1&&validate(value))proposals.push({field,key,label,value,rows:values.map(x=>x.r.number)});
+            else holds.push(label+': missing or conflicting workbook values.');
+        };
+        singleton('short','short','CAPS short name',witnessed,c=>c[6],code);
+        for(const [group,label] of [['flange','Flange joint code'],['spacer','Blind/spacer code']])
+            singleton('codes',group,label,witnessed.filter(x=>x.v.group===group),c=>c[7],code);
+        const c1=proposals.find(x=>x.field==='codes'&&x.key==='flange');
+        const c2=proposals.find(x=>x.field==='codes'&&x.key==='spacer');
+        if(c1&&c2&&c1.value===c2.value){
+            proposals.splice(proposals.indexOf(c1),1);proposals.splice(proposals.indexOf(c2),1);
+            holds.push('Flange and blind/spacer require distinct CAPS codes.');
+        }
+        for(const mm of [...lengthKeys].sort((a,b)=>a-b)){
+            if(unresolvedLengths.has(mm)){holds.push(mm+' mm nominal length: resolve the affected Word/workbook matches first.');continue;}
+            singleton('lengths',mm,mm+' mm nominal length',witnessed.filter(x=>String(x.v.mm)===mm),c=>CapsFamily.boltInch(c[24]),Boolean);
+        }
+        return {proposals,holds};
+    }
+    return {read,compare,boltSuggestions};
 })();
