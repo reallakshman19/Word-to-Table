@@ -158,6 +158,19 @@
         if(!source){parent.append(make('p','Convert a Word document in Tab 1.'));return;}
         if(!selections.has(family))selections.set(family,initial(family));
         const selected=selections.get(family);
+        const valveScope=family==='valves'?make('details'):null;
+        const valveScopeSummary=valveScope?make('summary'):null;
+        const scopeHost=valveScope??parent;
+        const updateValveScope=()=>{
+            if(valveScope)valveScopeSummary.textContent='Word sources: '+selected.matrixIds.length+
+                ' matrix tables, '+selected.contextIds.length+' definition tables';
+        };
+        if(valveScope){
+            updateValveScope();
+            valveScope.open=!selected.matrixIds.length||!selected.contextIds.length;
+            valveScope.append(valveScopeSummary,make('p','Recognized tables are already selected. Review mapped rows to see the exact Word evidence for each valve. Edit the selection only if needed.'));
+            parent.append(valveScope);
+        }
         let resetRangePreview=()=>{};
         function invalidate(){
             resetRangePreview();invalidateBatch();clearReview();
@@ -171,7 +184,7 @@
             for(const t of items){
                 const x=make('input');x.type='checkbox';x.value=t.id;x.checked=selected[prop].includes(t.id);
                 const label=make('label');label.append(x,' Table '+t.number+' · '+t.section+' · '+t.title+(t.dns?' · '+t.dns.length+' DN columns':''));
-                x.onchange=()=>{selected[prop]=x.checked?[...selected[prop],t.id]:selected[prop].filter(i=>i!==t.id);invalidate();if(selected.compactBolt)renderEditor();if(family==='reducing')renderReducingHeaders(parent,selected);};
+                x.onchange=()=>{selected[prop]=x.checked?[...selected[prop],t.id]:selected[prop].filter(i=>i!==t.id);invalidate();if(selected.compactBolt)renderEditor();if(family==='reducing')renderReducingHeaders(parent,selected);updateValveScope();};
                 group.append(label);
                 const details=make('details');details.dataset.batchSourceTable=t.number;details.append(make('summary','Preview Table '+t.number+(t.headerTable&&t.dialect?' with DN header from Table '+t.headerTable:'')));
                 const matrix=make('table');
@@ -185,7 +198,7 @@
                 }
                 const scroll=make('div');scroll.className='family-scroll';scroll.append(matrix);details.append(scroll);group.append(details);
             }
-            parent.append(group);
+            scopeHost.append(group);
         }
         if(family==='reducing')renderReducingHeaders(parent,selected);
         if(selected.compactBolt)renderCompactBolt(parent,selected,invalidate);
@@ -359,11 +372,31 @@
             const waiting=result.waitingForClass.length;
             if(waiting)review.append(make('p',waiting+' otherwise mapped '+(waiting===1?'row is':'rows are')+
                 ' waiting for the piping-class settings above.'));
-            const mappingIssues=result.issues.filter(x=>x.scope!=='class');
-            if(mappingIssues.length||result.issues.some(x=>x.scope==='class'&&x.code!=='class-inch-precision'&&x.code!=='class-corrosion')){
+            const heldValves=family==='valves'?result.issues.filter(x=>x.code==='valve-alphanumeric-identifier'):[];
+            if(heldValves.length){
+                const held=make('details'), list=make('ul');
+                held.append(make('summary',heldValves.length+' Word valve IDs not exported'),
+                    make('p','These IDs contain letters. The numeric CAPS export cannot represent them. The source IDs remain unchanged in Audit.'));
+                for(const x of heldValves){
+                    const place=make('li',(x.component?x.component+' | ':'')+'DN '+x.dn+' | '+x.mesc+
+                        ' | Word Table '+x.table+', row '+x.row+', column '+x.column+' ');
+                    wordLink(place,x.source,'Open Word identifier');list.append(place);
+                }
+                held.append(list);review.append(held);
+            }
+            const visibleIssues=result.issues.filter(x=>family!=='valves'||x.code!=='valve-alphanumeric-identifier');
+            const mappingIssues=visibleIssues.filter(x=>x.scope!=='class');
+            if(mappingIssues.length||visibleIssues.some(x=>x.scope==='class'&&x.code!=='class-inch-precision'&&x.code!=='class-corrosion')){
                 const details=make('details'), ul=make('ul');
                 details.append(make('summary','Mapping issues'));
-                for(const x of result.issues.filter(x=>x.code!=='class-inch-precision'&&x.code!=='class-corrosion'))ul.append(make('li',(x.table?'Table '+x.table+(x.row?', row '+x.row:'')+(x.dn?', DN '+x.dn:'')+': ':'')+x.reason));
+                for(const x of visibleIssues.filter(x=>x.code!=='class-inch-precision'&&x.code!=='class-corrosion')){
+                    const item=make('li',(x.table?'Table '+x.table+(x.row?', row '+x.row:'')+(x.dn?', DN '+x.dn:'')+': ':'')+x.reason);
+                    if(family==='valves'){
+                        for(const fact of new Map([x.source,...(x.notExported??[])].filter(f=>f?.id).map(f=>[f.id,f])).values())
+                            wordLink(item,fact);
+                    }
+                    ul.append(item);
+                }
                 details.append(ul);review.append(details);
             }
             const partial=Boolean(selected.compactBolt&&(result.issues.length||result.accepted.some(r=>!r.cells[24])));
@@ -384,12 +417,28 @@
             const shown=CapsFamily.isBoltFamily(family)?[5,6,7,10,20,21,22,23,24,25,26,28]:family==='reducing'?[5,6,9,12,13,14,15,16,17,18,19,26,28]:[5,6,9,12,13,16,17,26,28];
             const header=make('tr');for(const i of shown){const th=make('th',result.columns[i]);th.scope='col';header.append(th);}
             if(family==='thermowell'){const th=make('th','Stem length (mm)');th.scope='col';header.append(th);}
-            const sourceHeader=make('th','Word source');sourceHeader.scope='col';header.append(sourceHeader);table.append(header);
+            const sourceHeader=make('th',family==='valves'?'Word evidence':'Word source');sourceHeader.scope='col';header.append(sourceHeader);table.append(header);
             const previewRows=[];
             for(const r of result.accepted){
                 const tr=make('tr');previewRows.push([r,tr]);for(const i of shown)tr.append(make('td',r.cells[i]??''));
                 if(family==='thermowell')tr.append(make('td',r.derived.stemLengthMm));
                 const locator=make('td','Table '+r.at.table+' / row '+r.at.row+' / column '+r.at.column);
+                if(family==='valves'){
+                    const evidence=make('details');evidence.append(make('summary','See Word evidence'));
+                    const mesc=r.fields.find(f=>f.index===26);
+                    const id=make('p','ID assembled from the Word MESC stem and suffix. ');
+                    wordLink(id,mesc?.sources[0],'Open Word MESC stem');
+                    wordLink(id,mesc?.sources[1],'Open Word MESC suffix');
+                    const material=r.fields.find(f=>f.index===28);
+                    const def=make('p','Body material: Word Table '+r.context.table+', row '+r.context.row+' ('+r.context.section+'). ');
+                    wordLink(def,material?.sources[0],'Open Word body material');
+                    evidence.append(id,def);
+                    for(const trim of material?.supporting??[]){
+                        const note=make('p',trim.value+' | Audit only; no CAPS field. ');
+                        wordLink(note,trim.source,'Open Word trim');evidence.append(note);
+                    }
+                    locator.append(evidence);
+                }
                 if(r.derived?.groupedVariants){
                     const d=make('details');d.append(make('summary',r.derived.groupedVariants.length+' Word variants'));
                     for(const v of r.derived.groupedVariants){
@@ -399,6 +448,21 @@
                     locator.append(d);
                 }
                 tr.append(locator);table.append(tr);
+            }
+            if(family==='valves'&&previewRows.length){
+                const find=make('input'),label=make('label','Find valve by short name, DN or MESC '), count=make('p');
+                find.type='search';count.setAttribute('role','status');label.append(find);
+                const filter=()=>{
+                    const query=find.value.trim().toUpperCase(), dn=/^(?:DN\s*)?(\d+)$/.exec(query)?.[1];
+                    let visible=0;
+                    for(const [r,tr] of previewRows){
+                        tr.hidden=Boolean(query&&String(r.cells[12])!==dn&&!String(r.cells[26]).includes(query)&&
+                            !String(r.cells[6]).toUpperCase().includes(query));
+                        if(!tr.hidden)visible++;
+                    }
+                    count.textContent=visible+' of '+previewRows.length+' exportable valves shown. Download includes all exportable rows.';
+                };
+                find.oninput=filter;filter();review.append(label,count);
             }
             if(selected.compactBolt){
                 const bucket=make('select'), group=make('label','Preview group '), find=make('input'),
