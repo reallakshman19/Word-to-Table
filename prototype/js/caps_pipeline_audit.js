@@ -12,14 +12,74 @@ const CapsPipelineAudit = (() => {
     const title=f=>CapsFamily.families[f]?.title??(f==='lap'?'Lap Joint Flanges':f);
     const inputReason=x=>x.scope==='class'||/enter a unique CAPS variant code|enter the exact word studbolt|explicit expansion|no unique schedule/i.test(x.reason);
     const sourceValid=(out,result)=>out?.rows===result.accepted.length&&result.accepted.length>0&&/^[a-f0-9]{64}$/.test(out.sha256??'');
+    // Presentation only. A field marker is harmless here only when a complete
+    // header/footer PAGE or NUMPAGES field has preserved displayed text.
+    function layoutEvidence(dispositions){
+        const layout=new Map(), paragraphs=new Map();
+        for(const item of dispositions){
+            const path=item.path??'';
+            if(item.kind==='exception'&&item.status==='not-converted'&&
+                /^word\/(?:footnotes|endnotes)\.xml$/.test(item.part)&&
+                /\/(?:separator|continuationSeparator)\[\d+\]$/.test(path)&&
+                /^Unsupported Word object: (?:separator|continuationSeparator)\.$/.test(item.reason)){
+                layout.set(item.id,{type:'note-separator',group:item.id});
+            }
+            if(!/^word\/(?:header|footer)\d*\.xml$/.test(item.part)||!['text','exception'].includes(item.kind))continue;
+            const paragraph=path.match(/^.*\/p\[\d+\](?=\/)/)?.[0];
+            if(!paragraph)continue;
+            const key=item.part+paragraph;
+            if(!paragraphs.has(key))paragraphs.set(key,[]);
+            paragraphs.get(key).push(item);
+        }
+        for(const items of paragraphs.values()){
+            let active=null,depth=0;
+            for(const item of items){
+                const path=item.path??'';
+                const marker=/\/fldChar\[\d+\]$/.test(path)?
+                    /\b(?:[\w.-]+:)?fldCharType="(begin|separate|end)"/.exec(item.xml??'')?.[1]:null;
+                if(marker==='begin'){
+                    if(depth++===0)active={markers:[item],instruction:'',separated:false,display:[],invalid:false};
+                    else active.invalid=true;
+                    continue;
+                }
+                if(!active)continue;
+                if(marker==='end'){
+                    if(--depth!==0)continue;
+                    active.markers.push(item);
+                    const command=/^(PAGE|NUMPAGES)(?=\s|$)/i.exec(active.instruction.trim())?.[1]?.toUpperCase();
+                    const cache=active.display.map(x=>x.text??'').join('');
+                    if(command&&active.separated&&!active.invalid&&/^\d+$/.test(cache.trim())&&
+                        active.display.every(x=>x.status==='preserved')&&
+                        active.markers.every(x=>x.status==='not-converted')){
+                        for(const raw of active.markers)layout.set(raw.id,{type:'page-field',group:active.markers[0].id,command});
+                    }
+                    active=null;continue;
+                }
+                if(depth!==1)continue;
+                if(marker==='separate'){
+                    if(active.separated)active.invalid=true;
+                    active.separated=true;active.markers.push(item);
+                }else if(/\/instrText\[\d+\]$/.test(path)&&!active.separated){
+                    const code=/>([^<]*)<\//.exec(item.xml??'')?.[1];
+                    if(code==null)active.invalid=true;
+                    else active.instruction+=code;
+                    active.markers.push(item);
+                }else if(active.separated&&item.kind==='text')active.display.push(item);
+                else active.invalid=true;
+            }
+        }
+        return layout;
+    }
     function build({run,source,batch,results,outputs,admissionError}){
         const items=[],files=[],counts={word:{},mapping:{},csv:{}};
         const add=(stage,state,info)=>{items.push({stage,state,...info});counts[stage][state]=(counts[stage][state]??0)+1;};
         if(!run)return {schema:'caps-pipeline-audit/v1',items,counts,files};
-        const report=run.report;
+        const report=run.report, layout=layoutEvidence(report.dispositions);
         for(const occurrence of [...report.dispositions,...report.assets]){
             const state={'not-converted':'omitted',changed:'changed',preserved:'preserved'}[occurrence.status]??'untraced';
-            add('word',state,{word:occurrence,reason:occurrence.reason??'Matched the Word occurrence in HTML.'});
+            const notice=layout.get(occurrence.id);
+            add('word',state,{word:occurrence,...(notice?{layout:notice}:{}),
+                reason:occurrence.reason??'Matched the Word occurrence in HTML.'});
         }
         for(const id of report.extras??[])add('word','unexpected',{reason:'HTML contains an unexpected occurrence ID.',id});
 

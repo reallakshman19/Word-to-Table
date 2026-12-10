@@ -134,6 +134,28 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     return {omitted:audit.counts.word.omitted,review:audit.counts.mapping.review,files:audit.files.length};
   });
   assert.deepEqual(admission,{omitted:pipelineReceipt.counts.word.omitted,review:1,files:0});
+  const layoutProof=await p.evaluate(()=>{
+    let id=0;
+    const make=(part,paragraph,leaf,extra={})=>({id:String(++id),part,path:'/root[1]/p['+paragraph+']/r['+id+']/'+leaf+'[1]',
+      kind:'exception',status:'not-converted',...extra});
+    const field=(part,p,cmd,cacheStatus='preserved',complete=true)=>[
+      make(part,p,'fldChar',{xml:'<w:fldChar w:fldCharType="begin"/>'}),
+      make(part,p,'instrText',{xml:'<w:instrText> '+cmd+' </w:instrText>'}),
+      make(part,p,'fldChar',{xml:'<w:fldChar w:fldCharType="separate"/>'}),
+      make(part,p,'t',{text:'4',kind:'text',status:cacheStatus}),
+      ...(complete?[make(part,p,'fldChar',{xml:'<w:fldChar w:fldCharType="end"/>'})]:[])
+    ];
+    const dispositions=[...field('word/header1.xml',1,'PAGE'),...field('word/footer2.xml',1,'NUMPAGES'),
+      ...field('word/header1.xml',2,'DOCPROPERTY Rating'),...field('word/document.xml',1,'PAGE'),
+      ...field('word/header1.xml',3,'PAGE','not-converted'),...field('word/header1.xml',4,'PAGE','preserved',false),
+      make('word/footnotes.xml',1,'separator',{reason:'Unsupported Word object: separator.'}),
+      make('word/document.xml',2,'separator',{reason:'Unsupported Word object: separator.'})];
+    const x=CapsPipelineAudit.build({run:{report:{dispositions,assets:[]}},source:null});
+    const layout=x.items.filter(r=>r.layout);
+    return [layout.length,x.counts.word.omitted,layout.filter(r=>r.layout.type==='page-field').length,
+      layout.filter(r=>r.layout.type==='note-separator').length,new Set(layout.map(r=>r.layout.group)).size];
+  });
+  assert.deepEqual(layoutProof,[9,26,8,1,3]);
   assert.equal(pipelineReceipt.referenceSha,null);
   assert.equal(pipelineReceipt.counts.csv.exported,3);
   assert.ok(pipelineReceipt.counts.word.omitted>0);
