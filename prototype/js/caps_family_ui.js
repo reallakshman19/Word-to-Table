@@ -42,9 +42,11 @@
         '<button type="button" id="pipeline-workbook">Workbook comparison</button></nav>'+
         '<div class="pipeline-controls"><label>Audit filter <select id="pipeline-filter">'+
         '<option value="action">Needs action</option><option value="all">All evidence</option>'+
+        '<option value="layout-page-field">Word layout only: page fields</option>'+
+        '<option value="layout-note-separator">Word layout only: note separators</option>'+
         '<option value="excluded">Excluded or unlisted</option><option value="exported">Exported</option></select></label>'+
         '<label>Search audit <input id="pipeline-search" type="search" placeholder="MESC, Word table, field or reason"></label></div>'+
-        '<p id="pipeline-count" role="status"></p><div id="pipeline-rows"></div>'+
+        '<div id="pipeline-layout-notices" hidden></div><p id="pipeline-count" role="status"></p><div id="pipeline-rows"></div>'+
         '<div class="pipeline-controls"><button type="button" id="pipeline-prev">Previous audit page</button>'+
         '<button type="button" id="pipeline-next">Next audit page</button>'+
         '<button type="button" id="pipeline-download">Download pipeline audit</button>'+
@@ -497,10 +499,31 @@
             'Convert a DOCX in Step 1 to begin the audit.';
         el('pipeline-download').disabled=!currentRun;el('pipeline-word').disabled=!currentRun;
         const here=audit.items.filter(x=>x.stage===pipelineStage);
-        const rows=here.filter(x=>(scope==='all'||(scope==='action'&&action.has(x.state))||
+        const layoutEntries=here.filter(x=>x.layout), layoutPanel=el('pipeline-layout-notices');
+        layoutPanel.hidden=!layoutEntries.length;layoutPanel.replaceChildren();
+        if(layoutEntries.length){
+            const panel=make('details');panel.open=scope.startsWith('layout-');
+            panel.append(make('summary','Word layout only: '+layoutEntries.length+' raw entries'));
+            panel.append(make('p','These are kept for traceability and do not need CAPS mapping. Page-number values are preserved as text; HTML does not recalculate them.'));
+            for(const [type,label] of [['page-field','Page-number fields'],['note-separator','Note separators']]){
+                const entries=layoutEntries.filter(x=>x.layout.type===type);
+                if(!entries.length)continue;
+                const b=make('button',label+' ('+new Set(entries.map(x=>x.layout.group)).size+
+                    ' instances, '+entries.length+' raw entries)');
+                b.type='button';b.onclick=()=>{el('pipeline-filter').value='layout-'+type;
+                    el('pipeline-search').value='';pipelineOffset=0;renderPipeline();
+                    el('pipeline-filter').focus();};
+                panel.append(b);
+            }
+            layoutPanel.append(panel);
+        }
+        for(const o of el('pipeline-filter').options)if(o.value.startsWith('layout-'))
+            o.hidden=o.disabled=pipelineStage!=='word';
+        const rows=here.filter(x=>(scope==='all'||(scope==='action'&&action.has(x.state)&&!x.layout)||
+            (x.layout&&scope==='layout-'+x.layout.type)||
             (scope==='excluded'&&['excluded','unlisted'].includes(x.state))||(scope==='exported'&&x.state==='exported'))&&
             (!q||[labels[x.state],x.reason,x.mesc,x.column,x.family&&title(x.family),x.file,x.key,x.id,
-                x.word?.text,x.word?.htmlText,x.word&&WordPreservationUI.sourceLocation(x.word),
+                x.layout?.command,x.word?.text,x.word?.htmlText,x.word&&WordPreservationUI.sourceLocation(x.word),
                 x.at?.table&&'table '+x.at.table,x.at?.row&&'row '+x.at.row,
                 ...(x.fields??[]).map(f=>CapsFamily.columns[f.index]+' '+(f.value??''))]
                 .some(v=>typeof v==='string'&&v.toLowerCase().includes(q))));
@@ -514,12 +537,17 @@
             const li=make('li'), location=x.at?.table?'Table '+x.at.table+
                 (x.at.row?', row '+x.at.row:'')+(x.at.column?', column '+x.at.column:''):
                 x.word?WordPreservationUI.sourceLocation(x.word):'';
-            const caption=[labels[x.state],x.family&&title(x.family),location,x.column,x.mesc&&'MESC '+x.mesc,
+            const caption=[x.layout?'Word layout only':labels[x.state],x.layout?.command,x.family&&title(x.family),location,x.column,x.mesc&&'MESC '+x.mesc,
                 x.csvRow&&'CSV row '+x.csvRow,x.scope].filter(Boolean).join(' | ');
             li.append(make('strong',caption),make('p',x.stage==='word'&&x.word?WordPreservationUI.humanReason(x.word):x.reason));
             if(x.stage==='word'&&x.word?.text)li.append(make('p',x.word.text));
             if(x.state==='changed'&&typeof x.word?.htmlText==='string'&&x.word.htmlText!==x.word.text)
                 li.append(make('p','In HTML: '+(x.word.htmlText||'(empty)')));
+            if(x.layout){
+                const technical=make('details');
+                technical.append(make('summary','Raw Word evidence'),make('pre',x.word.xml??x.word.path));
+                li.append(technical);
+            }
             if(x.word)wordLink(li,x.word);
             else if(x.sources?.length)wordLink(li,x.sources[0]);
             if(x.family&&x.stage==='mapping'){
