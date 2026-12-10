@@ -233,7 +233,7 @@
         const guidance={
             misc:'Standard only. Orifice flange sets and butt-weld Y-strainers use the schedule at their exact DN. Gaskets, meter runs, threaded hex plugs and flanged Y-strainers leave schedule blank. Alternative Miscellaneous is not exported.',
             pipe:'Each pipe uses the selected schedule at its exact DN.',
-            flanges:'Weld-neck and socket-weld flanges use the schedule. Blind, spade, spectacle blind and spacer ring rows leave it blank.',
+            flanges:'Weld-neck and socket-weld flanges in a standard matrix use its selected schedule. The split Flanges layout does not specify wall schedule, so it stays blank; the Pipe schedule is not inherited.',
             fittings:'Butt-weld fittings use the schedule. Socket-weld fittings leave it blank.',
             valves:'Valves use the exact DN and source body/trim description. Pipe schedule and branch fields are not applicable.',
             coated:'Only explicit coated tables are mapped. Pipe DN and bolt diameter, count and length (mm) are taken from Word. Inch length uses the nominal lookup or your explicit entry, not arithmetic rounding. Workbook-only variants remain visible in Verify.',
