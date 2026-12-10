@@ -19,20 +19,32 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
    const title=x=>row({text:x,span:4});
    const synthetic=[
     table(row('Test alloy','Plant'),row('Class no.','11000R1'),row('Revision letter','01'),row('ASME rating','Class 150'),row('Corrosion allowance','1 mm')),
-    table(row('DN','Schedule'),row('15','80'),row('20',variant==='missing-schedule'?'':'40')),
+    ...(variant==='fitting-nested-schedule'
+      ?['<w:tbl><w:tr><w:tc><w:p/>'+table(row('DN','Schedule'),row('15','160'),row('20','160'))+'<w:p/></w:tc></w:tr></w:tbl>']
+      :[table(row('DN','Schedule'),row('15',variant==='fitting-placeholder'?'&#8211;':'80'),
+        row('20',['missing-schedule','fitting-missing-schedule'].includes(variant)?'':'40'))]),
     table(title('Pipe'),row('','','',''),row('PIPE','Pipe','DN 15','ASTM A106-B'),row('PIPE','Pipe','DN 20&#8209;25','ASTM A106&#8209;B')),
     table(title('Flanges'),row('','','',''),
      row('BLFL','Blind flange','DN 15&#8209;20','ASTM A182-F55'),
      row('WNFL','Welding neck flange','DN 15&#8209;20','ASTM A105'),
      row('LJFL','Lap joint flange','-','ASTM A105'),
      ...(variant==='duplicate-definition'?[row('WNF2','Welding neck flange','DN 15','ASTM A105')]:[])),
+    ...(variant.startsWith('fitting-')?[table(title('Fittings'),row('','','',''),
+      row('CAPB','Cap bw','DN 15&#8209;20','ASTM A234&#8209;WPB'),row('E45B','Elbow 45 deg LR bw','DN 15&#8209;20','Alloy B'),
+      ...(variant==='fitting-conflict'?[row('CAPZ','Cap bw','DN 15','Alloy C')]:[])),
+      ...(variant==='fitting-two-schedules'?[table(row('DN','Schedule'),row('15','100'),row('20','100'))]:[])]:[]),
     table(row('',{text:'Nominal pipe size',span:3}),row('','','15',variant==='duplicate-dn'?'15':'20'),row('Item description','MESC','','')),
     ...(variant==='non-adjacent'?[table(row('Other table'))]:[]),
     table(title('Pipe'),row('Pipe','123456 7','001',''),row('Pipe','123456','',variant==='bad-suffix'?'002':'0002')),
     ...(variant==='flange-gap'?[table(row('Unrelated table'))]:[]),
     ...(variant==='flange-boundary'?[table(row('ALTERNATIVE PIPING COMPONENTS'))]:[]),
     table(title('Flanges'),row('Welding neck flange','123455','0001',''),row('Blind flange','123454','',variant==='flange-bad-suffix'?'002':'0002'),
-     row('Lap joint flange','123453','',''))
+     row('Lap joint flange','123453','','')),
+    ...(variant==='fitting-gap'?[table(row('Unrelated table'))]:[]),
+    ...(variant==='fitting-boundary'?[table(row('ALTERNATIVE PIPING COMPONENTS'))]:[]),
+    ...(variant.startsWith('fitting-')?[table(title('Fittings'),row('Cap bw','763017','0001',''),
+     row('Elbow 45 deg LR bw','763034','',variant==='fitting-bad-suffix'?'002':'0002'),
+     row('Cap thrd','760518','',''))]:[])
    ];
    const z=new JSZip();
    z.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+synthetic.join('')+'<w:p><w:r><w:t>Visible field text</w:t></w:r><w:r><w:instrText>DOCPROPERTY Title</w:instrText></w:r></w:p></w:body></w:document>');
@@ -89,6 +101,45 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.deepEqual(flangeProof,[['WNFL',null,null,'1234550001',7,4,5,null,null],['BLFL',null,null,'1234540002',7,4,5,null,null]]);
   for(const variant of ['flange-gap','flange-boundary','duplicate-dn','non-adjacent'])assert.match(await flange(variant),/0 exportable/);
   for(const variant of ['flange-bad-suffix','duplicate-definition'])assert.match(await flange(variant),/1 exportable .*1 to review/);
+  async function fitting(variant){
+    await open(variant);
+    await p.locator('[data-caps-family=fittings]').click();
+    await p.getByRole('button',{name:'Review mapped rows'}).click();
+    return p.locator('.family-review').innerText();
+  }
+  assert.match(await fitting('fitting-positive'),/2 exportable/);
+  const fittingPending=p.waitForEvent('download');
+  await p.getByRole('button',{name:'Download Fittings CSV',exact:true}).click();
+  const fittingCsv=fs.readFileSync(await(await fittingPending).path(),'utf8');
+  assert.match(fittingCsv,/CAPB.*Cap bw.*"80","80".*7630170001/);
+  assert.match(fittingCsv,/E45B.*Elbow 45 deg LR bw.*"40","40".*7630340002/);
+  assert.doesNotMatch(fittingCsv,/Cap thrd/);
+  const fittingProof=await p.evaluate(async()=>{
+    const x=WordPreservationUI.get(),s=await CapsExplicit.readSource(x.converted.html,x.report),d=CapsFamily.discover(s);
+    const f=CapsFamily.map(s,d,'fittings',{matrixIds:d.matrices.fittings.map(t=>t.id),contextIds:d.contexts.map(t=>t.id),
+      scheduleId:CapsFamily.schedulesFor(d,'fittings')[0].id},2);
+    const ref=grade=>({rows:f.accepted.map((r,i)=>({number:i+2,cells:r.cells.map((v,j)=>j===28&&i===0?grade:v)}))});
+    const spell=CapsFamilyVerify.compare(f,ref('ASTM A234WPB'));
+    const other=CapsFamilyVerify.compare(f,ref('ASTM A234WPC'));
+    return {path:f.accepted.map(r=>[r.at.table,r.context.table,r.derived.dnHeaderTable,r.derived.scheduleTable]),
+      spell:[spell.conflicts.length,spell.materialNotation.length],other:other.conflicts.length};
+  });
+  assert.deepEqual(fittingProof,{path:[[9,5,6,2],[9,5,6,2]],spell:[0,1],other:1});
+  for(const variant of ['fitting-gap','fitting-boundary','fitting-two-schedules'])assert.match(await fitting(variant),/0 exportable/);
+  for(const variant of ['fitting-bad-suffix','fitting-missing-schedule','fitting-conflict'])
+    assert.match(await fitting(variant),/1 exportable .*1 to review/);
+  assert.match(await fitting('fitting-placeholder'),/1 exportable .*1 to review/);
+  await p.getByRole('button',{name:'3. Audit',exact:true}).click();
+  await p.getByRole('button',{name:'2. HTML to CAPS',exact:true}).click();
+  await p.locator('#pipeline-search').fill('unique schedule');
+  assert.match(await p.locator('#pipeline-rows').innerText(),/Needs input.*unique schedule/s);
+  await p.locator('#pipeline-search').fill('');
+  assert.match(await fitting('fitting-nested-schedule'),/0 exportable/);
+  const nested=await p.evaluate(async()=>{
+    const x=WordPreservationUI.get(),s=await CapsExplicit.readSource(x.converted.html,x.report),d=CapsFamily.discover(s);
+    return [d.schedules.length,d.matrices.fittings.length,CapsFamily.schedulesFor(d,'fittings').length];
+  });
+  assert.deepEqual(nested,[1,1,0]);
   await open('missing-schedule');
   const batch=p.locator('#family-batch-results');
   await p.getByRole('button',{name:'Run all CAPS subtabs'}).click();
@@ -108,6 +159,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.equal(receipt.entries.find(x=>x.family==='pipe').result.issues.length,1);
   assert.ok(receipt.combined.accepted.every(row=>row.sources[0].at.table));
   await p.getByRole('button',{name:'3. Audit',exact:true}).click();
+  await p.getByRole('button',{name:'1. DOCX to HTML',exact:true}).click();
   const pipeline=p.locator('#pipeline-rows');
   assert.match(await pipeline.innerText(),/Not converted.*Word field instructions/s);
   await pipeline.getByRole('button',{name:'Open Word source audit',exact:true}).first().click();

@@ -16,6 +16,7 @@ const CapsFamilyVerify = (() => {
     // Compare the literal specification and grade, not the hyphen between
     // them. Keep unlike grades (and extra qualifiers) as actual differences.
     const a106Grade=value=>/^ASTM A106[-\u2011]?([ABC])$/.exec(value)?.[1]??null;
+    const a234Wpb=value=>/^ASTM A234[-\u2011]?WPB$/.test(value);
     function compare(result, reference, selectedClass=''){
         const sourceClass=norm(result.classId);
         const alternate=norm(selectedClass);
@@ -56,10 +57,13 @@ const CapsFamilyVerify = (() => {
                 if(i===0&&classMapping)return; // comparison only; source ID remains in CSV
                 const a=norm(actual.cells[i]),b=norm(value);
                 if(a===b||numColumns.has(i)&&a!==''&&b!==''&&Number(a)===Number(b))return;
-                if(i===28&&result.family==='pipe'&&actual.derived?.dialect==='split-pipe/v1'&&
-                    a106Grade(a)&&a106Grade(a)===a106Grade(b)){
-                    materialNotation.push({referenceRow:row.number,at:actual.at,source:a,reference:b,
-                        rule:'same ASTM A106 grade; optional hyphen only'});
+                const notation=i!==28?null:
+                    result.family==='pipe'&&actual.derived?.dialect==='split-pipe/v1'&&a106Grade(a)&&a106Grade(a)===a106Grade(b)
+                        ?'same ASTM A106 grade; optional hyphen only':
+                    result.family==='fittings'&&actual.derived?.dialect==='split-fittings/v1'&&a234Wpb(a)&&a234Wpb(b)
+                        ?'same ASTM A234 WPB grade; optional hyphen only':null;
+                if(notation){
+                    materialNotation.push({referenceRow:row.number,at:actual.at,source:a,reference:b,rule:notation});
                     return;
                 }
                 if(i===5){revisionDifferences.set(b,(revisionDifferences.get(b)||0)+1);return;}
