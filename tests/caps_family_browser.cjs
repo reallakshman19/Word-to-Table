@@ -266,9 +266,12 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
    let wrong=false;
    try{await open(concise.replace('Class Material description','Wrong material header'));}catch(e){wrong=/supported 30-column/.test(e.message);}
    return {profile:good.profile,rows:good.rows.length,wrong,known:CapsFamily.miscSchedule('GASKET SPW CL 150/300'),
-    unknown:CapsFamily.miscSchedule('GASKET OTHER CL 150/300'),incomplete:CapsFamily.miscSchedule('GASKET SPW CL 150/')};
+    unknown:CapsFamily.miscSchedule('GASKET OTHER CL 150/300'),incomplete:CapsFamily.miscSchedule('GASKET SPW CL 150/'),
+    meterRuns:['METERRUN CL 600 LJ/ WN RF','METERRUN CL 600 WN RF/ WN RF',
+      'METERRUN CL 600 SW RF/ WN RF','METERRUN CL 600 WN RF/ WN RTJ','METERRUN CL 600 WN RF/'].map(CapsFamily.miscSchedule)};
  },{reference});
- assert.deepEqual(followUp,{profile:'caps-concise-30/v1',rows:6,wrong:true,known:false,unknown:null,incomplete:null});
+ assert.deepEqual(followUp,{profile:'caps-concise-30/v1',rows:6,wrong:true,known:false,unknown:null,incomplete:null,
+   meterRuns:[false,false,null,null,null]});
  await p.locator('[data-family-page=caps]').click();
  await precision.selectOption('3');
  await p.locator('[data-family-page=verify]').click();
