@@ -22,7 +22,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     ...(['fitting-nested-schedule','reducing-nested-schedule'].includes(variant)
       ?['<w:tbl><w:tr><w:tc><w:p/>'+table(row('DN','Schedule'),row('15','160'),row('20','160'))+'<w:p/></w:tc></w:tr></w:tbl>']
       :[table(row('DN','Schedule'),row('15',['fitting-placeholder','reducing-placeholder'].includes(variant)?'&#8211;':'80'),
-        row('20',['missing-schedule','fitting-missing-schedule'].includes(variant)?'':'40'))]),
+        row('20',['missing-schedule','fitting-missing-schedule'].includes(variant)?'':'40'),
+        ...(variant==='branch-ranges'?[row('25',''),row('40','30'),row('50','30')]:[]))]),
     table(title('Pipe'),row('','','',''),row('PIPE','Pipe','DN 15','ASTM A106-B'),row('PIPE','Pipe','DN 20&#8209;25','ASTM A106&#8209;B')),
     table(title('Flanges'),row('','','',''),
      row('BLFL','Blind flange','DN 15&#8209;20','ASTM A182-F55'),
@@ -33,6 +34,9 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
       row('CAPB','Cap bw','DN 15&#8209;20','ASTM A234&#8209;WPB'),row('E45B','Elbow 45 deg LR bw','DN 15&#8209;20','Alloy B'),
       ...(variant==='fitting-conflict'?[row('CAPZ','Cap bw','DN 15','Alloy C')]:[])),
       ...(variant==='fitting-two-schedules'?[table(row('DN','Schedule'),row('15','100'),row('20','100'))]:[])]:[]),
+    ...(variant==='branch-ranges'?[table(title('Reducing fittings'),row('','','',''),
+      row('BN3T','Branch fitting thrd','DN 20&#8209;50','ASTM A105'),
+      row('BRSB','Branch outlet bw','DN 20&#8209;50','ASTM A105'))]:[]),
     ...(variant.startsWith('reducing-')?[table(title('Reducing fittings'),row('','','',''),
       row('RECB','Reducer concentric bw','DN 20&#8209;25','ASTM A234&#8209;WPB'),
       row('REEB','Reducer eccentric bw','DN 20&#8209;25','ASTM A234&#8209;WPB'),
@@ -53,7 +57,11 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     ...(variant.startsWith('reducing-')?[table(row('Run','x',variant==='reducing-wrong-header'?'Other':'Br','RECB','REEB','TERB'),
       row('20','x','15','1234567890',variant==='reducing-short-code'?'123':'1234567891','1234567892'),
       row('20','x','20','1234567893','','')),
-      table(row('Branch','Run','','pipe','TERB'),row('15','20','-','25','1234567894'))]:[])
+      table(row('Branch','Run','','pipe','TERB'),row('15','20','-','25','1234567894'))]:[]),
+    ...(variant==='branch-ranges'?[table(row('Branch','Run','','pipe','BRSB','BN3T'),
+      row('15','50','&#8209;','50','1234567801',''),
+      row('15','20','-','40','1234567802',''),
+      row('25','50','-','50','','1234567803'))]:[])
    ];
    const z=new JSZip();
    z.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+synthetic.join('')+'<w:p><w:r><w:t>Visible field text</w:t></w:r><w:r><w:instrText>DOCPROPERTY Title</w:instrText></w:r></w:p></w:body></w:document>');
@@ -163,6 +171,25 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.doesNotMatch(rCsv,/123456789[34]/);
   for(const variant of ['reducing-conflict','reducing-short-code'])assert.match(await reducing(variant),/2 exportable .*2 to review/);
   for(const variant of ['reducing-wrong-header','reducing-placeholder','reducing-nested-schedule'])assert.match(await reducing(variant),/0 exportable/);
+  assert.match(await reducing('branch-ranges'),/1 exportable .*2 to review/);
+  await p.getByLabel('Expand run ranges using only the DNs listed in the selected schedule table').check();
+  await p.getByRole('button',{name:'Review mapped rows'}).click();
+  assert.match(await p.locator('.family-review').innerText(),/3 exportable .*2 to review/);
+  const branchPending=p.waitForEvent('download');
+  await p.getByRole('button',{name:'Download Reducing Fittings CSV',exact:true}).click();
+  const branchCsv=fs.readFileSync(await(await branchPending).path(),'utf8');
+  assert.equal((branchCsv.match(/1234567802/g)||[]).length,2);
+  assert.doesNotMatch(branchCsv,/1234567803/);
+  const branchProof=await p.evaluate(async()=>{
+    const x=WordPreservationUI.get(),s=await CapsExplicit.readSource(x.converted.html,x.report),d=CapsFamily.discover(s);
+    const result=CapsFamily.map(s,d,'reducing',{matrixIds:d.matrices.reducing.map(m=>m.id),
+      contextIds:d.contexts.map(c=>c.id),scheduleId:CapsFamily.schedulesFor(d,'reducing')[0].id,expandRanges:true},2);
+    return {contexts:d.contexts.filter(c=>c.family==='reducing').length,
+      expanded:result.accepted.filter(r=>r.derived.runRange.expanded).map(r=>[r.cells[12],r.cells[14],r.cells[16],r.cells[18]]),
+      issues:result.issues.map(r=>r.reason)};
+  });
+  assert.deepEqual(branchProof,{contexts:1,expanded:[[20,15,'40','80'],[40,15,'30','80']],
+    issues:['No unique schedule in Word for run DN 25.','No unique schedule in Word for branch DN 25.']});
   await open('missing-schedule');
   const batch=p.locator('#family-batch-results');
   await p.getByRole('button',{name:'Run all CAPS subtabs'}).click();

@@ -92,6 +92,9 @@ const CapsFamily = (() => {
     const splitFittingDescriptions=new Set(['Cap bw','Elbow 45 deg LR bw','Elbow 90 deg LR bw','Tee equal bw']);
     const splitReducingCodes=Object.freeze({RECB:'Reducer concentric bw',REEB:'Reducer eccentric bw',TERB:'Tee reducing bw'});
     const splitReducingDialect='split-reducing-pairs/v1';
+    const splitBranchDialect='split-branch-ranges/v1';
+    const splitBranchCodes=new Set(['BN3P','BN3T','BR3B','BR6B','BROB','BRSB']);
+    const standaloneReducing=m=>[splitReducingDialect,splitBranchDialect].includes(m.dialect);
     const scheduleToken=value=>/^[1-9]\d{0,2}S?$/i.test(value);
     const splitDefinitionRange=row=>/^DN ([1-9]\d*)(?:[-\u2011]([1-9]\d*))?$/.exec(val(row,2));
     function discover(source) {
@@ -141,10 +144,20 @@ const CapsFamily = (() => {
                     contexts.push({family:'fittings',id:table.id,number:table.number,title:first,section,dialect:'split-fittings/v1'});
                 }
             }
-            if(first==='Reducing fittings'&&rows[0].length===1&&rows[1]?.length===4&&
-                rows[1].every(c=>c.text==='')&&rows.slice(2).some(row=>row.length===4&&
-                    Object.hasOwn(splitReducingCodes,val(row,0))&&splitDefinitionRange(row)&&val(row,3))){
-                contexts.push({family:'reducing',id:table.id,number:table.number,title:first,section,dialect:splitReducingDialect});
+            if(first==='Reducing fittings'&&rows[0].length===1&&rows[1]?.length===4&&rows[1].every(c=>c.text==='')){
+                const definitionRows=rows.slice(2).filter(row=>row.length===4&&splitDefinitionRange(row)&&val(row,3));
+                const dialects=[
+                    ...(definitionRows.some(r=>Object.hasOwn(splitReducingCodes,val(r,0)))?[splitReducingDialect]:[]),
+                    ...(definitionRows.some(r=>splitBranchCodes.has(val(r,0)))?[splitBranchDialect]:[])
+                ];
+                if(dialects.length)contexts.push({family:'reducing',id:table.id,number:table.number,title:first,section,dialects});
+            }
+            // These physical columns are Branch DN, run start, separator, and run end.
+            const branchCodes=rows[0].slice(4).map((_,i)=>val(rows[0],i+4));
+            if(['Branch','Run','','pipe'].every((name,k)=>val(rows[0],k)===name)&&branchCodes.length&&
+                new Set(branchCodes).size===branchCodes.length&&branchCodes.every(k=>splitBranchCodes.has(k))){
+                matrices.reducing.push({id:table.id,number:table.number,title:'Branch with run DN range',section,kind:'range',
+                    branch:0,min:1,max:3,first:4,components:branchCodes,start:1,dialect:splitBranchDialect});
             }
             const componentCodes=rows[0].slice(3).map((_,i)=>val(rows[0],i+3));
             if(val(rows[0],0)==='Run'&&val(rows[0],1)==='x'&&val(rows[0],2)==='Br'&&
@@ -223,11 +236,11 @@ const CapsFamily = (() => {
             }
         }
         const splitPipe=matrices.pipe.some(m=>m.dialect==='split-pipe/v1');
-        const splitReducing=matrices.reducing.filter(m=>m.dialect===splitReducingDialect);
+        const splitReducing=matrices.reducing.filter(standaloneReducing);
         if(splitPipe||splitReducing.length){
             const parents=new Map(tables.map(({table})=>[table.id,table.table.parentElement]));
             for(const m of splitReducing){
-                m.definitionIds=contexts.filter(c=>c.dialect===splitReducingDialect&&c.number<m.number&&
+                m.definitionIds=contexts.filter(c=>c.dialects?.includes(m.dialect)&&c.number<m.number&&
                     c.section===m.section&&parents.get(c.id)===parents.get(m.id)).map(c=>c.id);
             }
             for(const schedule of standaloneSchedules)if(!schedules.some(s=>s.id===schedule.id)){
@@ -277,6 +290,7 @@ const CapsFamily = (() => {
             if(/^(?:CAP|COUPLING|ELBOW|TEE EQUAL|UNION)\b.*\bSW$/.test(description))return false;
         }
         if(family==='reducing'){
+            if(dialect===splitBranchDialect)return /^Branch (?:outlet bw|fitting thrd|fiti{1,2}ng plain|fitting plain)$/.test(description)?true:null;
             if(dialect===splitReducingDialect)return Object.values(splitReducingCodes).includes(description)?true:null;
             if(/^(?:BRANCH (?:FLGD|NIPPLE|OUTLET)|BOSSET|REDUCER|SWAGE)\b/.test(description)||
                 /^TEE RED\..*\bBW$/.test(description))return true;
@@ -329,20 +343,22 @@ const CapsFamily = (() => {
         const matrixScopes=discovery.matrices[family].filter(x=>inScope(family,x.section)&&selection.matrixIds.includes(x.id));
         const contextScopes=discovery.contexts.filter(x=>x.family===family&&inScope(family,x.section)&&selection.contextIds.includes(x.id));
         const scheduleScope=schedulesFor(discovery,family).find(x=>x.id===selection.scheduleId);
-        const schedule=new Map();
+        const schedule=new Map(), listedSizes=new Map();
         for(const row of (discovery.tables.get(scheduleScope?.id)||[]).slice(scheduleScope?.start??0)){
             const d=val(row,0), value=val(row,1);
+            if(dn(d))listedSizes.set(d,cell(row,0)?.fact??null);
             if(!value&&dn(d)&&scheduleScope.dialect==='split-pipe/v1')continue; // blank is unlisted; a populated MESC still requires a schedule.
             if(!dn(d)||!value){if(row.some(c=>normalize(c.text)))issues.push({table:scheduleScope.number,reason:'Unreadable schedule entry.'});continue;}
             if(!schedule.has(d))schedule.set(d,[]);
             schedule.get(d).push({value,from:cell(row,1),dnFact:cell(row,0)?.fact});
         }
         const contexts=contextScopes.flatMap(t=>discovery.tables.get(t.id).map((row,i)=>{
-            const match=t.dialect?splitDefinitionRange(row):/^DN ([1-9]\d*)-([1-9]\d*)$/.exec(val(row,2));
+            const dialect=t.dialects?(splitBranchCodes.has(val(row,0))?splitBranchDialect:splitReducingDialect):t.dialect;
+            const match=dialect?splitDefinitionRange(row):/^DN ([1-9]\d*)-([1-9]\d*)$/.exec(val(row,2));
             const hi=match?.[2]??match?.[1];
             if(!match||row.length!==4||!val(row,0)||!val(row,1)||!val(row,3)||+match[1]>+hi)return null;
             return {short:val(row,0),desc:val(row,1),lo:+match[1],hi:+hi,mat:val(row,3),
-                id:t.id,table:t.number,row:i+1,from:row,section:t.section,dialect:t.dialect};
+                id:t.id,table:t.number,row:i+1,from:row,section:t.section,dialect};
         }).filter(Boolean));
         if(!matrixScopes.length||!contextScopes.length)issues.push({reason:'Select at least one matching matrix and component definition table.'});
         function emit({m,at,d,branch=null,mesc,matching,codeFact,descriptionFact,runFact,branchFact,derivation}){
@@ -355,9 +371,13 @@ const CapsFamily = (() => {
             // The recognized split BW rows use the class DN/Schedule table, not a
             // schedule selected from a later section or a different matrix layout.
             const compatible=m.dialect==='split-fittings/v1'?scheduleScope&&splitScheduleForFitting(scheduleScope,m):
-                m.dialect===splitReducingDialect?scheduleScope&&splitScheduleForReducing(scheduleScope,m):
+                standaloneReducing(m)?scheduleScope&&splitScheduleForReducing(scheduleScope,m):
                 ['fittings','reducing'].includes(family)?!scheduleScope?.dialect:true;
             const sch=compatible?schedule.get(d):null, bsch=branch===null?null:schedule.get(branch);
+            if(needsSchedule&&m.dialect===splitBranchDialect){
+                const absent=[['run',d,sch],['branch',branch,bsch]].filter(([, ,v])=>v?.length!==1||!scheduleToken(v[0].value));
+                if(absent.length){issue('No unique schedule in Word for '+absent.map(([end,dn])=>end+' DN '+dn).join(' and ')+'.');return;}
+            }
             if(needsSchedule&&(sch?.length!==1||branch!==null&&bsch?.length!==1||
                 m.dialect==='split-fittings/v1'&&!scheduleToken(sch[0].value)||
                 m.dialect===splitReducingDialect&&(!scheduleToken(sch[0].value)||!scheduleToken(bsch[0].value)))){
@@ -514,12 +534,14 @@ const CapsFamily = (() => {
                     const lo=val(row,pair?m.run:m.min), hi=val(row,pair?m.run:m.max);
                     const separator=val(row,pair?1:2);
                     if(!/^\d{10}$/.test(code)||![branch,lo,hi].every(dn)||+hi<+lo||
-                        (pair?!/^[x×]$/i.test(separator):separator!=='-')){
+                        (pair?!/^[x×]$/i.test(separator):m.dialect===splitBranchDialect?!/^[-\u2011]$/.test(separator):separator!=='-')){
                         issue('Invalid preserved MESC, separator, or branch/run DN values.');continue;
                     }
                     const expand=lo!==hi;
                     if(expand&&!selection.expandRanges){issue('Run range needs explicit expansion using the selected DN schedule table.');continue;}
-                    const runs=expand?[...schedule.keys()].filter(x=>+x>=+lo&&+x<=+hi).sort((a,b)=>+a-+b):[lo];
+                    const safeSeries=m.dialect===splitBranchDialect
+                        ?scheduleScope&&splitScheduleForReducing(scheduleScope,m)?listedSizes:new Map():schedule;
+                    const runs=expand?[...safeSeries.keys()].filter(x=>+x>=+lo&&+x<=+hi).sort((a,b)=>+a-+b):[lo];
                     if(!runs.length||expand&&(!runs.includes(lo)||!runs.includes(hi))){
                         issue('The selected DN series does not contain both run range endpoints.');continue;
                     }
@@ -527,10 +549,13 @@ const CapsFamily = (() => {
                         if(+branch>=+run){issue('Branch DN must be smaller than run DN for this reducing profile.');continue;}
                         emit({m,at:{...at,dn:+run,branchDn:+branch},d:run,branch,mesc:code,
                             matching:definitions.filter(x=>x.dialect===m.dialect&&x.short===d&&within(x,run)&&
-                                (m.dialect!==splitReducingDialect||m.definitionIds.includes(x.id)&&x.desc===splitReducingCodes[d])),codeFact,
+                                (!standaloneReducing(m)||m.definitionIds.includes(x.id))&&
+                                (m.dialect!==splitReducingDialect||x.desc===splitReducingCodes[d])),codeFact,
                             runFact:!expand?cell(row,pair?m.run:m.min)?.fact:null,branchFact:cell(row,m.branch)?.fact,
-                            derivation:{componentHeader:cell(grid[0],col)?.fact,...(m.dialect===splitReducingDialect?
-                                {dialect:m.dialect,scheduleTable:scheduleScope?.number??null}:{}),expandedDns:expand?schedule.get(run)?.map(witness=>witness.dnFact):null,
+                            derivation:{componentHeader:cell(grid[0],col)?.fact,...(standaloneReducing(m)?
+                                {dialect:m.dialect,scheduleTable:scheduleScope?.number??null}:{}),
+                                expandedDns:expand?(m.dialect===splitBranchDialect?[listedSizes.get(run)].filter(Boolean):
+                                    schedule.get(run)?.map(witness=>witness.dnFact)):null,
                                 runRange:pair?null:{min:cell(row,m.min)?.fact,max:cell(row,m.max)?.fact,
                                     expanded:expand,seriesTable:scheduleScope?.number??null}}});
                     }
