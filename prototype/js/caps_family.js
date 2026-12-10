@@ -209,12 +209,18 @@ const CapsFamily = (() => {
             }
         }
         if(matrices.pipe.some(m=>m.dialect==='split-pipe/v1')){
-            for(const schedule of standaloneSchedules)if(!schedules.some(s=>s.id===schedule.id))schedules.push(schedule);
+            const parents=new Map(tables.map(({table})=>[table.id,table.table.parentElement]));
+            for(const schedule of standaloneSchedules)if(!schedules.some(s=>s.id===schedule.id)){
+                const fittingMatrixIds=matrices.fittings.filter(m=>m.dialect==='split-fittings/v1'&&
+                    schedule.section===m.section&&schedule.number<m.headerTable&&parents.get(schedule.id)===parents.get(m.id))
+                    .map(m=>m.id);
+                schedules.push({...schedule,fittingMatrixIds});
+            }
         }
         return {tables:new Map(tables.map(t=>[t.table.id,t.rows])), matrices, contexts, schedules, discoveryIssues};
     }
     const splitScheduleForFitting=(schedule,matrix)=>schedule.dialect==='split-pipe/v1'&&
-        matrix.dialect==='split-fittings/v1'&&schedule.section===matrix.section&&schedule.number<matrix.headerTable;
+        matrix.dialect==='split-fittings/v1'&&schedule.fittingMatrixIds.includes(matrix.id);
     const schedulesFor=(discovery,family)=>discovery.schedules.filter(s=>!s.dialect||family==='pipe'||
         family==='fittings'&&discovery.matrices.fittings.some(m=>splitScheduleForFitting(s,m)));
     // Explicit 30-column profile uses the application's DN/NPS lookup without the legacy numeric fallback.
@@ -325,7 +331,8 @@ const CapsFamily = (() => {
             const compatible=m.dialect==='split-fittings/v1'?scheduleScope&&splitScheduleForFitting(scheduleScope,m):
                 family==='fittings'?!scheduleScope?.dialect:true;
             const sch=compatible?schedule.get(d):null, bsch=branch===null?null:schedule.get(branch);
-            if(needsSchedule&&(sch?.length!==1||branch!==null&&bsch?.length!==1)){
+            if(needsSchedule&&(sch?.length!==1||branch!==null&&bsch?.length!==1||
+                m.dialect==='split-fittings/v1'&&!/^[1-9]\d{0,2}S?$/i.test(sch[0].value))){
                 issue('No unique schedule for the run or branch DN in the selected table.');return;
             }
             if(!Object.hasOwn(npsByDn,d)||branch!==null&&!Object.hasOwn(npsByDn,branch)){

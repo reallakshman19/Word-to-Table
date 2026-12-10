@@ -19,7 +19,10 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
    const title=x=>row({text:x,span:4});
    const synthetic=[
     table(row('Test alloy','Plant'),row('Class no.','11000R1'),row('Revision letter','01'),row('ASME rating','Class 150'),row('Corrosion allowance','1 mm')),
-    table(row('DN','Schedule'),row('15','80'),row('20',['missing-schedule','fitting-missing-schedule'].includes(variant)?'':'40')),
+    ...(variant==='fitting-nested-schedule'
+      ?['<w:tbl><w:tr><w:tc><w:p/>'+table(row('DN','Schedule'),row('15','160'),row('20','160'))+'<w:p/></w:tc></w:tr></w:tbl>']
+      :[table(row('DN','Schedule'),row('15',variant==='fitting-placeholder'?'&#8211;':'80'),
+        row('20',['missing-schedule','fitting-missing-schedule'].includes(variant)?'':'40'))]),
     table(title('Pipe'),row('','','',''),row('PIPE','Pipe','DN 15','ASTM A106-B'),row('PIPE','Pipe','DN 20&#8209;25','ASTM A106&#8209;B')),
     table(title('Flanges'),row('','','',''),
      row('BLFL','Blind flange','DN 15&#8209;20','ASTM A182-F55'),
@@ -125,6 +128,18 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   for(const variant of ['fitting-gap','fitting-boundary','fitting-two-schedules'])assert.match(await fitting(variant),/0 exportable/);
   for(const variant of ['fitting-bad-suffix','fitting-missing-schedule','fitting-conflict'])
     assert.match(await fitting(variant),/1 exportable .*1 to review/);
+  assert.match(await fitting('fitting-placeholder'),/1 exportable .*1 to review/);
+  await p.getByRole('button',{name:'3. Audit',exact:true}).click();
+  await p.getByRole('button',{name:'2. HTML to CAPS',exact:true}).click();
+  await p.locator('#pipeline-search').fill('unique schedule');
+  assert.match(await p.locator('#pipeline-rows').innerText(),/Needs input.*unique schedule/s);
+  await p.locator('#pipeline-search').fill('');
+  assert.match(await fitting('fitting-nested-schedule'),/0 exportable/);
+  const nested=await p.evaluate(async()=>{
+    const x=WordPreservationUI.get(),s=await CapsExplicit.readSource(x.converted.html,x.report),d=CapsFamily.discover(s);
+    return [d.schedules.length,d.matrices.fittings.length,CapsFamily.schedulesFor(d,'fittings').length];
+  });
+  assert.deepEqual(nested,[1,1,0]);
   await open('missing-schedule');
   const batch=p.locator('#family-batch-results');
   await p.getByRole('button',{name:'Run all CAPS subtabs'}).click();
@@ -144,6 +159,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.equal(receipt.entries.find(x=>x.family==='pipe').result.issues.length,1);
   assert.ok(receipt.combined.accepted.every(row=>row.sources[0].at.table));
   await p.getByRole('button',{name:'3. Audit',exact:true}).click();
+  await p.getByRole('button',{name:'1. DOCX to HTML',exact:true}).click();
   const pipeline=p.locator('#pipeline-rows');
   assert.match(await pipeline.innerText(),/Not converted.*Word field instructions/s);
   await pipeline.getByRole('button',{name:'Open Word source audit',exact:true}).first().click();
