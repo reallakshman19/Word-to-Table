@@ -158,8 +158,9 @@
         if(!source){parent.append(make('p','Convert a Word document in Tab 1.'));return;}
         if(!selections.has(family))selections.set(family,initial(family));
         const selected=selections.get(family);
+        let resetRangePreview=()=>{};
         function invalidate(){
-            invalidateBatch();clearReview();
+            resetRangePreview();invalidateBatch();clearReview();
         }
         function clearReview(){
             results.delete(family);outputs.delete(family);review.replaceChildren();renderVerify();
@@ -170,7 +171,7 @@
             for(const t of items){
                 const x=make('input');x.type='checkbox';x.value=t.id;x.checked=selected[prop].includes(t.id);
                 const label=make('label');label.append(x,' Table '+t.number+' · '+t.section+' · '+t.title+(t.dns?' · '+t.dns.length+' DN columns':''));
-                x.onchange=()=>{selected[prop]=x.checked?[...selected[prop],t.id]:selected[prop].filter(i=>i!==t.id);invalidate();if(selected.compactBolt)renderEditor();};
+                x.onchange=()=>{selected[prop]=x.checked?[...selected[prop],t.id]:selected[prop].filter(i=>i!==t.id);invalidate();if(selected.compactBolt)renderEditor();if(family==='reducing')renderReducingHeaders(parent,selected);};
                 group.append(label);
                 const details=make('details');details.dataset.batchSourceTable=t.number;details.append(make('summary','Preview Table '+t.number+(t.headerTable&&t.dialect?' with DN header from Table '+t.headerTable:'')));
                 const matrix=make('table');
@@ -186,6 +187,7 @@
             }
             parent.append(group);
         }
+        if(family==='reducing')renderReducingHeaders(parent,selected);
         if(selected.compactBolt)renderCompactBolt(parent,selected,invalidate);
         scopes(CapsFamily.isBoltFamily(family)?CapsFamily.families[family].title+' source tables':family==='thermowell'?'Thermowell length and MESC tables':'MESC / DN matrices',discovery.matrices[family],'matrixIds');
         scopes(CapsFamily.isBoltFamily(family)?'Word studbolt definition and material':'Short name, size range and material',contextTables(family),'contextIds');
@@ -233,7 +235,55 @@
             const expand=make('input');expand.dataset.resolve='run-ranges';expand.type='checkbox';expand.checked=selected.expandRanges;
             const policy=make('label');policy.append(expand,' Expand run ranges using only the DNs listed in the selected schedule table');
             expand.onchange=()=>{selected.expandRanges=expand.checked;invalidate();};
-            parent.append(policy,make('p','Exact Run × Branch rows and point ranges do not need expansion. Ranges retain their original bounds in the audit.'));
+            const preview=make('button','Preview run-range expansion');preview.type='button';
+            preview.dataset.resolve='range-preview';
+            const detail=make('section');
+            detail.setAttribute('aria-label','Run-range comparison');
+            resetRangePreview=()=>{detail.replaceChildren();detail.hidden=true;preview.setAttribute('aria-expanded','false');};
+            resetRangePreview();
+            preview.onclick=()=>{
+                detail.hidden=false;preview.setAttribute('aria-expanded','true');
+                if(!source.classIdentity||!selected.matrixIds.length||!selected.scheduleId){
+                    detail.replaceChildren(make('p','A piping class, a selected matrix, and a Word DN schedule table are required for this preview.'));
+                    return;
+                }
+                const baseline=CapsFamily.map(source,discovery,family,{...selected,expandRanges:false},classInchesPlaces);
+                const expanded=CapsFamily.map(source,discovery,family,{...selected,expandRanges:true},classInchesPlaces);
+                const before=new Set(baseline.accepted.map(r=>r.key)), after=new Set(expanded.accepted.map(r=>r.key));
+                const added=expanded.accepted.filter(r=>!before.has(r.key)), removed=baseline.accepted.filter(r=>!after.has(r.key));
+                const ranges=baseline.issues.filter(r=>r.reason.startsWith('Run range needs explicit expansion')).length;
+                const summary=make('p',ranges+' source range entries. '+baseline.accepted.length+' without expansion; '+
+                    expanded.accepted.length+' with expansion. '+added.length+' added, '+removed.length+' removed.');
+                summary.setAttribute('role','status');detail.replaceChildren(summary);
+                const classNotes=expanded.issues.filter(r=>r.scope==='class');
+                if(classNotes.length)detail.append(make('p',classNotes.map(r=>r.reason).join(' ')));
+                if(removed.length)detail.append(make('p','Some otherwise exportable rows are lost when ranges are enabled. Review the new mapping issues before export.'));
+                const missing=expanded.branchScheduleNeeds.filter(g=>!g.input);
+                if(missing.length){
+                    const active=missing.filter(g=>g.rows.some(r=>!r.expanded)).length;
+                    const audit=make('button','Review branch schedule evidence');audit.type='button';
+                    audit.onclick=()=>{openPage('verify');el('branch-schedule-form')?.querySelector('input')?.focus();};
+                    detail.append(make('p',missing.length+' branch schedule inputs still need evidence; '+active+
+                        ' affect direct rows even without expansion.'),audit);
+                }
+                if(added.length||removed.length){
+                    const rows=make('details'),list=make('ul');
+                    rows.append(make('summary','Compare changed rows'));
+                    for(const [label,items] of [['Added',added],['Removed',removed]]){
+                        for(const r of items){
+                            const item=make('li',label+': '+r.cells[6]+' · Run DN '+r.at.dn+' × branch DN '+r.at.branchDn+
+                                ' · Word Table '+r.at.table+', row '+r.at.row+', column '+r.at.column);
+                            wordLink(item,r.fields.find(f=>f.index===26)?.sources[0]);list.append(item);
+                        }
+                    }
+                    rows.append(list);detail.append(rows);
+                }
+                if(ranges&&!selected.expandRanges){
+                    const apply=make('button','Enable run-range expansion');apply.type='button';
+                    apply.onclick=()=>{expand.checked=true;expand.onchange();expand.focus();};detail.append(apply);
+                }
+            };
+            parent.append(preview,detail,policy,make('p','Exact Run x Branch rows and point ranges do not need expansion. Ranges retain their original bounds in the audit.'));
         }
         const precision=make('select'), pl=make('label','Corrosion allowance in inches ');
         const precisionPanel=make('div'), precisionStatus=make('p');
@@ -267,7 +317,7 @@
             const next=precision.value===''?null:+precision.value;
             if(next===classInchesPlaces)return;
             const staleCount=results.size-Number(results.has(family));
-            classInchesPlaces=next;invalidateBatch();
+            classInchesPlaces=next;resetRangePreview();invalidateBatch();
             results.clear();outputs.clear();renderVerify();
             updatePrecisionStatus(staleCount);runReview();
         };
@@ -519,7 +569,7 @@
         const targetFor=(family,kind)=>{
             if(kind==='Branch schedules')return goAudit(()=>el('branch-schedule-form')?.querySelector('input'));
             if(kind==='Corrosion precision')return reviewFamily(family,null,'[id="family-precision"]');
-            if(kind==='Run-range expansion')return reviewFamily(family,null,'[data-resolve="run-ranges"]');
+            if(kind==='Run-range expansion')return reviewFamily(family,null,'[data-resolve="range-preview"]');
             if(kind==='Schedule table')return reviewFamily(family,null,'[data-resolve="schedule"]');
             if(kind==='Boltset variant codes')return reviewFamily(family,null,'[data-resolve="bolt-code"]');
             if(kind==='Word studbolt definition')return reviewFamily(family,null,'[data-resolve="bolt-profile"] input');
@@ -746,6 +796,28 @@
         };
         node.append(b);
     };
+    function renderReducingHeaders(parent,selected){
+        let panel=parent.querySelector('[data-reducing-headers]');
+        if(!panel){
+            panel=make('section');panel.dataset.reducingHeaders='';parent.prepend(panel);
+        }
+        const matrices=discovery.matrices.reducing.filter(m=>selected.matrixIds.includes(m.id));
+        panel.replaceChildren(make('h4','Detected from Word'),make('p',matrices.length?
+            'Recognized layouts fill the column mapping. Change the included tables below if needed.':
+            'No supported matrix selected. Columns are not guessed.'));
+        if(!matrices.length)return;
+        const list=make('ul');
+        const letter=n=>{let label='';for(let i=n+1;i>0;i=Math.floor((i-1)/26))label=String.fromCharCode(65+(i-1)%26)+label;return label;};
+        for(const m of matrices){
+            const cols=m.kind==='pair'?[['Run DN',m.run],['Branch DN',m.branch]]:
+                [['Branch DN',m.branch],['Run min DN',m.min],['Run max DN',m.max]];
+            const item=make('li','Table '+m.number+' · '+cols.map(([name,i])=>name+' '+letter(i)).join(' · ')+
+                ' · MESC: '+m.components.map((name,i)=>name+' '+letter(m.first+i)).join(', '));
+            const header=discovery.tables.get(m.id)?.[0]?.[cols[0][1]];
+            wordLink(item,header?.headingFact??header?.fact,'Open Word header for Table '+m.number);list.append(item);
+        }
+        panel.append(list);
+    }
     function renderBranchSchedules(){
         const host=el('pipeline-branch-schedules');
         host.hidden=true;host.replaceChildren();
@@ -775,6 +847,16 @@
                 (n?' ('+n+' only with run-range expansion)':'')+' | Blank schedule: Word Table '+g.table+
                 ', row '+g.row+', column 2.');
             wordLink(evidence,g.blankCell,'Open blank Word schedule cell');box.append(evidence);
+            const affected=make('details'),list=make('ul');
+            affected.append(make('summary','Show affected Word rows'));
+            for(const r of g.rows){
+                const row=make('li','Run DN '+r.at.dn+' × branch DN '+g.dn+' · Table '+r.at.table+
+                    ', row '+r.at.row+', column '+r.at.column+(r.expanded?' (range only)':''));
+                const fact=[...discovery.matrices.reducing].filter(m=>m.number===r.at.table&&selected.matrixIds.includes(m.id))
+                    .map(m=>discovery.tables.get(m.id)?.[r.at.row-1]?.[r.at.column-1]?.fact).find(f=>f?.id);
+                wordLink(row,fact);list.append(row);
+            }
+            affected.append(list);box.append(affected);
             const schedule=make('input');schedule.type='text';schedule.maxLength=4;schedule.size=7;
             schedule.value=g.input?.value??'';
             const reference=make('input');reference.type='text';reference.maxLength=240;reference.size=35;
