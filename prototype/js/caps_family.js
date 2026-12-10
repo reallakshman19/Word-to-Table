@@ -319,11 +319,6 @@ const CapsFamily = (() => {
                         !/^(?:[1-9]\d*|(?:[1-9]\d*)?[¼½¾⅛⅜⅝⅞])$/.test(diameter)){
                         issue('Pipe NPS or literal inch diameter is not supported by this profile.');continue;
                     }
-                    if(!inch){
-                        issue(normalize(specified)?'Invalid nominal inch length input for '+mm+' mm.':
-                            'Nominal inch length is not supported for '+mm+' mm. Enter an approved equivalent or leave this row unexported.');
-                        continue;
-                    }
                     if(!boltCode(assigned)||!codeUnique||!boltCode(part)||materialDefs.length!==1){
                         issue(!boltCode(assigned)||!codeUnique?'Enter a unique CAPS variant code for this Word title.':
                             'Enter the exact Word studbolt short name with a unique definition and material.');continue;
@@ -340,8 +335,9 @@ const CapsFamily = (() => {
                     rows.push({key,cells,at,context:{table:x.table,row:x.i+1,section:m.section},direct,derived:{
                         title:m.titleFact,titleTable:m.titleTable,headerTable:m.headerTable,headers:m.headers,
                         variantCode:{value:assigned,authority:'user profile'},boltLengthIn:{value:inch,
-                            rule:fromLookup?'XYCapsDefaults nominal bolt length lookup':'explicit class profile nominal bolt length',
-                            ...(!fromLookup?{input:specified,authority:'user profile'}:{}),
+                            status:inch?'resolved':normalize(specified)?'invalid-input':'not-supplied',
+                            rule:fromLookup?'XYCapsDefaults nominal bolt length lookup':inch?'explicit class profile nominal bolt length':null,
+                            ...(!fromLookup&&specified?{input:specified,authority:'user profile'}:{}),
                             millimetres:row[4].fact},npsRule:'family-profile-dn-nps/v1',
                         rating:rating.source,corrosion:corrosion.source,inchesPlaces}});
                 }

@@ -43,7 +43,7 @@ const CapsFamilyVerify = (() => {
             if(!expected.has(k))expected.set(k,[]);
             expected.get(k).push(row);
         }
-        const missing=[], extra=[], conflicts=[], materialNotation=[], unresolvedOptional=new Map(), revisionDifferences=new Map();
+        const missing=[], extra=[], conflicts=[], materialNotation=[], unresolvedBoltLength=[], unresolvedOptional=new Map(), revisionDifferences=new Map();
         let matched=0;
         for(const [k,items] of expected){
             const actual=local.get(k);
@@ -63,6 +63,10 @@ const CapsFamilyVerify = (() => {
                     return;
                 }
                 if(i===5){revisionDifferences.set(b,(revisionDifferences.get(b)||0)+1);return;}
+                if(i===24&&CapsFamily.isBoltFamily(result.family)&&!a&&b){
+                    unresolvedBoltLength.push({key:k,referenceRow:row.number,at:actual.at,lengthMm:actual.cells[23],reference:b});
+                    return;
+                }
                 if(!a&&optional.has(i)){unresolvedOptional.set(headings[i],(unresolvedOptional.get(headings[i])||0)+1);return;}
                 differences.push({field:headings[i],source:a,reference:b});
             });
@@ -70,7 +74,7 @@ const CapsFamilyVerify = (() => {
         }
         for(const [k,r] of local)if(!expected.has(k))extra.push({key:k,at:r.at});
         return {matched,missing,extra,conflicts,invalid,otherScope,...(result.family==='misc'?{otherScopeKinds,unclassified}:{}),
-            ...(classMapping?{classMapping}:{}),...(materialNotation.length?{materialNotation}:{}),
+            ...(unresolvedBoltLength.length?{unresolvedBoltLength}:{}),...(classMapping?{classMapping}:{}),...(materialNotation.length?{materialNotation}:{}),
             revisionDifferences:Object.fromEntries(revisionDifferences),unresolvedOptional:Object.fromEntries(unresolvedOptional)};
     }
     async function read(file){

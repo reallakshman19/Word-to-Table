@@ -166,7 +166,7 @@
                 const lengths=make('details');lengths.append(make('summary','Nominal bolt lengths to complete ('+missingLengths.length+')'));
                 const fields=make('fieldset');
                 fields.append(make('legend','Approved inch lengths for this Word revision'),make('p',
-                    'Shared by coated and standard boltsets. Enter the nominal inch length from your approved source (for example, 12 1/2). Blank entries stay unexported; the workbook does not fill them.'));
+                    'Shared by coated and standard boltsets. Enter the nominal inch length from your approved source (for example, 12 1/2). These inputs fill column Y only. Without a valid value, Y stays blank; diameter (W) and length in mm (X) still export directly from Word.'));
                 for(const [mm,count] of missingLengths){
                     const title=make('label','Nominal inch length for '+mm+' mm '),box=make('input');
                     box.type='text';box.maxLength=12;box.value=classBoltLengths[mm]??'';
@@ -250,6 +250,19 @@
             const unlisted=result.excluded.filter(r=>r.code==='no-mesc-listed').length;
             review.replaceChildren(make('h4',result.accepted.length+' exportable · '+result.issues.length+' to review · '+
                 (result.excluded.length-unlisted)+' not applicable'+(unlisted?' · '+unlisted+' blank cells with no MESC':'')));
+            if(CapsFamily.isBoltFamily(family)){
+                const incomplete=result.accepted.filter(r=>!r.cells[24]);
+                if(incomplete.length){
+                    const details=make('details'), list=make('ul');
+                    details.append(make('summary',incomplete.length+' CSV rows with Bolt length (in) blank (column Y)'));
+                    for(const r of incomplete){
+                        const invalid=r.derived.boltLengthIn.status==='invalid-input';
+                        list.append(make('li','Table '+r.at.table+', row '+r.at.row+', '+r.cells[23]+' mm: '+
+                            (invalid?'Invalid nominal inch length input.':'No nominal inch length supplied.')));
+                    }
+                    details.append(list);review.append(details);
+                }
+            }
             const waiting=result.waitingForClass.length;
             if(waiting)review.append(make('p',waiting+' otherwise mapped '+(waiting===1?'row is':'rows are')+
                 ' waiting for the piping-class settings above.'));
@@ -323,6 +336,11 @@
             for(const [rev,count] of Object.entries(match.revisionDifferences))
                 node.append(make('p','Revision differs: DOCX '+r.revision+' vs reference '+rev+' ('+count+' matched rows). Source revision is retained.'));
             const notes=make('ul');
+            if(match.unresolvedBoltLength?.length){
+                node.append(make('p',match.unresolvedBoltLength.length+' matched by key but not fully verified: Bolt length (in) is blank in the CSV and present in the workbook.'));
+                for(const r of match.unresolvedBoltLength)notes.append(make('li','Reference row '+r.referenceRow+
+                    ': nominal inch length unavailable for '+r.lengthMm+' mm; workbook lists '+r.reference+'.'));
+            }
             if(match.materialNotation?.length){
                 node.append(make('p',match.materialNotation.length+' ASTM A106 grade spelling differences only. The CSV retains the Word spelling.'));
                 for(const r of match.materialNotation)notes.append(make('li','Reference row '+r.referenceRow+': '+r.source+' / '+r.reference+' (same grade)'));
