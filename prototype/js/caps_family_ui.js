@@ -16,7 +16,7 @@
         '<button type="button" id="family-next" disabled>Continue to HTML → CAPS</button>'+
         '<p id="family-source-status" role="status"></p><div id="family-audit"></div></section>'+
         '<section id="family-caps" aria-label="HTML to CAPS" hidden>'+
-        '<div class="family-batch"><button type="button" id="family-batch-run" disabled><span aria-hidden="true">&#9654; </span>Run all CAPS subtabs</button>'+
+        '<div id="family-export-policy"></div><div class="family-batch"><button type="button" id="family-batch-run" disabled><span aria-hidden="true">&#9654; </span>Run all CAPS subtabs</button>'+
         '<p id="family-batch-status" role="status">Convert a Word document in Step 1 first.</p>'+
         '<div id="family-batch-results"></div></div>'+
         '<div class="family-grid"><nav aria-label="Component families" class="family-links">'+
@@ -79,6 +79,7 @@
     let source=null, currentRun=null, discovery=null, reference=null, referenceNonce=0, conversionNonce=0;
     let activeFamily='pipe', selections=new Map(), results=new Map(), outputs=new Map();
     let classInchesPlaces=null,classBoltLengths={}, batchEpoch=0, batch=null, previousBatch=null, branchReview=null;
+    let policy=CapsFamily.exportPolicy();
     let pipelineStage='word',pipelineOffset=0,pipelineCache=null,pipelineVersion=0,pipelineAdmissionError=null;
     const make=(tag,text)=>{
         const n=document.createElement(tag);if(text!=null)n.textContent=text;
@@ -99,7 +100,7 @@
     el('family-next').onclick=()=>openPage('caps');
     function clearSource(){
         ++conversionNonce;++referenceNonce;
-        source=currentRun=discovery=reference=null;pipelineAdmissionError=null;classInchesPlaces=null;classBoltLengths={};selections=new Map();results=new Map();outputs=new Map();
+        source=currentRun=discovery=reference=null;pipelineAdmissionError=null;classInchesPlaces=null;classBoltLengths={};policy=CapsFamily.exportPolicy();selections=new Map();results=new Map();outputs=new Map();
         el('family-reference').value='';el('family-reference-status').textContent='';el('family-reference-class').replaceChildren();
         el('family-next').disabled=true;invalidateBatch();renderEditor();renderVerify();
         el('family-source-status').textContent=WordPreservationUI.selected()?.name||'Choose a DOCX to begin.';
@@ -147,7 +148,66 @@
             expandRanges:false,...(CapsFamily.isBoltFamily(family)?{boltCodes:{},studboltCode:compact?.definitions.length===1?compact.definitions[0].code:'',
                 boltLengths:classBoltLengths,...(compact?.variants.length?{compactBolt:{codes:{},lengths:{},labels:{},evidence:{},touched:{},consolidate:false}}:{})}:{})};
     }
-    function renderEditor(){
+    function renderExportPolicy(){
+        const panel=el('family-export-policy');
+        panel.replaceChildren();if(!source)return;
+        const details=make('details'), summary=make('summary');
+        const updateLabel=()=>summary.textContent='CAPS export policy · '+policy.version+' · '+(policy.nominalLookup?
+            'nominal bolt lookup enabled':'nominal bolt lookup off');
+        updateLabel();details.append(summary,make('p','Applies to each family CSV and the combined CSV. Word-sourced values are not overwritten.'));
+        const changed=()=>{
+            updateLabel();results.clear();outputs.clear();previousBatch=null;branchReview=null;
+            invalidateBatch();renderEditor(false);renderVerify();
+        };
+        const checkbox=(label,value,edit)=>{
+            const wrap=make('label'), input=make('input');input.type='checkbox';input.checked=value;
+            input.onchange=()=>{edit(input.checked);changed();};wrap.append(input,document.createTextNode(' '+label));
+            const paragraph=make('p');paragraph.append(wrap);details.append(paragraph);
+        };
+        checkbox('Include CAPS component group codes',policy.includeGroup,v=>policy.includeGroup=v);
+        checkbox('Use built-in nominal bolt lengths (column Y)',policy.nominalLookup,v=>policy.nominalLookup=v);
+        const rules=make('details');rules.append(make('summary','Inspect DN/NPS, group and schedule rules'),
+            make('p','DN from Word is converted by the versioned DN/NPS table. Unmapped DN is held.'),
+            make('p',Object.entries(CapsFamily.npsByDn).map(([dn,nps])=>dn+' -> '+nps).join(' · ')),
+            make('p',Object.values(CapsFamily.families).map(v=>v.title+' = '+v.group).join(' · ')),
+            make('p','Pipe requires its Word schedule. Valves and thermowells have no schedule. Flanges, fittings, miscellaneous and reducing fittings use the recognized component and layout rules; where required, an unresolved schedule is not invented. Standard and coated boltsets use their own Word dimensions.'));
+        details.append(rules);
+        const lengths=CapsFamily.missingBoltLengths(discovery,true);
+        if(lengths.length){
+            const list=make('details');list.append(make('summary','Review nominal bolt lengths ('+lengths.length+' sizes)'),
+                make('p','Only column Y changes here. Override requires an inch length and its reference. A blank choice never falls back to the lookup.'));
+            for(const [mm,count] of lengths){
+                const row=make('fieldset'), known=CapsFamily.nominalBoltLengths[mm];
+                row.append(make('legend',mm+' mm · '+count+' Word rows · '+(known?'built-in '+known+' in':'no built-in value')));
+                const sel=make('select'), caption=make('label','Nominal decision for '+mm+' mm ');
+                sel.setAttribute('aria-label','Nominal decision for '+mm+' mm');
+                for(const [v,t] of [['','Use class policy or existing profile'],['blank','Leave blank'],['override','Override with reference']]){
+                    const o=make('option',t);o.value=v;sel.append(o);
+                }
+                caption.append(sel);row.append(caption);
+                const old=policy.nominalDecisions[mm]??{};sel.value=old.mode??'';
+                const value=make('input'), ref=make('input'), inputs=make('div');
+                const append=(title,input,max,initial)=>{
+                    const label=make('label',title+' ');input.type='text';input.maxLength=max;
+                    input.value=initial??'';label.append(input);inputs.append(label);
+                };
+                append('Override inches for '+mm+' mm',value,12,old.value);
+                append('Override reference for '+mm+' mm',ref,240,old.reference);
+                const save=()=>{
+                    inputs.hidden=sel.value!=='override';
+                    if(sel.value)policy.nominalDecisions[mm]={mode:sel.value,...(sel.value==='override'?{value:value.value.trim(),reference:ref.value.trim()}:{})};
+                    else delete policy.nominalDecisions[mm];
+                    changed();
+                };
+                inputs.hidden=sel.value!=='override';sel.onchange=value.oninput=ref.oninput=save;
+                row.append(inputs);list.append(row);
+            }
+            details.append(list);
+        }
+        panel.append(details);
+    }
+    function renderEditor(refreshPolicy=true){
+        if(refreshPolicy)renderExportPolicy();
         const family=activeFamily, nav=root.querySelectorAll('[data-caps-family]');
         for(const b of nav)b.setAttribute('aria-pressed',String(b.dataset.capsFamily===family));
         el('family-heading').textContent=[...nav].find(b=>b.dataset.capsFamily===family)?.textContent??'';
@@ -261,8 +321,8 @@
                     detail.replaceChildren(make('p','A piping class, a selected matrix, and a Word DN schedule table are required for this preview.'));
                     return;
                 }
-                const baseline=CapsFamily.map(source,discovery,family,{...selected,expandRanges:false},classInchesPlaces);
-                const expanded=CapsFamily.map(source,discovery,family,{...selected,expandRanges:true},classInchesPlaces);
+                const baseline=CapsFamily.map(source,discovery,family,{...selected,expandRanges:false},classInchesPlaces,policy);
+                const expanded=CapsFamily.map(source,discovery,family,{...selected,expandRanges:true},classInchesPlaces,policy);
                 const before=new Set(baseline.accepted.map(r=>r.key)), after=new Set(expanded.accepted.map(r=>r.key));
                 const added=expanded.accepted.filter(r=>!before.has(r.key)), removed=baseline.accepted.filter(r=>!after.has(r.key));
                 const ranges=baseline.issues.filter(r=>r.reason.startsWith('Run range needs explicit expansion')).length;
@@ -363,9 +423,9 @@
                     const details=make('details'), list=make('ul');
                     details.append(make('summary',incomplete.length+' CSV rows with Bolt length (in) blank (column Y)'));
                     for(const r of incomplete){
-                        const invalid=r.derived.boltLengthIn.status==='invalid-input';
+                        const nominalState=r.derived.boltLengthIn.status;
                         list.append(make('li','Table '+r.at.table+', row '+r.at.row+', '+r.cells[23]+' mm: '+
-                            (invalid?'Invalid nominal inch length input.':'No nominal inch length supplied.')));
+                            (nominalState==='invalid-input'?'Invalid nominal inch length input.':nominalState==='left-blank'?'Explicitly left blank.':nominalState==='lookup-not-selected'?'Built-in nominal lookup not selected.':'No nominal inch length supplied.')));
                     }
                     details.append(list);review.append(details);
                 }
@@ -490,7 +550,7 @@
         function runReview(){
             clearReview();msg.textContent='';
             try{
-                const result=CapsFamily.map(source,discovery,family,structuredClone(selected),classInchesPlaces);
+                const result=CapsFamily.map(source,discovery,family,structuredClone(selected),classInchesPlaces,structuredClone(policy));
                 results.set(family,result);renderReview(result);renderVerify();
             }catch(error){msg.textContent=error.message;}
         }
@@ -501,28 +561,27 @@
     }
 
     function renderLap(parent,selected){
-        const revision=make('input'), revisionLabel=make('label','CAPS export revision '), group=make('input'),
-            groupLabel=make('label',' Include optional component group FL'), controls=make('div'), preview=make('div');
+        const revision=make('input'), revisionLabel=make('label','CAPS export revision '),
+            controls=make('div'), preview=make('div');
         controls.className='pipeline-controls';preview.className='family-review';
         revision.setAttribute('aria-label','CAPS export revision');
         revision.value=selected.lapRevision??source.classIdentity?.classRevision??'';
         revision.maxLength=20;
         revisionLabel.append(revision);
-        group.type='checkbox';group.checked=selected.lapGroup===true;groupLabel.prepend(group);
         const precision=make('select'), precisionLabel=make('label','Corrosion allowance inch precision ');
         for(const value of ['',...CapsFamily.inchPrecisions]){
             const option=make('option',value===''?'Exact only':String(value));option.value=value;precision.append(option);
         }
         precision.value=classInchesPlaces??'';precisionLabel.append(precision);
-        controls.append(revisionLabel,groupLabel,precisionLabel);
-        parent.append(make('p','Review the Word item and its table header. A connection DN is a suggestion until you confirm it. Quantity is shown for traceability and is not exported.'),
+        controls.append(revisionLabel,precisionLabel);
+        parent.append(make('p','Review the Word item and its table header. A connection DN is a suggestion until you confirm it. Quantity is shown for traceability and is not exported. The optional FL group uses the shared CAPS export policy above.'),
             controls);
         if(!discovery.lapCandidates.length)parent.append(make('p','No Lap Joint Flange item rows found in supported Word tables.'));
         const status=make('p');status.setAttribute('role','status');
         function result(){
             results.delete('lap');preview.replaceChildren();status.textContent='';
             try{
-                const r=CapsFamily.map(source,discovery,'lap',structuredClone(selected),classInchesPlaces);
+                const r=CapsFamily.map(source,discovery,'lap',structuredClone(selected),classInchesPlaces,structuredClone(policy));
                 results.set('lap',r);
                 preview.append(make('h4','CAPS preview: '+r.accepted.length+' exportable · '+(r.issues.length+r.waitingForClass.length)+' to review'));
                 if(source.classIdentity?.classRevision!==r.revision)
@@ -558,7 +617,6 @@
         const changed=()=>{outputs.delete('lap');invalidateBatch();result();};
         precision.onchange=()=>{classInchesPlaces=precision.value===''?null:+precision.value;results.clear();outputs.clear();changed();};
         revision.oninput=()=>{selected.lapRevision=revision.value;changed();};
-        group.onchange=()=>{selected.lapGroup=group.checked;changed();};
         for(const g of discovery.lapCandidates){
             const box=make('section'), evidence=make('ul'), footer=make('p');
             box.className='family-review';
@@ -888,6 +946,7 @@
     batchRun.onclick=async()=>{
         if(!source||batchRun.disabled)return;
         const epoch=++batchEpoch, currentSource=source, currentDiscovery=discovery, inches=classInchesPlaces;
+        const currentPolicy=structuredClone(policy);
         const prior=previousBatch?.source===currentSource&&previousBatch.inches===inches?previousBatch.entries:new Map();
         const nextCache=new Map();
         let rechecked=0,reused=0;
@@ -915,7 +974,7 @@
                     keep({...entry,state:'absent',message:'No matrix matched this subtab’s supported layouts.'});continue;
                 }
                 try{
-                    const result=CapsFamily.map(currentSource,currentDiscovery,family,selection,inches);
+                    const result=CapsFamily.map(currentSource,currentDiscovery,family,selection,inches,currentPolicy);
                     // A serialization failure stays local to this family; other valid exports survive.
                     if(family==='lap'&&result.revision!==currentSource.classIdentity?.classRevision){
                         keep({...entry,state:'review',message:'Lap Joint export revision differs from the Word revision used for this batch. Download its separate CSV.'});continue;
@@ -933,7 +992,7 @@
             const combined=CapsFamily.consolidate(entries);
             batch={schema:'caps-family-batch/v1',classId:currentSource.classIdentity?.classId??null,
                 revision:currentSource.classIdentity?.classRevision??null,wordSha:currentSource.revision,
-                htmlSha:currentSource.htmlSha256,inchesPlaces:inches,entries,combined,rechecked,reused,
+                htmlSha:currentSource.htmlSha256,inchesPlaces:inches,exportPolicy:currentPolicy,entries,combined,rechecked,reused,
                 partial:!!(combined.conflicts.length||entries.some(x=>!['ready','absent','empty'].includes(x.state)))};
             previousBatch={source:currentSource,inches,entries:nextCache};renderBatch();renderVerify();
         }catch(error){batchStatus.textContent=error.message;}
@@ -995,10 +1054,10 @@
             m=>m.dialect==='split-branch-ranges/v1'))return;
         const selected=selections.get('reducing')??initial('reducing');
         // List all available resolutions, without changing the user's range expansion setting.
-        const signature=JSON.stringify([selected,classInchesPlaces]);
+        const signature=JSON.stringify([selected,classInchesPlaces,policy]);
         if(branchReview?.source!==source||branchReview.signature!==signature)
             branchReview={source,signature,groups:CapsFamily.map(source,discovery,'reducing',
-                {...selected,expandRanges:true},classInchesPlaces).branchScheduleNeeds};
+                {...selected,expandRanges:true},classInchesPlaces,policy).branchScheduleNeeds};
         const groups=[...branchReview.groups];
         if(!groups.length)return;
         const form=make('form');form.id='branch-schedule-form';
@@ -1257,7 +1316,7 @@
     el('family-download-receipt').onclick=()=>{
         if(!source||!results.size)return;
         const receipt={schema:'caps-family-trace/v1',wordSha:source.revision,htmlSha:source.htmlSha256,
-            referenceSha:reference?.sha256??null,referenceProfile:reference?.profile??null,families:Object.fromEntries(results),outputs:Object.fromEntries(outputs),
+            exportPolicy:structuredClone(policy),referenceSha:reference?.sha256??null,referenceProfile:reference?.profile??null,families:Object.fromEntries(results),outputs:Object.fromEntries(outputs),
             comparison:comparison(),crossFamilyDuplicateKeys:renderVerify()};
         download('CAPS-family-audit.json',JSON.stringify(receipt,null,2),'application/json');
     };

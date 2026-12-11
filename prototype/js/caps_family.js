@@ -69,6 +69,28 @@ const CapsFamily = (() => {
         const match=/^(?:([1-9]\d{0,3}) )?([1-7]\/[248])$/.exec(s);
         return match&&Object.hasOwn(inchGlyphs,match[2])?(match[1]??'')+inchGlyphs[match[2]]:null;
     }
+    const policyVersion='caps-family-30/v1';
+    function exportPolicy(input){
+        return {version:policyVersion,includeGroup:input?.includeGroup!==false,
+            nominalLookup:input?.nominalLookup===true,nominalDecisions:input?.nominalDecisions??{}};
+    }
+    function resolveNominal(mm,policy,explicit){
+        const decision=Object.hasOwn(policy.nominalDecisions,mm)?policy.nominalDecisions[mm]:null;
+        const preset=Object.hasOwn(nominalBoltLengths,mm)?nominalBoltLengths[mm]:null;
+        if(decision?.mode==='blank')return {value:null,status:'left-blank',rule:'Explicitly left blank'};
+        const override=decision?.mode==='override';
+        const chosen=override?normalize(decision.value):normalize(explicit);
+        const reference=override?normalize(decision.reference):null;
+        if(override||chosen){
+            const value=(!override||reference&&reference.length<=240)?explicitInches(chosen):null;
+            return {value,status:value?'resolved':'invalid-input',rule:value?(override?'Referenced nominal bolt length override':
+                'User-supplied nominal bolt length'):'Invalid nominal inch length input',
+                input:chosen,authority:'user profile',...(override?{reference}:{})};
+        }
+        if(policy.nominalLookup&&preset)return {value:preset,status:'resolved',preset:true,
+            rule:'Versioned nominal bolt length lookup'};
+        return {value:null,status:preset?'lookup-not-selected':'not-supplied',rule:'Nominal inch length not supplied'};
+    }
     const validBoltRow=row=>row.length===6&&[0,1,4].every(i=>dn(val(row,i)))&&val(row,3).toLowerCase()==='x'&&/^\d{10}$/.test(val(row,5));
     const boltInch=value=>explicitInches(normalize(value).replace(/\s*\/\s*/g,'/'));
     const compactDefinition=r=>r.length===4&&boltCode(val(r,0))&&/^Studbolt with nuts$/i.test(val(r,1))&&
@@ -90,12 +112,12 @@ const CapsFamily = (() => {
         }
         return {variants,definitions:[...defs.values()]};
     }
-    function missingBoltLengths(discovery){
+    function missingBoltLengths(discovery,includeKnown=false){
         const result=new Map();
         for(const family of ['coated','standard'])for(const m of discovery.matrices[family]){
             for(const row of discovery.tables.get(m.id).slice(m.start)){
                 const mm=val(row,4);
-                if(validBoltRow(row)&&!Object.hasOwn(nominalBoltLengths,mm))result.set(mm,(result.get(mm)??0)+1);
+                if(validBoltRow(row)&&(includeKnown||!Object.hasOwn(nominalBoltLengths,mm)))result.set(mm,(result.get(mm)??0)+1);
             }
         }
         return [...result].sort(([a],[b])=>+a-+b);
@@ -497,11 +519,11 @@ const CapsFamily = (() => {
             field(cells,3,'Corrosion allowance converted to inches at the selected precision',[corrosion.source]),
             field(cells,4,'Numeric rating from the Word class rating',[rating.source]),
             field(cells,5,'Word class revision',[identity.sources.classRevision],'source'),
-            field(cells,11,'Component family export rule',[],'rule')
+            ...(cells[11]==null?[]:[field(cells,11,'Component family export rule',[],'rule')])
         ];
     }
 
-    function mapLap(source,discovery,selection,inchesPlaces,settings) {
+    function mapLap(source,discovery,selection,inchesPlaces,policy) {
         const identity=source.classIdentity;
         if(!identity)throw Error('Word does not identify one piping class and revision.');
         const mat=cell(discovery.tables.get(identity.tableId)?.[0],0);
@@ -529,9 +551,8 @@ const CapsFamily = (() => {
             const x=g.definition, key=rowKey('lap',x.short,d,null,g.mesc);
             if(missing.length){waitingForClass.push({at,key,source:use.codeFact});continue;}
             const out=Array(30).fill(null);
-            const includeGroup=typeof settings?.includeGroup==='boolean'?settings.includeGroup:selection.lapGroup===true;
             const values={0:identity.classId,1:classMaterial,2:Number(corrosion.sourceMm),3:corrosion.outputInches,
-                4:rating.rating,5:revision,6:x.short,9:use.name,11:includeGroup?'FL':null,
+                4:rating.rating,5:revision,6:x.short,9:use.name,11:policy.includeGroup?families.lap.group:null,
                 12:Number(d),13:npsByDn[d],26:g.mesc,28:x.mat};
             for(const [index,value] of Object.entries(values))out[index]=value;
             const sizeFacts=g.sourceDn||confirmed?g.dnFacts:[];
@@ -553,11 +574,13 @@ const CapsFamily = (() => {
                     wordRevision:identity.classRevision}});
         }
         return {family:'lap',columns,accepted,issues,excluded,waitingForClass,corrosion,revision,
-            classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,selection:{...selection,inchesPlaces}};
+            classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,selection:{...selection,inchesPlaces},profile:policyVersion,exportPolicy:policy};
     }
 
     function map(source, discovery, family, selection, inchesPlaces, settings) {
-        if(family==='lap')return mapLap(source,discovery,selection,inchesPlaces,settings);
+        const policy=exportPolicy(settings);
+        if(family==='lap')return mapLap(source,discovery,selection,inchesPlaces,policy);
+        const group=policy.includeGroup?families[family]?.group:null;
         const traits=families[family];
         if(!traits)throw Error('This family does not yet have a source mapping.');
         const identity=source.classIdentity;
@@ -692,7 +715,7 @@ const CapsFamily = (() => {
             const preserveMaterial=family==='valves'||family==='misc'||family==='thermowell';
             const material=preserveMaterial?x.from[3].text:x.mat;
             const output=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
-                x.short,null,null,description,null,traits.group,+d,npsByDn[d],branch===null?null:+branch,
+                x.short,null,null,description,null,group,+d,npsByDn[d],branch===null?null:+branch,
                 branch===null?null:npsByDn[branch],sv,sv,bv,bv,null,null,null,null,null,null,mesc,null,material,null];
             const direct=[identity.sources.classId,identity.sources.classRevision,materialCell.headingFact,
                 x.from[0]?.fact,x.from[3]?.fact,descriptionFact??x.from[1]?.fact,runFact,branchFact,
@@ -747,10 +770,9 @@ const CapsFamily = (() => {
                         row.length===4&&/^Studbolt with nuts$/i.test(val(row,1))&&val(row,2)==='-'&&val(row,3)));
                 for(const [i,row] of grid.slice(m.start).entries()){
                     const pipe=val(row,0), count=val(row,1), diameter=compact?boltInch(val(row,2)):val(row,2), mm=val(row,4), mesc=val(row,5);
-                    const fromLookup=Object.hasOwn(nominalBoltLengths,mm);
                     const lengths=compact?boltProfile.lengths:selection.boltLengths;
                     const specified=Object.hasOwn(lengths??{},mm)?lengths[mm]:null;
-                    const inch=fromLookup?nominalBoltLengths[mm]:explicitInches(specified);
+                    const nominal=resolveNominal(mm,policy,specified), inch=nominal.value;
                     const at={table:m.number,row:m.start+i+1,column:6,section:m.section,dn:Number(pipe)};
                     const fact=cell(row,5)?.fact;
                     const issue=reason=>issues.push({...at,source:fact??null,...(compact?{mesc}:{}),reason});
@@ -769,7 +791,7 @@ const CapsFamily = (() => {
                     if(classIssues.length){blockedByClass.push({at,key,source:fact??null});continue;}
                     const x=materialDefs[0], rawMaterial=x.row[3].text;
                     const cells=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
-                        exportPart,assigned,null,val(x.row,1),m.title,traits.group,null,null,null,null,null,null,null,null,
+                        exportPart,assigned,null,val(x.row,1),m.title,group,null,null,null,null,null,null,null,null,
                         +pipe,npsByDn[pipe],diameter,+mm,inch,+count,mesc,null,rawMaterial,null];
                     const direct=[identity.sources.classId,identity.sources.classRevision,materialCell.headingFact,
                         x.row[0].fact,x.row[1].fact,x.row[3].fact,m.titleFact,...[0,1,2,4,5].map(j=>row[j].fact)]
@@ -784,9 +806,8 @@ const CapsFamily = (() => {
                         field(cells,21,'DN/NPS lookup',[row[0].fact]),
                         field(cells,22,'Bolt diameter in inches from Word',[row[2].fact],'source'),
                         field(cells,23,'Bolt length in mm from Word',[row[4].fact],'source'),
-                        field(cells,24,fromLookup?'Nominal bolt length lookup':inch?'User-supplied nominal bolt length':
-                            normalize(specified)?'Invalid nominal inch length input':'Nominal inch length not supplied',
-                            [row[4].fact],inch?(fromLookup?'derived':'input'):'unresolved'),
+                        {...field(cells,24,nominal.rule,[row[4].fact],inch?(nominal.preset?'rule':'input'):'unresolved'),
+                            ...(nominal.reference?{reference:nominal.reference}:{})},
                         field(cells,25,'Bolt count from Word',[row[1].fact],'source'),
                         field(cells,26,'Full MESC in Word',[fact],'source'),
                         field(cells,28,'Word studbolt material',[x.row[3].fact],'source')
@@ -795,10 +816,7 @@ const CapsFamily = (() => {
                         title:m.titleFact,titleTable:m.titleTable,headerTable:m.headerTable,headers:m.headers,
                         ...(compact?{compactKey:compactKey(m.group,pipe,count,diameter,mm,mesc),group:m.group,
                             sourceShort:part}:{}),
-                        variantCode:{value:assigned,authority:'user profile'},boltLengthIn:{value:inch,
-                            status:inch?'resolved':normalize(specified)?'invalid-input':'not-supplied',
-                            rule:fromLookup?'XYCapsDefaults nominal bolt length lookup':inch?'explicit class profile nominal bolt length':null,
-                            ...(!fromLookup&&specified?{input:specified,authority:'user profile'}:{}),
+                        variantCode:{value:assigned,authority:'user profile'},boltLengthIn:{...nominal,
                             millimetres:row[4].fact},npsRule:'family-profile-dn-nps/v1',
                         rating:rating.source,corrosion:corrosion.source,inchesPlaces}});
                 }
@@ -952,7 +970,7 @@ const CapsFamily = (() => {
         }
         return {family,columns,accepted,issues,excluded,waitingForClass,corrosion,revision:identity.classRevision,
             classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,
-            selection:{...selection,inchesPlaces},branchScheduleNeeds:[...branchScheduleNeeds.values()],profile:'caps-family-30/v1'};
+            selection:{...selection,inchesPlaces},branchScheduleNeeds:[...branchScheduleNeeds.values()],profile:policyVersion,exportPolicy:policy};
     }
     // Use physical identity, not MESC alone or a family's display label.
     // Keep bolt variants independent even if the source reuses a MESC.
@@ -982,5 +1000,5 @@ const CapsFamily = (() => {
         }
         return {columns,accepted,duplicates,conflicts};
     }
-    return {families,columns,discover,map,npsByDn,isLapItem:lapItem,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {families,columns,discover,map,exportPolicy,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();
