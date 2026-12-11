@@ -56,3 +56,6 @@ jobs:
       - run: node tests/caps_lap_joint_browser.cjs
         env:
           XY_SITE_ROOT: .pages-site
+      - run: node tests/caps_instrument_bolt_browser.cjs
+        env:
+          XY_SITE_ROOT: .pages-site

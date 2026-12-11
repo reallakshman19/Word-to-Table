@@ -1,0 +1,76 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
+(async()=>{const browser=await chromium.launch({channel:'chrome'});try{
+ const page=await browser.newPage({serviceWorkers:'block'}), errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/*',route=>{
+  const u=new URL(route.request().url()), base='/Word-to-Table/';
+  if(u.origin!=='http://localhost'||route.request().method()!=='GET'||!u.pathname.startsWith(base))return route.abort();
+  const f=path.resolve(root,decodeURIComponent(u.pathname.slice(base.length))||'index.html');
+  return f.startsWith(root+path.sep)&&fs.existsSync(f)&&fs.statSync(f).isFile()?route.fulfill({path:f}):route.fulfill({status:404});
+ });
+ await page.goto('http://localhost/Word-to-Table/');
+ await page.getByRole('button',{name:'Docx to CAPS conversion',exact:true}).click();
+
+ const fixture=await page.evaluate(async()=>{
+  const z=new JSZip(), row=(...xs)=>'<w:tr>'+xs.map(x=>'<w:tc><w:p><w:r><w:t>'+x+'</w:t></w:r></w:p></w:tc>').join('')+'</w:tr>',
+    table=(...rs)=>'<w:tbl>'+rs.join('')+'</w:tbl>', desc='LAP JOINT FLANGE CL 150',
+    assembly=(dn,bolt,count)=>[table(row('Temp instr conn DN '+dn+' Fig.H DN 150-600','')),table(row('Branch: according to branch table','')),
+      table(row(desc,'1','7000000011'),row('Studbolt with nuts',String(count),bolt))];
+  const doc=[
+   table(row('Carbon steel','Plant'),row('Class no.','11999'),row('Revision letter','P'),row('ASME rating','Class 150'),row('Corrosion allowance','3 mm')),
+   table(row('Flanges')),table(row('LJAAA',desc,'-','ASTM A105')),
+   table(row('Miscellaneous')),table(row('STBT','Studbolt with nuts','-','TEST ALLOY'),row('STBC','Studbolt with nuts','-','TEST ALLOY Zn-Ni')),
+   table(row('BOLTING')),table(row('Std boltset orifice flg','')),table(row('DN','nr','inch','x','mm','MESC number')),
+   table(row('50','8','7/8','x','160','8000000050'),row('80','8','⅞','x','160','8000000050')),
+   ...assembly(50,'8000000050',4),...assembly(50,'8000000050',4),...assembly(40,'8000000040',4),
+   ...assembly(25,'8000000025',4),...assembly(25,'8000000025',8),
+   table(row('Inspection Notes')),table(row(desc,'1','7000000011'),row('Studbolt with nuts','4','8000000011'))
+  ].join('');
+  z.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+doc+'</w:body></w:document>');
+  return Array.from(await z.generateAsync({type:'uint8array'}));
+ });
+ await page.locator('#fileInput').setInputFiles({name:'instrument-falsifiers.docx',mimeType:'application/octet-stream',buffer:Buffer.from(fixture)});
+ await page.locator('#family-convert').click();await page.locator('#family-next').click();
+ await page.getByLabel('Corrosion allowance in inches').selectOption('2');
+ await page.locator('[data-caps-family=standard]').evaluate(el=>{el.parentElement.open=true;});await page.locator('[data-caps-family=standard]').click();
+ const editor=page.locator('#family-editor'), forms=editor.locator('.family-instrument-bolt');
+ await editor.getByText('Instrument assembly boltsets (3 to check)',{exact:true}).click();
+ const a=forms.nth(0),b=forms.nth(1),c=forms.nth(2);
+ assert.match(await a.innerText(),/DN 50 · 8000000050 · 4 studs/);assert.equal(await a.getByText(/4 studs · Temp/).count(),2);
+ assert.equal(await a.getByLabel('Bolt diameter (in)').inputValue(),'⅞');
+ assert.equal(await a.getByLabel('Bolt length (mm)').inputValue(),'160');
+ assert.equal(await b.getByLabel('Bolt length (mm)').inputValue(),'');
+ assert.match(await c.innerText(),/ambiguous count/);assert.equal(await c.getByRole('button',{name:'Confirm instrument boltset'}).count(),0);
+ await a.getByRole('button',{name:'Confirm instrument boltset'}).click();
+ assert.match(await a.getByRole('status').innerText(),/Provide pipe DN/);
+ await editor.getByRole('button',{name:'Review mapped rows',exact:true}).click();
+ const individual=()=>editor.getByRole('button',{name:/^Download (?:partial )?Standard Boltsets CSV$/});
+ assert(await individual().isDisabled());
+ await a.getByLabel('CAPS instrument boltset code').fill('ITEST');
+ assert.equal(await a.getByLabel('Word studbolt definition').locator('option').count(),2);
+ await a.getByLabel('Word studbolt definition').selectOption({index:1});
+ await a.getByLabel('Source reference for confirmation').fill('Test authority: dimensions only, count from assembly');
+ await a.getByRole('button',{name:'Confirm instrument boltset'}).click();
+ async function dl(button){const [x]=await Promise.all([page.waitForEvent('download'),button.click()]);return fs.readFileSync(await x.path(),'utf8');}
+ const csv=await dl(individual());
+ assert.match(csv,/,"⅞",160,,4,"8000000050"/);
+ assert.doesNotMatch(csv,/8000000040|8000000025|8000000011/);
+ await page.locator('#family-batch-run').click();
+ const batch=await dl(page.getByRole('button',{name:'Download partial CSV',exact:true}));
+ assert(batch.includes(csv.trimEnd().split(/\r?\n/)[1]));
+ const audit=JSON.parse(await dl(page.getByRole('button',{name:'Download batch audit'})));
+ const proof=audit.combined.accepted.find(r=>r.derived.instrument);
+ assert.equal(proof.derived.assemblyUses.length,2);assert.equal(proof.derived.dimensionalEvidence.length,2);
+ assert.deepEqual(proof.derived.dimensionalEvidence.map(x=>x.count),['8','8']);
+ assert.equal(proof.fields.find(x=>x.index===25).sources.length,2);
+ const resolver=page.getByRole('region',{name:'Resolve and export'});
+ await resolver.getByText(/Instrument boltsets .*2 findings/).click();
+ await resolver.getByRole('button',{name:'Open instrument boltsets'}).click();
+ assert.match(await page.evaluate(()=>document.activeElement.textContent),/Instrument assembly boltsets/);
+ await a.getByLabel('Bolt length (mm)').fill('161');
+ assert.equal(await page.getByRole('button',{name:'Download partial CSV',exact:true}).count(),0);
+ assert.equal(await individual().count(),0);
+ assert.deepEqual(errors,[]);
+ console.log('PASS instrument boltsets: 4 vs 8 count isolation, supplied dimensions, missing and ambiguous evidence, separate variants, shared CSV and stale export invalidation');
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
