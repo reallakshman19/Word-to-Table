@@ -5,7 +5,7 @@ const CapsPipelineAudit = (() => {
         word:'DOCX to HTML',mapping:'HTML to CAPS',csv:'CSV export',
         omitted:'Not converted',changed:'Changed in HTML',preserved:'Preserved in HTML',unexpected:'Unexpected HTML',
         input:'Needs input',unsupported:'No supported mapping',untraced:'Trace unavailable',review:'Needs review',
-        excluded:'Explicitly not applicable',unlisted:'No MESC listed',conflict:'Conflict withheld',
+        excluded:'Explicitly not applicable',unlisted:'No MESC listed',outOfScope:'Outside selected scope',conflict:'Conflict withheld',
         ready:'Ready, not exported',exported:'Exported',combined:'Combined into one row'
     };
     const action=new Set(['omitted','changed','unexpected','input','unsupported','untraced','review','conflict']);
@@ -102,8 +102,8 @@ const CapsPipelineAudit = (() => {
                     [issue.source,issue.scheduleDnSource].filter(Boolean)});
             for(const waiting of result.waitingForClass)add('mapping','input',{family,scope,at:waiting.at,
                 reason:'Mapped row is waiting for piping-class settings.',sources:waiting.source?[waiting.source]:[],key:waiting.key});
-            for(const x of result.excluded)add('mapping',x.code==='no-mesc-listed'?'unlisted':'excluded',
-                {family,scope,at:x,reason:x.reason});
+            for(const x of result.excluded)add('mapping',x.code==='no-mesc-listed'?'unlisted':x.code==='pipe-user-scope'?'outOfScope':'excluded',
+                {family,scope,at:x,reason:x.reason,sources:x.source?[x.source]:[]});
             for(const row of result.accepted){
                 for(const f of row.fields??[])if(f.basis==='unresolved')add('mapping','input',{family,scope,at:row.at,
                     key:row.key,mesc:row.cells[26],column:CapsFamily.columns[f.index],reason:f.rule,sources:f.sources});

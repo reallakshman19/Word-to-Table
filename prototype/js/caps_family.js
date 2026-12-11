@@ -737,7 +737,8 @@ const CapsFamily = (() => {
             // schedule selected from a later section or a different matrix layout.
             const compatible=m.dialect==='split-fittings/v1'?scheduleScope&&splitScheduleForFitting(scheduleScope,m):
                 standaloneReducing(m)?scheduleScope&&splitScheduleForReducing(scheduleScope,m):
-                ['fittings','reducing'].includes(family)?!scheduleScope?.dialect:true;
+                ['fittings','reducing'].includes(family)?!scheduleScope?.dialect:
+                family==='pipe'&&scheduleScope?.dialect?m.dialect===scheduleScope.dialect&&m.section===scheduleScope.section:true;
             const sch=compatible?schedule.get(d):null;
             let bsch=branch===null?null:schedule.get(branch), branchScheduleInput=null, branchNeed=null;
             if(needsSchedule&&m.dialect===splitBranchDialect){
@@ -925,6 +926,14 @@ const CapsFamily = (() => {
                 continue;
             }
             const start=m.start??2, dnHeader=m.headerId?discovery.tables.get(m.headerId)[1]:grid[1];
+            const pipeScope=family==='pipe'?selection.pipeScope?.[m.id]:null;
+            if(pipeScope&&(!Number.isInteger(pipeScope.first)||!Number.isInteger(pipeScope.last)||
+                pipeScope.first<start+1||pipeScope.first>pipeScope.last||pipeScope.last>grid.length||
+                !Array.isArray(pipeScope.dns)||!pipeScope.dns.length||
+                pipeScope.dns.some(d=>!m.dns.map(String).includes(d)))){
+                issues.push({table:m.number,code:'invalid-pipe-user-scope',reason:'Selected Pipe row range or DN columns do not match the current Word table.'});
+                continue;
+            }
             for(const [i,row] of grid.slice(start).entries()){
                 const expected=m.kind==='wide'?m.dns.length+2:m.first+m.components.length;
                 if(row.length!==expected){
@@ -936,6 +945,10 @@ const CapsFamily = (() => {
                     const col=j+(wide?2:m.first), code=val(row,col), codeFact=cell(row,col)?.fact;
                     const at={table:m.number,row:i+start+1,column:col+1,section:m.section};
                     if(wide)at.dn=+d;
+                    if(pipeScope&&(at.row<pipeScope.first||at.row>pipeScope.last||!pipeScope.dns.includes(String(d)))){
+                        excluded.push({...at,code:'pipe-user-scope',source:codeFact??null,reason:'Outside the selected Pipe rows or DN columns.'});
+                        continue;
+                    }
                     if(code==='-'||(m.dialect&&code==='')){excluded.push({...at,...(code===''?{code:'no-mesc-listed'}:{}),reason:code==='-'?'Explicit not-applicable marker':'Blank split matrix cell; no MESC listed'});continue;}
                     const issue=reason=>issues.push({...at,reason,source:codeFact??null});
                     if(wide){
