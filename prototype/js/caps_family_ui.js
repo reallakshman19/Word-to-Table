@@ -214,7 +214,7 @@
         const scopeKey=CapsFamily.sourceScopes[family]+'Scope';
         const needsSchedule=family!=='flanges'||discovery.matrices.flanges.some(m=>m.dialect!=='split-flanges/v1');
         const roles=[
-            {key:'matrixIds',label:'MESC / DN matrix',why:'Lists MESC codes across DN columns.',items:discovery.matrices[family]},
+            {key:'matrixIds',label:family==='reducing'?'Run / branch matrix':'MESC / DN matrix',why:family==='reducing'?'Lists MESC codes by component, run DN and branch DN.':'Lists MESC codes across DN columns.',items:discovery.matrices[family]},
             {key:'contextIds',label:'Part definitions',why:'Supplies the short name, size range and material.',items:contextTables(family)},
             ...(needsSchedule?[{key:'scheduleId',label:'DN / schedule',why:family==='fittings'?'Butt-weld rows need a schedule at the exact DN. Socket-weld rows leave schedule blank.':'Supplies the schedule at each exact DN where required.',items:schedulesFor(family),single:true}]:[])
         ];
@@ -223,7 +223,8 @@
             return discovery.tables.get(t.id)??CapsExplicit.inspect(source,t);
         }}]));
         const signature=(role,t)=>JSON.stringify([t.dialect??'standard',t.section??'Standard',
-            t.dns?.map(String)??null,role.single?byId.get(t.id).rows[t.start-1]?.slice(0,2).map(c=>c.heading?.toUpperCase()):null]);
+            t.dns?.map(String)??(family==='reducing'&&role.key==='matrixIds'?
+                [t.kind,t.branch,t.run??null,t.min??null,t.max??null,t.first,t.components.length]:null),role.single?byId.get(t.id).rows[t.start-1]?.slice(0,2).map(c=>c.heading?.toUpperCase()):null]);
         const button=(label,fn)=>{const b=make('button',label);b.type='button';b.onclick=fn;return b;};
         const stage=make('p','1. Choose sources  /  2. Customize mapping  /  3. Review & export');
         const setup=make('section');setup.setAttribute('aria-label','Choose '+title+' sources');
@@ -363,35 +364,49 @@
         const title=CapsFamily.families[family].title, scopeKey=CapsFamily.sourceScopes[family]+'Scope';
         host.replaceChildren();
         const heading=make('h4','2. Customize '+title+' mapping');heading.tabIndex=-1;host.append(heading);
-        host.append(make('p','Keep the detected columns or narrow the data rows and DN columns. The recognized header and Word evidence stay attached.'));
+        host.append(make('p',family==='reducing'?
+            'Narrow by Word row, exact Run DN or exact Branch DN. Blank DN filters include every size. Filtering never enables run range expansion or fills a missing schedule.':
+            'Keep the detected columns or narrow the data rows and DN columns. The recognized header and Word evidence stay attached.'));
         for(const m of discovery.matrices[family].filter(t=>selected.matrixIds.includes(t.id))){
             const start=(m.start??2)+1, end=discovery.tables.get(m.id).length, scope=selected[scopeKey]?.[m.id];
             const fields=make('fieldset'), detail=make('details');fields.className='pipe-scope-fields';
-            detail.append(make('summary','Customize rows and DN columns for Table '+m.number));
+            const wide=m.kind==='wide';
+            detail.append(make('summary',(wide?'Customize rows and DN columns for Table ':'Customize run and branch DN for Table ')+m.number));
             fields.append(make('legend','Word Table '+m.number));
             const numeric=(title,value)=>{
                 const label=make('label',title+' '), n=make('input');n.type='number';n.min=start;n.max=end;n.value=value;label.append(n);fields.append(label);return n;
             };
             const first=numeric('First Word data row',scope?.first??start), last=numeric('Last Word data row',scope?.last??end);
-            const checks=m.dns.map(d=>{
+            const checks=(wide?m.dns:[]).map(d=>{
                 const label=make('label'),n=make('input');n.type='checkbox';n.checked=!scope?.dns||scope.dns.includes(String(d));
                 label.append(n,' DN '+d+' ');fields.append(label);return [String(d),n];
             });
+            const optionalDn=(name,value)=>{
+                const label=make('label',name+' '), input=make('input');
+                input.type='number';input.min=1;input.max=99999;input.placeholder='Any DN';input.value=value??'';
+                label.append(input);fields.append(label);return input;
+            };
+            const run=wide?null:optionalDn('Run DN filter',scope?.run), branch=wide?null:optionalDn('Branch DN filter',scope?.branch);
             const status=make('p');status.setAttribute('role','status');
             const save=make('button','Apply '+title+' range');save.type='button';
             save.onclick=()=>{
                 const lo=first.valueAsNumber, hi=last.valueAsNumber, dns=checks.filter(([,n])=>n.checked).map(([d])=>d);
-                if(!Number.isInteger(lo)||!Number.isInteger(hi)||lo<start||hi>end||lo>hi||!dns.length){
-                    status.textContent='Choose a valid Word row range and at least one DN column. No change applied.';return;
+                if(!Number.isInteger(lo)||!Number.isInteger(hi)||lo<start||hi>end||lo>hi||(wide&&!dns.length)){
+                    status.textContent=wide?'Choose a valid Word row range and at least one DN column. No change applied.':'Choose a valid Word row range. No change applied.';return;
+                }
+                if(!wide&&[run,branch].some(n=>n.validity.badInput||(n.value&&!/^[1-9]\d{0,4}$/.test(n.value)))){
+                    status.textContent='Enter a whole positive DN or leave it blank. No change applied.';return;
                 }
                 const next={...selected[scopeKey]};
-                if(lo===start&&hi===end&&dns.length===m.dns.length)delete next[m.id];
-                else next[m.id]={first:lo,last:hi,dns};
+                const allSizes=wide?dns.length===m.dns.length:!run.value&&!branch.value;
+                if(lo===start&&hi===end&&allSizes)delete next[m.id];
+                else next[m.id]=wide?{first:lo,last:hi,dns}:{first:lo,last:hi,run:run.value||null,branch:branch.value||null};
                 if(JSON.stringify(next)!==JSON.stringify(selected[scopeKey]??{})){
                     if(Object.keys(next).length)selected[scopeKey]=next;else delete selected[scopeKey];
                     onEdit();
                 }
-                status.textContent='Using Word rows '+lo+'–'+hi+' and '+dns.length+' DN columns. Review mapped rows before exporting.';
+                status.textContent='Using Word rows '+lo+'-'+hi+(wide?' and '+dns.length+' DN columns':
+                    '; run DN '+(run.value||'any')+', branch DN '+(branch.value||'any'))+'. Review mapped rows before exporting.';
             };
             fields.append(save,status);detail.append(fields);host.append(detail);
         }
@@ -617,7 +632,9 @@
             const outOfScope=result.excluded.filter(r=>r.code===CapsFamily.sourceScopes[family]+'-user-scope').length;
             review.replaceChildren(make('h4',result.accepted.length+' exportable · '+result.issues.length+' to review · '+
                 (result.excluded.length-unlisted-outOfScope)+' not applicable'+(unlisted?' · '+unlisted+' blank cells with no MESC':'')));
-            if(outOfScope)review.append(make('p',outOfScope+' matrix cells outside your selected rows or DN columns. See Audit for their Word locations.'));
+            if(outOfScope)review.append(make('p',outOfScope+(family==='reducing'?
+                ' source entries or expanded pairs outside your selected rows or DNs.':
+                ' matrix cells outside your selected rows or DN columns.')+' See Audit for their Word locations.'));
             if(CapsFamily.isBoltFamily(family)){
                 const incomplete=result.accepted.filter(r=>!r.cells[24]);
                 if(incomplete.length){
@@ -759,7 +776,11 @@
             let heading;
             renderSourceSetup(editor,family,selected,(visible,focus)=>{
                 parent.hidden=!visible;
-                if(visible){heading=renderSourceMapping(sourceMapping,family,selected,invalidate);if(focus)heading.focus();}
+                if(visible){
+                    if(family==='reducing')renderReducingHeaders(parent,selected);
+                    heading=renderSourceMapping(sourceMapping,family,selected,invalidate);
+                    if(focus)heading.focus();
+                }
             },invalidate);
             editor.append(parent);
         }
@@ -1280,7 +1301,7 @@
         if(tab.parentElement.tagName==='DETAILS')tab.parentElement.open=true;
         activeFamily=family;
         if(sourceSetupFamilies.has(family)&&(target==='[data-resolve="schedule"]'||tableNumber!=null))sourceStages.set(family,'sources');
-        else if(sourceSetupFamilies.has(family)&&target==='[id="family-precision"]')sourceStages.set(family,'mapping');
+        else if(sourceSetupFamilies.has(family)&&target)sourceStages.set(family,'mapping');
         openPage('caps');el('family-heading').focus();
         if(target){
             const field=el('family-editor').querySelector(target);
@@ -1374,7 +1395,7 @@
             controls.push({g,schedule,reference});
         }
         const apply=make('button','Apply confirmed branch schedules');apply.type='submit';
-        const go=make('button','Go to Reducing Fittings');go.type='button';go.onclick=()=>reviewFamily('reducing');
+        const go=make('button','Go to Reducing Fittings');go.type='button';go.onclick=()=>reviewFamily('reducing',null,'[data-resolve="range-preview"]');
         form.append(apply,' ',go,note);
         form.onsubmit=event=>{
             event.preventDefault();
