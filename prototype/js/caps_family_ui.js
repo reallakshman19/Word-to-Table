@@ -443,12 +443,20 @@
             valveScope.append(valveScopeSummary,make('p','Detected sources are included by default. The MESC matrix, its DN header, and eligible definitions stay together.'));
             parent.append(valveScope);
         }
+        const miscSources=family==='misc'?make('section'):null;
+        if(miscSources){
+            miscSources.className='family-word-sources';
+            miscSources.setAttribute('aria-label','Standard Miscellaneous Word sources');
+            parent.append(miscSources);
+        }
         let resetRangePreview=()=>{};
         function invalidate(){
             resetRangePreview();invalidateBatch();clearReview();
         }
         function clearReview(){
-            results.delete(family);outputs.delete(family);review.replaceChildren();msg.textContent='';renderVerify();
+            results.delete(family);outputs.delete(family);review.replaceChildren();msg.textContent='';
+            updateMiscSources();
+            renderVerify();
         }
         function scopes(legend, items, prop){
             const group=make('fieldset');group.append(make('legend',legend));
@@ -557,6 +565,11 @@
         sch.append(option('','Select the schedule table'));
         schedulesFor(family).forEach(t=>sch.append(option(t.id,'Table '+t.number+' · DN and Schedule')));
         sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();};label.append(sch);if(hasSchedule(family)&&!hasSourceSetup)parent.append(label);
+        const updateMiscSources=result=>{
+            if(!miscSources)return;
+            label.hidden=!renderMiscWordSources(miscSources,selected,result);
+        };
+        if(miscSources)updateMiscSources(results.get(family));
         if(family==='reducing'){
             const expand=make('input');expand.dataset.resolve='run-ranges';expand.type='checkbox';expand.checked=selected.expandRanges;
             const policy=make('label');policy.append(expand,' Expand run ranges using only the DNs listed in the selected schedule table');
@@ -669,6 +682,7 @@
         const review=make('div');review.className='family-review';parent.append(review);
         const msg=make('p');msg.setAttribute('role','status');parent.append(msg);
         function renderReview(result){
+            updateMiscSources(result);
             const unlisted=result.excluded.filter(r=>r.code==='no-mesc-listed').length;
             const outOfScope=result.excluded.filter(r=>r.code==='valve-user-scope'||r.code===CapsFamily.sourceScopes[family]+'-user-scope').length;
             review.replaceChildren(make('h4',result.accepted.length+' exportable · '+result.issues.length+' to review · '+
@@ -1400,6 +1414,57 @@
         };
         node.append(b);
     };
+    function renderMiscWordSources(card,selected,result){
+        const matrices=discovery.matrices.misc.filter(m=>selected.matrixIds.includes(m.id));
+        const definitions=contextTables('misc').filter(d=>selected.contextIds.includes(d.id));
+        const factAt=(id,row=0,col=0)=>{
+            const cell=discovery.tables.get(id)?.[row]?.[col];
+            return cell?.headingFact??cell?.fact;
+        };
+        const tableLink=(item,id,number,role,row=0,col=0)=>
+            wordLink(item,factAt(id,row,col),'Open Word Table '+number+' '+role);
+        card.replaceChildren(make('h4','Word sources'),make('p','Standard Miscellaneous only. Alternative stays out of this export.'));
+        const list=make('ul');card.append(list);
+        for(const m of matrices){
+            const item=make('li','MESC matrix: Table '+m.number+' | DN header: Table '+(m.headerTable??m.number)+'. ');
+            tableLink(item,m.id,m.number,'matrix');
+            tableLink(item,m.headerId??m.id,m.headerTable??m.number,'DN header',1,2);
+            const applicable=definitions.filter(d=>d.section===m.section&&d.dialect===m.dialect&&
+                (!m.definitionIds||m.definitionIds.includes(d.id)));
+            item.append(make('p',applicable.length?'Eligible component definitions: '+applicable.map(d=>'Table '+d.number).join(', ')+'.':
+                'No eligible component definition table selected.'));
+            for(const d of applicable)tableLink(item,d.id,d.number,'definitions');
+            list.append(item);
+        }
+        if(!matrices.length)list.append(make('li','No Standard Miscellaneous matrix selected.'));
+        const requiresSchedule=matrices.some(m=>!m.dialect&&discovery.tables.get(m.id).slice(m.start??2).some(row=>
+            CapsFamily.miscSchedule(row[0]?.text)===true&&row.slice(2).some(c=>c.text?.trim()&&c.text.trim()!=='-')));
+        const schedule=schedulesFor('misc').find(s=>s.id===selected.scheduleId);
+        const scheduled=result?.accepted.filter(r=>r.cells[16]!=null).length;
+        const status=make('li',!matrices.length?'Schedule applicability requires a selected matrix.':requiresSchedule?
+            (schedule?'Schedule source: Table '+schedule.number+'. Only schedule-dependent items use it.':
+                'Schedule source not selected. Schedule-dependent rows stay out of the CSV.')+
+                (scheduled===undefined?'':' '+scheduled+' reviewed rows use a schedule.'):
+            'No schedule needed for the selected layout. Schedule cells stay blank.');
+        if(requiresSchedule&&schedule)tableLink(status,schedule.id,schedule.number,'schedule',schedule.start);
+        list.append(status);
+        const details=new Map();
+        for(const r of result?.accepted??[])for(const detail of r.fields.find(f=>f.index===28)?.supporting??[]){
+            if(!detail.source?.id)continue;
+            const entry=details.get(detail.source.id)??{source:detail.source,rows:new Set()};
+            entry.rows.add(r.key);details.set(detail.source.id,entry);
+        }
+        if(details.size){
+            const evidence=make('ul');
+            for(const {source,rows} of details.values()){
+                const item=make('li',rows.size+' mapped '+(rows.size===1?'row refers':'rows refer')+' to this gasket detail. ');
+                wordLink(item,source,'Open gasket detail in Word: '+WordPreservationUI.sourceLocation(source));
+                evidence.append(item);
+            }
+            card.append(make('p','Gasket details stay in Audit, not in the CAPS CSV.'),evidence);
+        }else if(!result&&matrices.some(m=>m.dialect))card.append(make('p','Review mapped rows to see any exact gasket evidence links.'));
+        return requiresSchedule;
+    }
     function renderReducingHeaders(parent,selected){
         let panel=parent.querySelector('[data-reducing-headers]');
         if(!panel){

@@ -39,3 +39,7 @@
 .pipe-table-options > div { border-block-end:1px solid currentColor; padding:.45rem .3rem; }
 #family-editor .pipe-scope-fields label { display:inline-flex; flex-wrap:wrap; align-items:center; gap:.2rem; margin-inline-end:.6rem; }
 .pipe-scope-fields input[type="number"] { width:6rem; }
+
+.family-word-sources { border: 1px solid currentColor; border-radius: 0.5rem; padding: 0.75rem; margin-block: 0.5rem; }
+.family-word-sources > h4, .family-word-sources p { margin-block: 0 0.35rem; }
+.family-word-sources button { margin: 0.2rem; }

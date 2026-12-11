@@ -591,7 +591,18 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     ['ORFS',20,[null,null,null,null],'7666910011','Test Alloy 1',null],
     ['GKSW',20,[null,null,null,null],'8541580021','Test Alloy 2','Test ring detail']]);
   assert.equal(misc.blank,1);
+  const wordSources=p.getByRole('region',{name:'Standard Miscellaneous Word sources'});
+  assert.match(await wordSources.innerText(),/MESC matrix: Table .*DN header: Table/);
+  assert.match(await wordSources.innerText(),/No schedule needed/);
+  assert.equal(await p.getByLabel('Schedule source').isVisible(),false);
   await p.getByRole('button',{name:'Review mapped rows'}).click();
+  assert.match(await wordSources.innerText(),/1 mapped row refers/);
+  const gasketLink=wordSources.getByRole('button',{name:/Open gasket detail in Word/});
+  assert.equal(await gasketLink.count(),1);
+  await gasketLink.click();
+  assert.ok(await p.locator('#family-source-status').isVisible());
+  await p.locator('[data-family-page=caps]').click();
+  assert.equal(await gasketLink.count(),1);
   const miscDownload=p.waitForEvent('download');
   await p.getByRole('button',{name:'Download Miscellaneous CSV',exact:true}).click();
   assert.doesNotMatch(fs.readFileSync(await(await miscDownload).path(),'utf8'),/Test ring detail|STBT/);
