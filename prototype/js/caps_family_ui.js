@@ -491,8 +491,6 @@
             scopeHost.append(group);
         }
         if(family==='reducing')renderReducingHeaders(parent,selected);
-        if(family==='standard')renderInstrumentBolts(parent,selected,invalidate,runReview);
-        if(selected.compactBolt)renderCompactBolt(parent,selected,invalidate);
         if(valveScope){
             for(const {matrix:m,definitions} of valveBundles){
                 const box=make('section');box.dataset.batchSourceTable=m.number;
@@ -531,11 +529,16 @@
             size.value=selected.valveDn??'';scope.append(size);parent.append(scope,
                 make('p','Applies to Valves CSV and batch export. Find only filters the preview.'));
             size.onchange=()=>{selected.valveDn=size.value||null;invalidate();runReview();};
-        }else if(family==='coated'){
-            renderCoatedSources(parent,selected,invalidate,runReview);
+        }else if(CapsFamily.isBoltFamily(family)){
+            renderBoltsetSources(parent,family,selected,invalidate,runReview);
+            if(family==='standard'){
+                scopes('Word studbolt definition and material',contextTables(family),'contextIds');
+                if(selected.compactBolt)renderCompactBolt(parent,selected,invalidate);
+                renderInstrumentBolts(parent,selected,invalidate,runReview);
+            }
         }else if(!hasSourceSetup){
-            scopes(CapsFamily.isBoltFamily(family)?CapsFamily.families[family].title+' source tables':family==='thermowell'?'Thermowell length and MESC tables':'MESC / DN matrices',discovery.matrices[family],'matrixIds');
-            scopes(CapsFamily.isBoltFamily(family)?'Word studbolt definition and material':'Short name, size range and material',contextTables(family),'contextIds');
+            scopes(family==='thermowell'?'Thermowell length and MESC tables':'MESC / DN matrices',discovery.matrices[family],'matrixIds');
+            scopes('Short name, size range and material',contextTables(family),'contextIds');
         }
         if(CapsFamily.isBoltFamily(family)&&(!selected.compactBolt||discovery.matrices[family].some(t=>!t.group))){
             const profile=make('fieldset');profile.dataset.resolve='bolt-profile';
@@ -689,21 +692,23 @@
             reducing:'For scheduled reducing and branch fittings, run and branch schedules are read independently. Socket-weld reducing couplings, inserts and tees leave both blank.'
         };
         parent.append(make('p',guidance[family]+' Application, material and component codes are not taken from the reference.'));
-        if(hasSourceSetup||family==='coated')parent.append(make('h4','3. Review & export'));
+        if(hasSourceSetup||CapsFamily.isBoltFamily(family))parent.append(make('h4','3. Review & export'));
         const action=make('button','Review mapped rows');
-        action.type='button';parent.append(action);
+        action.type='button';
+        if(CapsFamily.isBoltFamily(family))action.dataset.boltReview='';
+        parent.append(action);
         const review=make('div');review.className='family-review';parent.append(review);
         const msg=make('p');msg.setAttribute('role','status');parent.append(msg);
         function renderReview(result){
             updateMiscSources(result);updateThermowell(result);
             const unlisted=result.excluded.filter(r=>r.code==='no-mesc-listed').length;
-            const outOfScope=result.excluded.filter(r=>['valve-user-scope','coated-user-scope'].includes(r.code)||r.code===CapsFamily.sourceScopes[family]+'-user-scope').length;
+            const outOfScope=result.excluded.filter(r=>['valve-user-scope','coated-user-scope','standard-user-scope'].includes(r.code)||r.code===CapsFamily.sourceScopes[family]+'-user-scope').length;
             review.replaceChildren(make('h4',result.accepted.length+' exportable · '+result.issues.length+' to review · '+
                 (result.excluded.length-unlisted-outOfScope)+' not applicable'+(unlisted?' · '+unlisted+' blank cells with no MESC':'')));
             if(outOfScope)review.append(make('p',outOfScope+(family==='reducing'?
                 ' source entries or expanded pairs outside your selected rows or DNs.':family==='valves'?
-                ' Valve source entries outside selected bundles or export DN.':family==='coated'?
-                ' Coated Boltset rows from unselected assemblies.':
+                ' Valve source entries outside selected bundles or export DN.':CapsFamily.isBoltFamily(family)?
+                ' '+(family==='coated'?'Coated Boltset':'Standard Boltset')+' rows from unselected assemblies.':
                 ' matrix cells outside your selected rows or DN columns.')+' See Audit for their Word locations.'));
             if(CapsFamily.isBoltFamily(family)){
                 const incomplete=result.accepted.filter(r=>!r.cells[24]);
@@ -1428,16 +1433,18 @@
         };
         node.append(b);
     };
-    function renderCoatedSources(parent,selected,invalidate,runReview){
+    function renderBoltsetSources(parent,family,selected,invalidate,runReview){
         const card=make('section');card.className='family-word-sources';
-        card.setAttribute('aria-label','Coated Boltset Source Setup');
-        const matrices=discovery.matrices.coated, summary=make('p');
+        const labelName=family==='coated'?'Coated Boltset':'Standard Boltset';
+        card.setAttribute('aria-label',labelName+' Source Setup');
+        const matrices=discovery.matrices[family], summary=make('p');
         summary.setAttribute('role','status');
         const update=()=>summary.textContent=selected.matrixIds.length+' of '+matrices.length+' Word assemblies selected';
         card.append(make('h4','1. Source Setup'),summary,
             make('p','Choose whole Word assemblies. Their heading, DN, bolt count, diameter, length and MESC stay together. Applies to this CSV and batch export.'));
-        const definitions=contextTables('coated').filter(t=>selected.contextIds.includes(t.id));
-        if(!matrices.length)card.append(make('p','No supported Coated Boltset assembly was found in Word.'));
+        const definitions=contextTables(family);
+        if(family==='standard')card.append(make('p','Instrument assembly confirmations are separate and are not changed by this selection.'));
+        if(!matrices.length)card.append(make('p','No supported '+labelName+' assembly was found in Word.'));
         for(const m of matrices){
             const assembly=make('fieldset');assembly.className='family-instrument-bolt';
             assembly.append(make('legend',m.title));
@@ -1446,7 +1453,7 @@
             const body=discovery.tables.get(m.id).slice(m.start);
             const links=make('p','Heading Table '+m.titleTable+' | Columns Table '+m.headerTable+' | '+body.length+' data rows ');
             wordLink(links,m.titleFact,'Word assembly heading');wordLink(links,m.headers[0],'Word column headings');
-            for(const d of definitions.filter(x=>x.section===m.section)){
+            for(const d of definitions.filter(x=>x.section===m.section&&(!m.definitionIds||m.definitionIds.includes(x.id)))){
                 const fact=discovery.tables.get(d.id)?.find(row=>/^Studbolt with nuts$/i.test(row[1]?.text??''))?.[0]?.fact;
                 wordLink(links,fact,'Word studbolt definitions (Table '+d.number+')');
             }
@@ -1465,8 +1472,15 @@
             scroll.append(table);details.append(scroll);assembly.append(details);card.append(assembly);
             pick.onchange=()=>{
                 selected.matrixIds=matrices.filter(t=>t.id===m.id?pick.checked:selected.matrixIds.includes(t.id)).map(t=>t.id);
-                update();invalidate();runReview();
+                update();invalidate();
+                if(selected.compactBolt)renderEditor();
+                runReviewAfterScopeChange();
             };
+        }
+        function runReviewAfterScopeChange(){
+            if(selected.compactBolt){
+                parent.querySelector('button[data-bolt-review]')?.click();
+            }else runReview();
         }
         update();parent.append(card,make('h4','2. Customize mapping'));
     }
@@ -1811,15 +1825,21 @@
         let scopedOut=null;
         const valveScoped=result.family==='valves'&&(result.selection.valveDn!=null||
             result.selection.matrixIds.length!==discovery.matrices.valves.length);
-        const coatedScoped=result.family==='coated'&&result.selection.matrixIds.length!==discovery.matrices.coated.length;
-        if(valveScoped||coatedScoped||(result.family==='reducing'&&Object.keys(result.selection?.reducingScope??{}).length)){
+        const boltScoped=CapsFamily.isBoltFamily(result.family)&&result.selection.matrixIds.length!==discovery.matrices[result.family].length;
+        if(valveScoped||boltScoped||(result.family==='reducing'&&Object.keys(result.selection?.reducingScope??{}).length)){
             scopedOut=unscopedWorkbookEvidence.get(result);
             if(!scopedOut){
                 const {reducingScope,valveDn,inchesPlaces,...selection}=result.selection;
-                if(valveScoped||coatedScoped)selection.matrixIds=discovery.matrices[result.family].map(m=>m.id);
+                if(valveScoped||boltScoped)selection.matrixIds=discovery.matrices[result.family].map(m=>m.id);
                 const unscoped=CapsFamily.map(source,discovery,result.family,selection,inchesPlaces,result.exportPolicy);
                 const retained=new Set(result.accepted.map(r=>r.key));
-                scopedOut=new Map(unscoped.accepted.filter(r=>!retained.has(r.key)).map(r=>[r.key,coatedScoped?r:r.at]));
+                // Compact groups can change their representative when scoped.
+                // Only physically deselected rows supply boltset exclusion evidence.
+                const omitted=boltScoped?new Set(result.excluded.filter(x=>x.code===result.family+'-user-scope')
+                    .map(x=>JSON.stringify([x.table,x.row,x.mesc]))):null;
+                scopedOut=new Map(unscoped.accepted.filter(r=>!retained.has(r.key)&&
+                    (!omitted||omitted.has(JSON.stringify([r.at.table,r.at.row,r.cells[26]]))))
+                    .map(r=>[r.key,boltScoped?r:r.at]));
                 unscopedWorkbookEvidence.set(result,scopedOut);
             }
         }
@@ -1844,6 +1864,8 @@
             if(!match)continue;
             if(match.outsideSelection)node.append(make('p','Full-workbook comparison: '+match.outsideSelection.length+
                 ' otherwise exportable workbook rows are outside the selected scope. They are not counted as missing.'));
+            if(match.scopedRelabels?.length)node.append(make('p',match.scopedRelabels.length+
+                ' grouped bolt specifications remain under a different selected Word assembly label.'));
             if(match.classMapping)node.append(make('p','Comparison only: Word class '+match.classMapping.source+' → workbook class '+match.classMapping.reference+' (Rev '+match.classMapping.revision+').'));
             node.append(make('p',match.matched+' matched by '+(CapsFamily.isBoltFamily(family)?'Word variant title, pipe DN and MESC':family==='reducing'?'short name, run DN, branch DN and MESC':'short name, DN and MESC')+' · '+match.missing.length+' missing · '+match.extra.length+
                 ' extra · '+match.conflicts.length+' conflicts · '+match.invalid.length+' invalid or other-class reference rows'+(family==='flanges'?' · '+match.otherScope.length+' Lap Joint rows reserved for their own tab':'')));
@@ -1868,6 +1890,9 @@
             for(const row of match.unclassified??[])notes.append(make('li','Unclassified OT reference row '+row));
             for(const row of match.outsideSelection??[])notes.append(make('li','Outside selected scope: workbook row '+row.referenceRow+
                 ' matches Word Table '+row.at.table+', row '+row.at.row+', column '+row.at.column+' ('+row.key+').'));
+            for(const row of match.scopedRelabels??[])notes.append(make('li','Workbook row '+row.referenceRow+': '+
+                row.reference+' (unselected Word Table '+row.omittedAt.table+') uses the same bolt specification as '+
+                row.source+' (selected Word Table '+row.retainedAt.table+').'));
             for(const row of match.missing)notes.append(make('li','Missing reference row '+row.referenceRow+': '+row.key));
             for(const row of match.extra)notes.append(make('li','Extra source Table '+row.at.table+' row '+row.at.row+': '+row.key));
             if(notes.children.length){const d=make('details');d.append(make('summary','Review comparison details'),notes);node.append(d);}
