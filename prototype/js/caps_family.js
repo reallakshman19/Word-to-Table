@@ -677,6 +677,7 @@ const CapsFamily = (() => {
         const matrixScopes=discovery.matrices[family].filter(x=>inScope(family,x.section)&&selection.matrixIds.includes(x.id));
         const contextScopes=[...new Map(discovery.contexts.filter(x=>x.family===family&&inScope(family,x.section)&&selection.contextIds.includes(x.id)).map(x=>[x.id,x])).values()];
         const scheduleScope=schedulesFor(discovery,family).find(x=>x.id===selection.scheduleId);
+        const thermowellReview=[];
         const schedule=new Map(), listedSizes=new Map(), scheduleRows=new Map(), branchScheduleNeeds=new Map();
         const hasBlankScheduleCell=entry=>{
             const fact=entry.from?.fact;
@@ -734,7 +735,7 @@ const CapsFamily = (() => {
                 id:t.id,table:t.number,row:i+1,from:row,section:t.section,dialect,trim,trimCandidates,gasketDetails};
         }).filter(Boolean));
         if(!matrixScopes.length||!contextScopes.length)issues.push({reason:'Select at least one matching matrix and component definition table.'});
-        function emit({m,at,d,branch=null,mesc,matching,codeFact,descriptionFact,runFact,branchFact,derivation}){
+        function emit({m,at,d,branch=null,mesc,matching,codeFact,descriptionFact,runFact,branchFact,derivation,thermowellInput=null}){
             const issue=reason=>issues.push({...at,reason,source:codeFact??null});
             if(matching.length!==1){
                 issue(matching.length?'Multiple component definitions match this section and size.':'No exact component definition in this section for this size.');return;
@@ -796,15 +797,17 @@ const CapsFamily = (() => {
                 x.short,null,null,description,null,group,+d,npsByDn[d],branch===null?null:+branch,
                 branch===null?null:npsByDn[branch],sv,sv,bv,bv,null,null,null,null,null,null,mesc,null,material,null];
             const direct=[identity.sources.classId,identity.sources.classRevision,materialCell.headingFact,
-                x.from[0]?.fact,x.from[3]?.fact,descriptionFact??x.from[1]?.fact,runFact,branchFact,
+                thermowellInput?null:x.from[0]?.fact,x.from[3]?.fact,thermowellInput?null:(descriptionFact??x.from[1]?.fact),runFact,branchFact,
                 m.kind!=='wide'?codeFact:null,needsSchedule?sch[0].from?.fact:null,
                 needsSchedule&&branch!==null&&!draftOnly?bsch[0].from?.fact:null].filter(f=>f&&f.raw&&(normalize(f.raw)===f.raw||preserveMaterial&&f===x.from[3].fact&&f.raw===material));
             const runFacts=[runFact,derivation?.runRange?.min,derivation?.runRange?.max,
                 ...(derivation?.expandedDns??[]),derivation?.title];
             const fields=[
                 ...commonFields(output,identity,materialCell.headingFact,rating,corrosion),
-                field(output,6,'Word component short name',[x.from[0]?.fact],'source'),
-                {...field(output,9,'Word component description',[descriptionFact??x.from[1]?.fact],'source'),
+                ...(thermowellInput?[{...field(output,6,'Confirmed thermowell short code | Reference: '+thermowellInput.reference,[],'input'),
+                    input:thermowellInput}]:[field(output,6,'Word component short name',[x.from[0]?.fact],'source')]),
+                {...(thermowellInput?field(output,9,'Word thermowell title and exact stem length',
+                    [m.titleFact,derivation.stemLength],'derived'):field(output,9,'Word component description',[descriptionFact??x.from[1]?.fact],'source')),
                     ...(m.dialect===compactThermowellDialect&&derivation.stemLength?.id?{supporting:[{
                         label:'Stem length (mm; audit only, no separate CAPS field)',value:derivation.stemLengthMm,source:derivation.stemLength}]}:{})},
                 field(output,12,derivation?.runRange?.expanded?'Approved run expansion using the selected DN series':'Nominal size from Word',runFacts),
@@ -925,7 +928,18 @@ const CapsFamily = (() => {
                         (compact?x.dialect===m.dialect&&m.definitionIds.includes(x.id):x.dialect!==compactThermowellDialect));
                     const matching=scoped.filter(x=>compact?x.length===+length:
                         x.desc.toLowerCase()===m.title.toLowerCase());
-                    if(compact&&matching.length!==1){
+                    const generic=compact?scoped.filter(x=>x.length===null&&x.desc.toLowerCase()===m.title.toLowerCase()):[];
+                    const uniquePhysical=grid.slice(m.start).filter(r=>val(r,0)===length&&val(r,1)===mesc).length===1;
+                    const canConfirm=compact&&!matching.length&&generic.length===1&&uniquePhysical&&Boolean(codeFact?.id&&stemLength?.id);
+                    const id=canConfirm?JSON.stringify([source.revision,codeFact.id,m.size,+length,mesc,generic[0].from[3]?.fact?.id]):null;
+                    const entered=id&&Object.hasOwn(selection.thermowellInputs??{},id)?selection.thermowellInputs[id]:null;
+                    const code=normalize(entered?.code),reference=normalize(entered?.reference);
+                    const input=entered?.confirmed===true&&boltCode(code)&&reference&&reference.length<=240?{code,reference}:null;
+                    thermowellReview.push({id,at,mesc,length:+length,title:m.title,titleFact:m.titleFact,stemLength,codeFact,
+                        materialFact:(matching.length===1?matching[0]:generic.length===1?generic[0]:null)?.from[3]?.fact,
+                        definitionFact:matching.length===1?matching[0].from[0]?.fact:null,
+                        short:matching.length===1?matching[0].short:null,conflicting:matching.length>1,input});
+                    if(compact&&matching.length!==1&&!input){
                         issues.push({...at,stemLengthMm:+length,mesc,code:'thermowell-short-code-unresolved',
                             source:codeFact??null,notExported:[stemLength,codeFact,m.titleFact,
                                 ...matching.flatMap(x=>[x.from[0]?.fact,x.from[1]?.fact])].filter(Boolean),
@@ -933,8 +947,9 @@ const CapsFamily = (() => {
                                 ' for the '+length+' mm thermowell; held from CSV.'});
                         continue;
                     }
-                    emit({m,at,d:String(m.size),mesc,matching,
-                        codeFact,descriptionFact:compact?matching[0].from[1]?.fact:m.titleFact,
+                    const resolved=input?[{...generic[0],short:input.code,desc:m.title+' L='+length+' mm'}]:matching;
+                    emit({m,at,d:String(m.size),mesc,matching:resolved,thermowellInput:input,
+                        codeFact,descriptionFact:compact?resolved[0].from[1]?.fact:m.titleFact,
                         runFact:compact?m.titleFact:null,derivation:{title:m.titleFact,titleTable:m.titleTable,
                             headers:m.headers,headerTable:m.headerTable,stemLengthMm:Number(length),stemLength,
                             ...(compact?{dialect:m.dialect}:{})}});
@@ -1137,6 +1152,7 @@ const CapsFamily = (() => {
         const draft=draftRows.filter(row=>!keys.has(row.key)&&draftKeys.get(row.key)===1);
         return {family,columns,accepted,issues,excluded,waitingForClass,corrosion,revision:identity.classRevision,
             ...(family==='reducing'?{draftRows:draft}:{}),
+            ...(family==='thermowell'?{thermowellReview}:{}),
             classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,
             selection:{...selection,inchesPlaces},branchScheduleNeeds:[...branchScheduleNeeds.values()],profile:policyVersion,exportPolicy:policy};
     }
