@@ -99,7 +99,7 @@ const CapsPipelineAudit = (() => {
                 issue.code==='valve-alphanumeric-identifier'||
                 /applicability is not mapped|has no NPS entry|not supported by this profile/i.test(issue.reason)?'unsupported':'review',{family,scope,
                 at:issue,mesc:issue.mesc,reason:issue.reason,sources:issue.notExported??
-                    [issue.source,issue.scheduleDnSource].filter(Boolean)});
+                    [issue.scheduleBlankSource,issue.source,issue.scheduleDnSource].filter(Boolean)});
             for(const waiting of result.waitingForClass)add('mapping','input',{family,scope,at:waiting.at,
                 reason:'Mapped row is waiting for piping-class settings.',sources:waiting.source?[waiting.source]:[],key:waiting.key});
             for(const x of result.excluded)add('mapping',x.code==='no-mesc-listed'?'unlisted':x.code===CapsFamily.sourceScopes[family]+'-user-scope'?'outOfScope':'excluded',

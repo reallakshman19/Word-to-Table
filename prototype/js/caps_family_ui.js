@@ -692,6 +692,9 @@
                 }catch(error){msg.textContent=error.message;}
             };
             review.append(csv);
+            const draft=CapsFamily.draftExport([{family,result}],result);
+            if(draft)appendDraftDownloads(review,draft,result.classId+'-'+result.revision+'-reducing',
+                ()=>results.get(family)===result,msg);
             const table=make('table');
             const shown=CapsFamily.isBoltFamily(family)?[5,6,7,10,20,21,22,23,24,25,26,28]:family==='reducing'?[5,6,9,12,13,14,15,16,17,18,19,26,28]:[5,6,9,12,13,16,17,26,28];
             const header=make('tr');for(const i of shown){const th=make('th',result.columns[i]);th.scope='col';header.append(th);}
@@ -1178,6 +1181,28 @@
         b.onclick=()=>goAudit(reference?'family-comparison':'family-reference');workbook.append(b);section.append(workbook);
         host.replaceChildren(section);
     }
+    function appendDraftDownloads(host,draft,prefix,isCurrent,status){
+        const panel=make('section');
+        panel.setAttribute('aria-label','Draft CAPS export');
+        panel.append(make('p',draft.additional+' additional '+(draft.additional===1?'row has':'rows have')+
+            ' a branch schedule missing in Word. Draft only: columns S and T are blank for those rows. Do not import this file.'));
+        for(const format of ['csv','xlsx']){
+            const button=make('button','Download draft CAPS '+format.toUpperCase());button.type='button';
+            button.onclick=async()=>{
+                try{
+                    if(!isCurrent())return;
+                    const data=await CapsTypedExport[format](draft);
+                    if(!isCurrent())return;
+                    const name=prefix+'-CAPS-DRAFT-do-not-import.'+format;
+                    download(name,data,format==='csv'?'text/csv;charset=utf-8':
+                        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+                    status.textContent='Downloaded draft: '+draft.accepted.length+' rows, including '+draft.additional+' with blank branch schedules.';
+                }catch(error){if(isCurrent())status.textContent=error.message;}
+            };
+            panel.append(button);
+        }
+        host.append(panel);
+    }
     function renderBatch(){
         const run=batch, table=make('table'), tr=make('tr');
         for(const name of ['Subtab','CSV rows','Issues','Result']){
@@ -1236,6 +1261,9 @@
         const resolver=make('div');resolver.id='family-batch-resolver';
         // Keep ready downloads visible even if excluded source or reference differences remain.
         batchResults.replaceChildren(resolver,csvButton,auditButton,scroll,details);
+        const draft=CapsFamily.draftExport(run.entries,run.combined);
+        if(draft)appendDraftDownloads(batchResults,draft,run.classId+'-'+run.revision+'-consolidated',
+            ()=>batch===run,batchStatus);
         batchStatus.textContent=run.combined.accepted.length+' CSV rows across '+byFamily.size+' subtabs. '+
             (run.partial?'Partial: see statuses and audit for excluded or incomplete work.':'All detected mapping work is ready.')+
             ' Rechecked '+run.rechecked+' subtabs; reused '+run.reused+' unchanged.';
@@ -1364,7 +1392,7 @@
         const form=make('form');form.id='branch-schedule-form';
         const heading=make('h4','Reducing Fittings: Resolve branch schedules');
         const intro=make('p','For '+source.classIdentity.classId+' Rev '+source.classIdentity.classRevision+
-            '. Fill only values confirmed by an engineering reference. Blank inputs leave those rows excluded. '+
+            '. Fill only values confirmed by an engineering reference. Blank inputs leave those rows out of the import-ready CSV; a separate draft keeps the schedule cells blank. '+
             'Entries apply only to this document and never replace a Word value.');
         const note=make('p');note.setAttribute('role','status');
         form.append(heading,intro);

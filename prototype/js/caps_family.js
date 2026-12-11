@@ -659,7 +659,7 @@ const CapsFamily = (() => {
         const classMaterial=normalize(materialCell?.heading);
         const rating=source.classRating?.status==='mapped'?source.classRating:null;
         const corrosion=corrosionDecision(source,inchesPlaces);
-        const issues=[], excluded=[], rows=[], blockedByClass=[];
+        const issues=[], excluded=[], rows=[], blockedByClass=[], draftRows=[];
         const boltProfile=selection.compactBolt??{};
         const classIssues=[
             [!classMaterial,'class-material','Class material description is not available from the class table.'],
@@ -742,7 +742,7 @@ const CapsFamily = (() => {
                 ['fittings','reducing'].includes(family)?!scheduleScope?.dialect:
                 family==='pipe'&&scheduleScope?.dialect?m.dialect===scheduleScope.dialect&&m.section===scheduleScope.section:true;
             const sch=compatible?schedule.get(d):null;
-            let bsch=branch===null?null:schedule.get(branch), branchScheduleInput=null, branchNeed=null;
+            let bsch=branch===null?null:schedule.get(branch), branchScheduleInput=null, branchNeed=null, draftOnly=false;
             if(needsSchedule&&m.dialect===splitBranchDialect){
                 const listed=scheduleRows.get(branch);
                 // Only a uniquely located, physically blank schedule cell can receive an explicit input.
@@ -766,13 +766,14 @@ const CapsFamily = (() => {
                 const absent=[['run',d,sch],['branch',branch,bsch]].filter(([, ,v])=>v?.length!==1||!scheduleToken(v[0].value));
                 if(absent.length){
                     const reason='No unique schedule in Word for '+absent.map(([end,dn])=>end+' DN '+dn).join(' and ')+'.';
-                    if(branchNeed)issues.push({...at,reason,code:'branch-schedule-input',source:codeFact??null,
-                        mesc,branchScheduleKey:branchNeed.key,scheduleDnSource:branchNeed.dnSource});
-                    else issue(reason);
-                    return;
+                    if(!branchNeed){issue(reason);return;}
+                    issues.push({...at,reason:'Schedule missing in source for branch DN '+branch+'.',
+                        code:'branch-schedule-input',source:codeFact??null,mesc,branchScheduleKey:branchNeed.key,
+                        scheduleDnSource:branchNeed.dnSource,scheduleBlankSource:branchNeed.blankCell});
+                    draftOnly=true;
                 }
             }
-            if(needsSchedule&&(sch?.length!==1||branch!==null&&bsch?.length!==1||
+            if(needsSchedule&&(sch?.length!==1||branch!==null&&!draftOnly&&bsch?.length!==1||
                 m.dialect==='split-fittings/v1'&&!scheduleToken(sch[0].value)||
                 m.dialect===splitReducingDialect&&(!scheduleToken(sch[0].value)||!scheduleToken(bsch[0].value)))){
                 issue('No unique schedule for the run or branch DN in the selected table.');return;
@@ -781,8 +782,8 @@ const CapsFamily = (() => {
                 issue('Run or branch DN has no NPS entry in this profile.');return;
             }
             const key=rowKey(family,x.short,d,branch,mesc);
-            if(classIssues.length){blockedByClass.push({at,key,source:codeFact??null});return;}
-            const sv=needsSchedule?sch[0].value:null, bv=needsSchedule&&branch!==null?bsch[0].value:null;
+            if(classIssues.length){if(!draftOnly)blockedByClass.push({at,key,source:codeFact??null});return;}
+            const sv=needsSchedule?sch[0].value:null, bv=needsSchedule&&branch!==null&&!draftOnly?bsch[0].value:null;
             const preserveMaterial=family==='valves'||family==='misc'||family==='thermowell';
             const material=preserveMaterial?x.from[3].text:x.mat;
             const output=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
@@ -791,7 +792,7 @@ const CapsFamily = (() => {
             const direct=[identity.sources.classId,identity.sources.classRevision,materialCell.headingFact,
                 x.from[0]?.fact,x.from[3]?.fact,descriptionFact??x.from[1]?.fact,runFact,branchFact,
                 m.kind!=='wide'?codeFact:null,needsSchedule?sch[0].from?.fact:null,
-                needsSchedule&&branch!==null?bsch[0].from?.fact:null].filter(f=>f&&f.raw&&(normalize(f.raw)===f.raw||preserveMaterial&&f===x.from[3].fact&&f.raw===material));
+                needsSchedule&&branch!==null&&!draftOnly?bsch[0].from?.fact:null].filter(f=>f&&f.raw&&(normalize(f.raw)===f.raw||preserveMaterial&&f===x.from[3].fact&&f.raw===material));
             const runFacts=[runFact,derivation?.runRange?.min,derivation?.runRange?.max,
                 ...(derivation?.expandedDns??[]),derivation?.title];
             const fields=[
@@ -807,6 +808,7 @@ const CapsFamily = (() => {
                     {...field(output,i,'Confirmed branch schedule | Reference: '+branchScheduleInput.reference,[branchNeed.blankCell],'input'),
                         input:branchScheduleInput}:
                     field(output,i,'Schedule from the selected Word table',[i<18?sch[0].from?.fact:bsch[0].from?.fact],'source')),
+                ...(draftOnly?[18,19].map(i=>field(output,i,'Schedule missing in source',[branchNeed.blankCell],'unresolved')):[]),
                 field(output,26,m.kind==='wide'?'Join the Word MESC stem and suffix':'Full MESC in Word',
                     [derivation?.stem,codeFact],m.kind==='wide'?'derived':'source'),
                 {...field(output,28,'Word component material',[x.from[3]?.fact],'source'),
@@ -817,11 +819,12 @@ const CapsFamily = (() => {
             if(m.dialect===splitValveDialect&&!x.trim)
                 issues.push({...at,reason:'No unique adjacent Word trim entry; body material exported, trim not inferred.',
                     notExported:x.trimCandidates,mesc});
-            rows.push({key,cells:output,at,fields,
+            (draftOnly?draftRows:rows).push({key,cells:output,at,fields,
                 context:{table:x.table,row:x.row,section:m.section},direct,
                 derived:{...derivation,range:x.from[2]?.fact,classMaterial:materialCell.headingFact,rating:rating.source,
                     corrosion:corrosion.source,schedule:needsSchedule?sch[0].from?.fact:null,
-                    branchSchedule:needsSchedule&&branch!==null?bsch[0].from?.fact:null,
+                    branchSchedule:needsSchedule&&branch!==null&&!draftOnly?bsch[0].from?.fact:null,
+                    ...(draftOnly?{missingBranchSchedule:{key:branchNeed.key,source:branchNeed.blankCell}}:{}),
                     ...(branchScheduleInput?{branchScheduleInput}:{}),
                     npsRule:'family-profile-dn-nps/v1',inchesPlaces}});
         }
@@ -1107,7 +1110,11 @@ const CapsFamily = (() => {
             }
             accepted=output;
         }
+        const draftKeys=new Map();
+        for(const row of draftRows)draftKeys.set(row.key,(draftKeys.get(row.key)??0)+1);
+        const draft=draftRows.filter(row=>!keys.has(row.key)&&draftKeys.get(row.key)===1);
         return {family,columns,accepted,issues,excluded,waitingForClass,corrosion,revision:identity.classRevision,
+            ...(family==='reducing'?{draftRows:draft}:{}),
             classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,
             selection:{...selection,inchesPlaces},branchScheduleNeeds:[...branchScheduleNeeds.values()],profile:policyVersion,exportPolicy:policy};
     }
@@ -1139,5 +1146,13 @@ const CapsFamily = (() => {
         }
         return {columns,accepted,duplicates,conflicts};
     }
-    return {families,columns,discover,map,exportPolicy,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    function draftExport(entries,ready){
+        const reducing=entries.find(e=>e.family==='reducing')?.result;
+        if(!reducing?.draftRows?.length)return null;
+        // Do not reintroduce an identity already accepted, merged, or conflicted by the normal export.
+        const existing=new Set(entries.flatMap(({family,result})=>(result?.accepted??[]).map(row=>batchIdentity(family,row))));
+        const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
+        return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
+    }
+    return {families,columns,discover,map,exportPolicy,draftExport,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

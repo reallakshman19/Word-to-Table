@@ -244,7 +244,7 @@ const CapsTypedExport = (() => {
             '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+
             '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
         zip.file('_rels/.rels','<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/officeDocument" Target="xl/workbook.xml"/></Relationships>');
-        zip.file('xl/workbook.xml','<workbook xmlns="'+main+'" xmlns:r="'+rel+'"><sheets><sheet name="CAPS" sheetId="1" r:id="rId1"/></sheets></workbook>');
+        zip.file('xl/workbook.xml','<workbook xmlns="'+main+'" xmlns:r="'+rel+'"><sheets><sheet name="'+(run.draft?'DRAFT - Do not import':'CAPS')+'" sheetId="1" r:id="rId1"/></sheets></workbook>');
         zip.file('xl/_rels/workbook.xml.rels','<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
         zip.file('xl/worksheets/sheet1.xml','<worksheet xmlns="'+main+'"><sheetData>'+
             rows.map((row,ri)=>'<row r="'+(ri+1)+'">'+row.map((v,ci)=>{

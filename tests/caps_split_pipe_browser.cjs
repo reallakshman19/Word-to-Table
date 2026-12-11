@@ -321,6 +321,30 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   const branchCsv=fs.readFileSync(await(await branchPending).path(),'utf8');
   assert.equal((branchCsv.match(/1234567802/g)||[]).length,2);
   assert.doesNotMatch(branchCsv,/1234567803/);
+  const downloadDraft=async(scope,format)=>{
+    const pending=p.waitForEvent('download');
+    await scope.getByRole('button',{name:'Download draft CAPS '+format,exact:true}).click();
+    const file=await pending;
+    assert.match(file.suggestedFilename(),new RegExp('DRAFT-do-not-import[.]'+format.toLowerCase()+'$'));
+    return fs.readFileSync(await file.path());
+  };
+  const draftPanel=p.locator('.family-review').getByRole('region',{name:'Draft CAPS export'});
+  assert.match(await draftPanel.innerText(),/1 additional row has.*columns S and T are blank/s);
+  const draftCsv=(await downloadDraft(draftPanel,'CSV')).toString('utf8');
+  assert.ok(draftCsv.startsWith(branchCsv));
+  const heldLine=draftCsv.trimEnd().split('\r\n').at(-1);
+  assert.match(heldLine,/"BN3T".*"30","30",,{8}"1234567803"/);
+  const draftWorkbook=await downloadDraft(draftPanel,'XLSX');
+  const sheet=await p.evaluate(async bytes=>{
+    const z=await JSZip.loadAsync(Uint8Array.from(bytes));
+    return {rows:await z.file('xl/worksheets/sheet1.xml').async('string'),
+      workbook:await z.file('xl/workbook.xml').async('string')};
+  },[...draftWorkbook]);
+  assert.match(sheet.workbook,/name="DRAFT - Do not import"/);
+  assert.match(sheet.rows,/<c r="S5"\/><c r="T5"\/>/);
+  await p.getByRole('button',{name:'Run all CAPS subtabs'}).click();
+  const batchDraft=p.locator('#family-batch-results').getByRole('region',{name:'Draft CAPS export'});
+  assert.match((await downloadDraft(batchDraft,'CSV')).toString('utf8'),/1234567803/);
   const branchProof=await p.evaluate(async()=>{
     const x=WordPreservationUI.get(),s=await CapsExplicit.readSource(x.converted.html,x.report),d=CapsFamily.discover(s);
     const result=CapsFamily.map(s,d,'reducing',{matrixIds:d.matrices.reducing.map(m=>m.id),
@@ -339,7 +363,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
       stale:[changedRevision,changedSource,changedHtml].map(x=>x.accepted.some(r=>r.derived.branchScheduleInput))};
   });
   assert.deepEqual(branchProof,{contexts:1,expanded:[[20,15,'40','80'],[40,15,'30','80']],
-    issues:['No unique schedule in Word for run DN 25.','No unique schedule in Word for branch DN 25.'],
+    issues:['No unique schedule in Word for run DN 25.','Schedule missing in source for branch DN 25.'],
     recovered:1,remaining:['No unique schedule in Word for run DN 25.'],stale:[false,false,false]});
   await p.getByRole('button',{name:'3. Audit',exact:true}).click();
   const panel=p.locator('#branch-schedule-form');
@@ -359,6 +383,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await p.getByRole('button',{name:'Download Reducing Fittings CSV',exact:true}).click();
   const approvedCsv=fs.readFileSync(await(await approvedPending).path(),'utf8');
   assert.match(approvedCsv,/BN3T.*"30","30","80","80".*1234567803/);
+  assert.equal(await draftPanel.count(),0);
   await p.getByRole('button',{name:'3. Audit',exact:true}).click();
   await bs.fill('');
   await ref.fill('');
