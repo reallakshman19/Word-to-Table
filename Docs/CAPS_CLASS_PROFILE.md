@@ -26,6 +26,12 @@ In **2. HTML to CAPS**, open **CAPS export policy** to inspect the versioned
 applicability are format rules, not replacement Word values. A required
 schedule must still have evidence; you can omit optional component group codes.
 
+Lap Joint Flanges uses the same optional group setting for its own CSV and the
+combined CSV. A DN suggested from the assembly heading still requires a
+confirmation in the Lap Joint Flanges subtab. If a family export revision
+differs from the Word revision, download that family's CSV separately; the
+batch does not mix revisions.
+
 The built-in nominal bolt length table is off for a newly opened document.
 Opt in once for this document, or leave column Y blank where no explicit
 profile value exists. In **Review nominal bolt lengths**, choose an individual

@@ -218,6 +218,7 @@
         if(!source){parent.append(make('p','Convert a Word document in Tab 1.'));return;}
         if(!selections.has(family))selections.set(family,initial(family));
         const selected=selections.get(family);
+        if(family==='lap'){renderLap(parent,selected);return;}
         const valveScope=family==='valves'?make('details'):null;
         const valveScopeSummary=valveScope?make('summary'):null;
         const scopeHost=valveScope??parent;
@@ -558,6 +559,106 @@
             if(CapsFamily.corrosionDecision(source,classInchesPlaces).status==='precision-required')precision.focus();
         };
     }
+
+    function renderLap(parent,selected){
+        const revision=make('input'), revisionLabel=make('label','CAPS export revision '),
+            controls=make('div'), preview=make('div');
+        controls.className='pipeline-controls';preview.className='family-review';
+        revision.setAttribute('aria-label','CAPS export revision');
+        revision.value=selected.lapRevision??source.classIdentity?.classRevision??'';
+        revision.maxLength=20;
+        revisionLabel.append(revision);
+        const precision=make('select'), precisionLabel=make('label','Corrosion allowance inch precision ');
+        for(const value of ['',...CapsFamily.inchPrecisions]){
+            const option=make('option',value===''?'Exact only':String(value));option.value=value;precision.append(option);
+        }
+        precision.value=classInchesPlaces??'';precisionLabel.append(precision);
+        controls.append(revisionLabel,precisionLabel);
+        parent.append(make('p','Review the Word item and its table header. A connection DN is a suggestion until you confirm it. Quantity is shown for traceability and is not exported. The optional FL group uses the shared CAPS export policy above.'),
+            controls);
+        if(!discovery.lapCandidates.length)parent.append(make('p','No Lap Joint Flange item rows found in supported Word tables.'));
+        const status=make('p');status.setAttribute('role','status');
+        function result(){
+            results.delete('lap');preview.replaceChildren();status.textContent='';
+            try{
+                const r=CapsFamily.map(source,discovery,'lap',structuredClone(selected),classInchesPlaces,structuredClone(policy));
+                results.set('lap',r);
+                preview.append(make('h4','CAPS preview: '+r.accepted.length+' exportable · '+(r.issues.length+r.waitingForClass.length)+' to review'));
+                if(source.classIdentity?.classRevision!==r.revision)
+                    preview.append(make('p','Word Rev '+source.classIdentity.classRevision+' → export Rev '+r.revision+' (your input). This override applies only to the Lap Joint Flanges CSV.'));
+                for(const issue of r.issues){
+                    const line=make('p',(issue.table?'Table '+issue.table+', row '+issue.row+': ':'')+issue.reason);
+                    wordLink(line,issue.source);preview.append(line);
+                }
+                if(r.accepted.length){
+                    const raw=make('table'), scroll=make('div'), head=make('tr');
+                    scroll.className='family-scroll';raw.append(head);scroll.append(raw);
+                    const shown=[0,1,2,3,4,5,6,9,11,12,26,28];
+                    for(const i of shown){const h=make('th',r.columns[i]);h.scope='col';head.append(h);}
+                    for(const item of r.accepted){
+                        const line=make('tr');for(const i of shown)line.append(make('td',item.cells[i]??''));raw.append(line);
+                    }
+                    preview.append(scroll);
+                }
+                const csv=make('button','Download Lap Joint Flanges CSV');csv.type='button';csv.disabled=!r.accepted.length;
+                csv.onclick=async()=>{
+                    try{
+                        const data=CapsTypedExport.csv(r),sha256=await XYInventory.hash(data);
+                        if(results.get('lap')!==r)return;
+                        const name=r.classId+'-'+r.revision+'-lap-CAPS.csv';
+                        download(name,data,'text/csv;charset=utf-8');
+                        outputs.set('lap',{name,sha256,rows:r.accepted.length});renderVerify();
+                        status.textContent='Downloaded '+r.accepted.length+' CAPS rows.';
+                    }catch(error){status.textContent=error.message;}
+                };
+                preview.append(csv);renderVerify();
+            }catch(error){status.textContent=error.message;renderVerify();}
+        }
+        const changed=()=>{outputs.delete('lap');invalidateBatch();result();};
+        precision.onchange=()=>{classInchesPlaces=precision.value===''?null:+precision.value;results.clear();outputs.clear();changed();};
+        revision.oninput=()=>{selected.lapRevision=revision.value;changed();};
+        for(const g of discovery.lapCandidates){
+            const box=make('section'), evidence=make('ul'), footer=make('p');
+            box.className='family-review';
+            const first=g.uses[0];
+            box.append(make('h4',g.name+' | Qty '+first.quantity+' | '+(g.mesc||first.code||'MESC not stated')));
+            for(const u of g.uses){
+                const line=make('li','Table '+u.table+', row '+u.row+' · Qty '+u.quantity+' · '+u.heading+' ');
+                wordLink(line,u.descriptionFact,'Open Word item');wordLink(line,u.headingFact,'Open Word header');evidence.append(line);
+            }
+            box.append(evidence);
+            if(g.definition){
+                const def=make('p',g.definition.short+' | '+g.definition.mat+' ');
+                wordLink(def,g.definition.materialFact,'Open Word definition');box.append(def);
+            }
+            if(g.sourceDn){box.append(make('p','Flange DN '+g.sourceDn+' explicitly stated in Word.'));parent.append(box);continue;}
+            const label=make('label','Size 1 (DN) '), input=make('input'), ref=make('input'), refLabel=make('label','Source reference for a different or missing DN ');
+            const choice=selected.lapInputs?.[g.key];
+            input.inputMode='numeric';input.maxLength=5;input.value=choice?.dn??g.suggestedDn??'';
+            ref.value=choice?.reference??'';ref.maxLength=240;
+            label.append(input);refLabel.append(ref);
+            const confirm=make('button','Confirm flange DN');confirm.type='button';
+            const update=()=>{
+                footer.textContent=selected.lapInputs?.[g.key]?'Confirmed DN '+selected.lapInputs[g.key].dn+'.':
+                    g.suggestedDn?'Suggested from table header · Confirm DN '+g.suggestedDn+'.':
+                        g.headerDns.length>1?'Different header DNs: '+g.headerDns.join(', ')+'. Enter DN and a source reference.':'Enter DN and a source reference.';
+            };
+            input.oninput=ref.oninput=()=>{if(selected.lapInputs?.[g.key]){delete selected.lapInputs[g.key];changed();}update();};
+            confirm.onclick=()=>{
+                const value=input.value.trim(), reference=ref.value.trim();
+                if(!/^[1-9]\d{0,4}$/.test(value)||!Object.hasOwn(CapsFamily.npsByDn,value)){
+                    footer.textContent='Enter a supported DN.';input.focus();return;
+                }
+                const header=g.suggestedDn===value&&!g.ownedDns.length&&g.headerDns.length===1;
+                if(!header&&!reference){footer.textContent='Enter a source reference for this DN.';ref.focus();return;}
+                (selected.lapInputs??={})[g.key]={dn:value,mode:header?'header':'input',reference:header?'':reference};
+                update();changed();
+            };
+            footer.setAttribute('role','status');update();box.append(label,refLabel,confirm,footer);parent.append(box);
+        }
+        parent.append(preview,status);result();
+    }
+
     function renderCompactBolt(parent,selected,invalidate){
         const profile=selected.compactBolt, physical=CapsFamily.compactBoltSource(discovery,selected);
         const groups=new Map();
@@ -875,6 +976,9 @@
                 try{
                     const result=CapsFamily.map(currentSource,currentDiscovery,family,selection,inches,currentPolicy);
                     // A serialization failure stays local to this family; other valid exports survive.
+                    if(family==='lap'&&result.revision!==currentSource.classIdentity?.classRevision){
+                        keep({...entry,state:'review',message:'Lap Joint export revision differs from the Word revision used for this batch. Download its separate CSV.'});continue;
+                    }
                     if(result.accepted.length)CapsTypedExport.csv(result);
                     const inchBlanks=CapsFamily.isBoltFamily(family)?result.accepted.filter(r=>r.cells[24]==null).length:0;
                     const needsInput=result.waitingForClass.length||result.issues.some(x=>x.scope==='class')||

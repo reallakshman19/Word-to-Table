@@ -284,7 +284,10 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await p.getByRole('button',{name:'Run all CAPS subtabs'}).click();
   await p.getByRole('button',{name:'Download partial CSV'}).waitFor();
   assert.match(await p.locator('#family-batch-status').innerText(),/Rechecked 0 subtabs; reused 10 unchanged/);
-  assert.match(await batch.innerText(),/Lap Joint Flanges.*Not supported yet/s);
+  // This fixture lists a flange definition and a matrix stem, but no assembly item with a full MESC.
+  const lapRow=batch.getByRole('row').filter({has:p.getByRole('button',{name:'2.7 Lap Joint Flanges',exact:true})});
+  assert.deepEqual(await lapRow.getByRole('cell').allTextContents(),
+      ['2.7 Lap Joint Flanges','0','0','No matching source']);
   const csvPending=p.waitForEvent('download');
   await p.getByRole('button',{name:'Download partial CSV'}).click();
   const batchCsv=fs.readFileSync(await(await csvPending).path(),'utf8');
@@ -296,6 +299,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   const receipt=JSON.parse(fs.readFileSync(await(await auditPending).path(),'utf8'));
   assert.equal(receipt.output.rows,3);assert.match(receipt.output.sha256,/^[a-f0-9]{64}$/);
   assert.equal(receipt.entries.find(x=>x.family==='pipe').result.issues.length,1);
+  assert.equal(receipt.entries.find(x=>x.family==='lap').state,'absent');
+  assert.ok(receipt.combined.accepted.every(row=>row.family!=='lap'));
   assert.ok(receipt.combined.accepted.every(row=>row.sources[0].at.table));
   await p.getByRole('button',{name:'3. Audit',exact:true}).click();
   await p.getByRole('button',{name:'1. DOCX to HTML',exact:true}).click();
