@@ -17,7 +17,7 @@ const CapsFamilyVerify = (() => {
     // them. Keep unlike grades (and extra qualifiers) as actual differences.
     const a106Grade=value=>/^ASTM A106[-\u2011]?([ABC])$/.exec(value)?.[1]??null;
     const a234Wpb=value=>/^ASTM A234[-\u2011]?WPB$/.test(value);
-    function compare(result, reference, selectedClass=''){
+    function compare(result, reference, selectedClass='', scopedOut=null){
         const sourceClass=norm(result.classId);
         const alternate=norm(selectedClass);
         const classMapping=alternate&&alternate!==sourceClass?{
@@ -46,7 +46,7 @@ const CapsFamilyVerify = (() => {
             if(!expected.has(k))expected.set(k,[]);
             expected.get(k).push(row);
         }
-        const missing=[], extra=[], conflicts=[], materialNotation=[], unresolvedBoltLength=[], unresolvedOptional=new Map(), revisionDifferences=new Map();
+        const missing=[], outsideSelection=[], extra=[], conflicts=[], materialNotation=[], unresolvedBoltLength=[], unresolvedOptional=new Map(), revisionDifferences=new Map();
         let matched=0;
         // Retain exact short-name matching as the primary identity. A unique
         // compact thermowell with the same explicit variant description, DN
@@ -71,7 +71,12 @@ const CapsFamilyVerify = (() => {
                     reconciled.add(candidate.key);
                 }
             }else if(actual)matched++;
-            if(!actual){missing.push({key:k,referenceRow:row.number});continue;}
+            if(!actual){
+                const provenance=scopedOut?.get(k);
+                if(provenance)outsideSelection.push({key:k,referenceRow:row.number,at:provenance});
+                else missing.push({key:k,referenceRow:row.number});
+                continue;
+            }
             const differences=[];
             row.cells.forEach((value,i)=>{
                 if(i===0&&classMapping)return; // comparison only; source ID remains in CSV
@@ -101,7 +106,7 @@ const CapsFamilyVerify = (() => {
             if(differences.length)conflicts.push({key:k,referenceRow:row.number,at:actual.at,differences});
         }
         for(const [k,r] of local)if(!expected.has(k)&&!reconciled.has(k))extra.push({key:k,at:r.at});
-        return {matched,missing,extra,conflicts,invalid,otherScope,...(result.family==='misc'?{otherScopeKinds,unclassified}:{}),
+        return {matched,missing,extra,conflicts,invalid,otherScope,...(scopedOut?{outsideSelection}:{}),...(result.family==='misc'?{otherScopeKinds,unclassified}:{}),
             ...(unresolvedBoltLength.length?{unresolvedBoltLength}:{}),...(classMapping?{classMapping}:{}),...(materialNotation.length?{materialNotation}:{}),
             revisionDifferences:Object.fromEntries(revisionDifferences),unresolvedOptional:Object.fromEntries(unresolvedOptional)};
     }

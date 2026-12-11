@@ -138,6 +138,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  await p.getByRole('button',{name:'Use suggested sources',exact:true}).click();
  await p.getByRole('button',{name:'Continue to Fittings mapping',exact:true}).click();
  await p.locator('[data-caps-family=reducing]').click();
+ await p.getByRole('button',{name:'Continue to Reducing Fittings mapping',exact:true}).click();
  await precision.selectOption('2');await review.click();
  assert.match(await p.locator('.family-review').innerText(),/1 exportable · 2 to review/);
  await p.getByRole('checkbox',{name:/Expand run ranges/}).check();await review.click();

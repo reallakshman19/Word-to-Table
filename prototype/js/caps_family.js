@@ -522,7 +522,7 @@ const CapsFamily = (() => {
         return discovery;
     }
     // The wide source workflow shares scoping rules without sharing family selections.
-    const sourceScopes=Object.freeze({pipe:'pipe',flanges:'flange',fittings:'fitting'});
+    const sourceScopes=Object.freeze({pipe:'pipe',flanges:'flange',fittings:'fitting',reducing:'reducing'});
     const splitScheduleForFitting=(schedule,matrix)=>schedule.dialect==='split-pipe/v1'&&
         matrix.dialect==='split-fittings/v1'&&schedule.fittingMatrixIds.includes(matrix.id);
     const splitScheduleForReducing=(s,m)=>s.dialect==='split-pipe/v1'&&s.reducingMatrixIds.includes(m.id);
@@ -932,8 +932,9 @@ const CapsFamily = (() => {
             const scope=scopeName?selection[scopeName+'Scope']?.[m.id]:null;
             if(scope&&(!Number.isInteger(scope.first)||!Number.isInteger(scope.last)||
                 scope.first<start+1||scope.first>scope.last||scope.last>grid.length||
-                !Array.isArray(scope.dns)||!scope.dns.length||
-                scope.dns.some(d=>!m.dns.map(String).includes(d)))){
+                (m.kind==='wide'?(!Array.isArray(scope.dns)||!scope.dns.length||
+                    scope.dns.some(d=>!m.dns.map(String).includes(d))):
+                    [scope.run,scope.branch].some(d=>d!=null&&(typeof d!=='string'||!dn(d)))))){
                 issues.push({table:m.number,code:'invalid-'+scopeName+'-user-scope',reason:'Selected '+families[family].title+' row range or DN columns do not match the current Word table.'});
                 continue;
             }
@@ -948,7 +949,7 @@ const CapsFamily = (() => {
                     const col=j+(wide?2:m.first), code=val(row,col), codeFact=cell(row,col)?.fact;
                     const at={table:m.number,row:i+start+1,column:col+1,section:m.section};
                     if(wide)at.dn=+d;
-                    if(scope&&(at.row<scope.first||at.row>scope.last||!scope.dns.includes(String(d)))){
+                    if(scope&&(at.row<scope.first||at.row>scope.last||(wide&&!scope.dns.includes(String(d))))){
                         excluded.push({...at,code:scopeName+'-user-scope',source:codeFact??null,reason:'Outside the selected '+families[family].title+' rows or DN columns.'});
                         continue;
                     }
@@ -989,6 +990,12 @@ const CapsFamily = (() => {
                         issue('Invalid preserved MESC, separator, or branch/run DN values.');continue;
                     }
                     const expand=lo!==hi;
+                    const outside=run=>excluded.push({...at,...(run==null?{}:{dn:+run}),branchDn:+branch,
+                        code:scopeName+'-user-scope',source:codeFact??null,reason:'Outside the selected Run DN or Branch DN.',
+                        ...(expand?{runMin:+lo,runMax:+hi}:{})});
+                    if(scope&&(scope.branch!=null&&scope.branch!==branch||scope.run!=null&&(+scope.run<+lo||+scope.run>+hi))){
+                        outside(expand?null:lo);continue;
+                    }
                     if(expand&&!selection.expandRanges){issue('Run range needs explicit expansion using the selected DN schedule table.');continue;}
                     const safeSeries=m.dialect===splitBranchDialect
                         ?scheduleScope&&splitScheduleForReducing(scheduleScope,m)?listedSizes:new Map():schedule;
@@ -996,7 +1003,12 @@ const CapsFamily = (() => {
                     if(!runs.length||expand&&(!runs.includes(lo)||!runs.includes(hi))){
                         issue('The selected DN series does not contain both run range endpoints.');continue;
                     }
+                    if(expand&&scope?.run!=null&&!runs.includes(scope.run)){
+                        issue('Selected Run DN '+scope.run+' is not listed in the Word DN series for this range. No pair was generated.');
+                        continue;
+                    }
                     for(const run of runs){
+                        if(scope?.run!=null&&scope.run!==run){outside(run);continue;}
                         if(+branch>=+run){issue('Branch DN must be smaller than run DN for this reducing profile.');continue;}
                         emit({m,at:{...at,dn:+run,branchDn:+branch},d:run,branch,mesc:code,
                             matching:definitions.filter(x=>x.dialect===m.dialect&&x.short===d&&within(x,run)&&
