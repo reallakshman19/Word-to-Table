@@ -281,6 +281,26 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await exactButton('Review mapped rows').click();
   assert.equal(await exactButton('Download Reducing Fittings CSV').isDisabled(),true);
   assert.equal(await p.getByRole('checkbox',{name:/Expand run ranges/}).isChecked(),false);
+  const scopeComparison=await p.evaluate(async()=>{
+    const x=WordPreservationUI.get(),s=await CapsExplicit.readSource(x.converted.html,x.report),d=CapsFamily.discover(s);
+    const selection={matrixIds:d.matrices.reducing.map(t=>t.id),contextIds:d.contexts.filter(t=>t.family==='reducing').map(t=>t.id),
+      scheduleId:CapsFamily.schedulesFor(d,'reducing')[0].id};
+    const full=CapsFamily.map(s,d,'reducing',selection,2), matrix=d.matrices.reducing[0];
+    const scoped=CapsFamily.map(s,d,'reducing',{...selection,reducingScope:{[matrix.id]:{first:2,last:3,run:'15',branch:'15'}}},2);
+    const rows=full.accepted.map((r,i)=>({number:i+2,cells:[...r.cells]}));
+    const unrelated=[...rows[0].cells];unrelated[26]='9999999999';rows.push({number:99,cells:unrelated});
+    const m=CapsFamilyVerify.compare(scoped,{rows},'',new Map(full.accepted.map(r=>[r.key,r.at])));
+    return {outside:m.outsideSelection.length,missing:m.missing.map(x=>x.referenceRow)};
+  });
+  assert.deepEqual(scopeComparison,{outside:3,missing:[99]});
+  await p.getByRole('button',{name:'3. Audit',exact:true}).click();
+  await p.getByRole('button',{name:'2. HTML to CAPS',exact:true}).click();
+  await p.locator('#pipeline-filter').selectOption('excluded');
+  await p.locator('#pipeline-search').fill('Outside selected scope');
+  assert.match(await p.locator('#pipeline-rows').innerText(),/Outside selected scope/);
+  await p.locator('#pipeline-search').fill('');
+  await p.locator('#pipeline-filter').selectOption('action');
+
   for(const variant of ['reducing-conflict','reducing-short-code'])assert.match(await reducing(variant),/2 exportable .*2 to review/);
   for(const variant of ['reducing-wrong-header','reducing-placeholder','reducing-nested-schedule'])assert.match(await reducing(variant),/0 exportable/);
   assert.match(await reducing('branch-ranges'),/1 exportable .*2 to review/);

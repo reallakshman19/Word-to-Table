@@ -1165,9 +1165,10 @@
         if(reference){
             const selectedClass=el('family-reference-class').value;
             for(const e of run.entries.filter(e=>e.result)){
-                const m=CapsFamilyVerify.compare(e.result,reference,selectedClass);
-                if(!m.matched&&!m.conflicts.length&&!m.missing.length&&!m.extra.length&&!m.invalid.length)continue;
+                const m=compareWorkbook(e.result,selectedClass);
+                if(!m.matched&&!m.conflicts.length&&!m.missing.length&&!m.outsideSelection?.length&&!m.extra.length&&!m.invalid.length)continue;
                 const comparedLabel=e.title+': '+m.matched+' matched keys; '+m.conflicts.length+' conflicts, '+m.missing.length+' reference-only, '+m.extra.length+' export-only'+
+                    (m.outsideSelection?' · '+m.outsideSelection.length+' outside selected scope':'')+
                     (m.invalid.length?', '+m.invalid.length+' invalid or outside selected class/revision':'')+
                     (Object.keys(m.revisionDifferences).length?' · revision differs':'');
                 workbook.append(make('p',comparedLabel+'.'));
@@ -1456,7 +1457,7 @@
             o.hidden=o.disabled=pipelineStage!=='word';
         const rows=here.filter(x=>(scope==='all'||(scope==='action'&&action.has(x.state)&&!x.layout)||
             (x.layout&&scope==='layout-'+x.layout.type)||
-            (scope==='excluded'&&['excluded','unlisted'].includes(x.state))||(scope==='exported'&&x.state==='exported'))&&
+            (scope==='excluded'&&['excluded','unlisted','outOfScope'].includes(x.state))||(scope==='exported'&&x.state==='exported'))&&
             (!q||[labels[x.state],x.reason,x.mesc,x.column,x.family&&title(x.family),x.file,x.key,x.id,
                 x.at?.component,x.layout?.command,x.word?.text,x.word?.htmlText,x.word&&WordPreservationUI.sourceLocation(x.word),
                 x.at?.table&&'table '+x.at.table,x.at?.row&&'row '+x.at.row,
@@ -1547,7 +1548,24 @@
         ...results,
         ...(batch?.entries??[]).filter(e=>e.result&&!results.has(e.family)).map(e=>[e.family,e.result])
     ];
-    const comparison=()=>Object.fromEntries(reference?verificationResults().map(([k,v])=>[k,CapsFamilyVerify.compare(v,reference,el('family-reference-class').value)]):[]);
+    // Compare against the entire workbook. Only an otherwise exportable exact Word
+    // key is evidence that a workbook row is absent because of the selected scope.
+    const unscopedWorkbookEvidence=new WeakMap();
+    function compareWorkbook(result,selectedClass){
+        let scopedOut=null;
+        if(result.family==='reducing'&&Object.keys(result.selection?.reducingScope??{}).length){
+            scopedOut=unscopedWorkbookEvidence.get(result);
+            if(!scopedOut){
+                const {reducingScope,inchesPlaces,...selection}=result.selection;
+                const unscoped=CapsFamily.map(source,discovery,result.family,selection,inchesPlaces,result.exportPolicy);
+                const retained=new Set(result.accepted.map(r=>r.key));
+                scopedOut=new Map(unscoped.accepted.filter(r=>!retained.has(r.key)).map(r=>[r.key,r.at]));
+                unscopedWorkbookEvidence.set(result,scopedOut);
+            }
+        }
+        return CapsFamilyVerify.compare(result,reference,selectedClass,scopedOut);
+    }
+    const comparison=()=>Object.fromEntries(reference?verificationResults().map(([k,v])=>[k,compareWorkbook(v,el('family-reference-class').value)]):[]);
     function renderVerify(){
         ++pipelineVersion;pipelineCache=null;el('pipeline-status').textContent='';renderPipeline();renderBranchSchedules();
         el('family-reference-scope').hidden=!reference||el('family-reference-class').options.length<2;
@@ -1563,6 +1581,8 @@
             node.append(make('p',r.accepted.length+' exportable · '+r.issues.length+' issues · '+(out?'CSV downloaded':results.has(family)?'CSV not downloaded':'Batch mapping; see CSV export for consolidated status')));
             r.accepted.forEach(row=>{const found=across.get(row.key)||new Set();found.add(family);across.set(row.key,found);});
             if(!match)continue;
+            if(match.outsideSelection)node.append(make('p','Full-workbook comparison: '+match.outsideSelection.length+
+                ' otherwise exportable workbook rows are outside the selected scope. They are not counted as missing.'));
             if(match.classMapping)node.append(make('p','Comparison only: Word class '+match.classMapping.source+' → workbook class '+match.classMapping.reference+' (Rev '+match.classMapping.revision+').'));
             node.append(make('p',match.matched+' matched by '+(CapsFamily.isBoltFamily(family)?'Word variant title, pipe DN and MESC':family==='reducing'?'short name, run DN, branch DN and MESC':'short name, DN and MESC')+' · '+match.missing.length+' missing · '+match.extra.length+
                 ' extra · '+match.conflicts.length+' conflicts · '+match.invalid.length+' invalid or other-class reference rows'+(family==='flanges'?' · '+match.otherScope.length+' Lap Joint rows reserved for their own tab':'')));
@@ -1585,6 +1605,8 @@
             for(const row of match.conflicts)notes.append(make('li','Reference row(s) '+(row.referenceRows??[row.referenceRow]).join(', ')+': '+
                 (row.reason??row.differences.map(x=>x.field+' ['+x.source+' / '+x.reference+']').join(', '))));
             for(const row of match.unclassified??[])notes.append(make('li','Unclassified OT reference row '+row));
+            for(const row of match.outsideSelection??[])notes.append(make('li','Outside selected scope: workbook row '+row.referenceRow+
+                ' matches Word Table '+row.at.table+', row '+row.at.row+', column '+row.at.column+' ('+row.key+').'));
             for(const row of match.missing)notes.append(make('li','Missing reference row '+row.referenceRow+': '+row.key));
             for(const row of match.extra)notes.append(make('li','Extra source Table '+row.at.table+' row '+row.at.row+': '+row.key));
             if(notes.children.length){const d=make('details');d.append(make('summary','Review comparison details'),notes);node.append(d);}

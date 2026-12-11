@@ -1003,6 +1003,10 @@ const CapsFamily = (() => {
                     if(!runs.length||expand&&(!runs.includes(lo)||!runs.includes(hi))){
                         issue('The selected DN series does not contain both run range endpoints.');continue;
                     }
+                    if(expand&&scope?.run!=null&&!runs.includes(scope.run)){
+                        issue('Selected Run DN '+scope.run+' is not listed in the Word DN series for this range. No pair was generated.');
+                        continue;
+                    }
                     for(const run of runs){
                         if(scope?.run!=null&&scope.run!==run){outside(run);continue;}
                         if(+branch>=+run){issue('Branch DN must be smaller than run DN for this reducing profile.');continue;}
