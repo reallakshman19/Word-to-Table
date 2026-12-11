@@ -77,7 +77,7 @@
     showLegacy(false);
     el('family-mode').onclick=()=>showLegacy(legacy.hidden);
     let source=null, currentRun=null, discovery=null, reference=null, referenceNonce=0, conversionNonce=0;
-    const sourceSetupFamilies=new Set(['pipe','flanges']);
+    const sourceSetupFamilies=new Set(Object.keys(CapsFamily.sourceScopes));
     let sourceStages=new Map();
     let activeFamily='pipe', selections=new Map(), results=new Map(), outputs=new Map();
     let classInchesPlaces=null,classBoltLengths={}, batchEpoch=0, batch=null, previousBatch=null, branchReview=null;
@@ -211,12 +211,12 @@
     // Source picks remain document-local; each family has its own layout-only profile.
     function renderSourceSetup(host, family, selected, showMapping, onEdit){
         const title=CapsFamily.families[family].title, setupKey='caps-'+family+'-source-setup/v1';
-        const scopeKey=family==='pipe'?'pipeScope':'flangeScope';
-        const needsSchedule=family==='pipe'||discovery.matrices.flanges.some(m=>m.dialect!=='split-flanges/v1');
+        const scopeKey=CapsFamily.sourceScopes[family]+'Scope';
+        const needsSchedule=family!=='flanges'||discovery.matrices.flanges.some(m=>m.dialect!=='split-flanges/v1');
         const roles=[
             {key:'matrixIds',label:'MESC / DN matrix',why:'Lists MESC codes across DN columns.',items:discovery.matrices[family]},
             {key:'contextIds',label:'Part definitions',why:'Supplies the short name, size range and material.',items:contextTables(family)},
-            ...(needsSchedule?[{key:'scheduleId',label:'DN / schedule',why:'Supplies the schedule at each exact DN where required.',items:schedulesFor(family),single:true}]:[])
+            ...(needsSchedule?[{key:'scheduleId',label:'DN / schedule',why:family==='fittings'?'Butt-weld rows need a schedule at the exact DN. Socket-weld rows leave schedule blank.':'Supplies the schedule at each exact DN where required.',items:schedulesFor(family),single:true}]:[])
         ];
         const ids=role=>role.single?(selected[role.key]?[selected[role.key]]:[]):selected[role.key];
         const byId=new Map(source.tables.map(t=>[t.id,{id:t.id,number:t.number, get rows(){
@@ -233,7 +233,9 @@
         const heading=make('h4','1. Choose '+title+' sources');heading.tabIndex=-1;
         const show=make('div');show.append(stage);
         host.append(show,setup);
-        setup.append(heading,make('p','Preview the suggested Word tables or choose different sources. Search all preserved tables; only tables recognized for the selected role can be assigned.'),cards,picker);
+        setup.append(heading,make('p','Preview the suggested Word tables or choose different sources. Search all preserved tables; only tables recognized for the selected role can be assigned.'));
+        if(family==='fittings')setup.append(make('p','Butt-weld uses the applicable Word schedule at each exact DN. Socket-weld does not use a schedule.'));
+        setup.append(cards,picker);
         const preview=(entry,t,label)=>{
             const details=make('details');details.dataset.batchSourceTable=entry.number;
             details.append(make('summary',label));
@@ -358,7 +360,7 @@
         renderCards();sync();
     }
     function renderSourceMapping(host, family, selected, onEdit){
-        const title=CapsFamily.families[family].title, scopeKey=family==='pipe'?'pipeScope':'flangeScope';
+        const title=CapsFamily.families[family].title, scopeKey=CapsFamily.sourceScopes[family]+'Scope';
         host.replaceChildren();
         const heading=make('h4','2. Customize '+title+' mapping');heading.tabIndex=-1;host.append(heading);
         host.append(make('p','Keep the detected columns or narrow the data rows and DN columns. The recognized header and Word evidence stay attached.'));
@@ -612,7 +614,7 @@
         const msg=make('p');msg.setAttribute('role','status');parent.append(msg);
         function renderReview(result){
             const unlisted=result.excluded.filter(r=>r.code==='no-mesc-listed').length;
-            const outOfScope=result.excluded.filter(r=>r.code==='pipe-user-scope'||r.code==='flange-user-scope').length;
+            const outOfScope=result.excluded.filter(r=>r.code===CapsFamily.sourceScopes[family]+'-user-scope').length;
             review.replaceChildren(make('h4',result.accepted.length+' exportable · '+result.issues.length+' to review · '+
                 (result.excluded.length-unlisted-outOfScope)+' not applicable'+(unlisted?' · '+unlisted+' blank cells with no MESC':'')));
             if(outOfScope)review.append(make('p',outOfScope+' matrix cells outside your selected rows or DN columns. See Audit for their Word locations.'));

@@ -110,7 +110,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
    await p.locator('#family-convert').click();
    await p.locator('#family-next:enabled').waitFor();
    await p.locator('#family-next').click();
-   const continueMapping=p.getByRole('button',{name:/^Continue to (?:Pipe|Flanges) mapping$/});
+   const continueMapping=p.getByRole('button',{name:/^Continue to (?:Pipe|Flanges|Fittings) mapping$/});
    if(await continueMapping.count())await continueMapping.click();
    await p.getByLabel('Corrosion allowance in inches').selectOption('2');
    await p.getByRole('button',{name:'Review mapped rows'}).click();
@@ -211,6 +211,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   async function fitting(variant){
     await open(variant);
     await p.locator('[data-caps-family=fittings]').click();
+    if(await exactButton('Continue to Fittings mapping').count())await exactButton('Continue to Fittings mapping').click();
     await p.getByRole('button',{name:'Review mapped rows'}).click();
     return p.locator('.family-review').innerText();
   }
@@ -236,6 +237,13 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   for(const variant of ['fitting-bad-suffix','fitting-missing-schedule','fitting-conflict'])
     assert.match(await fitting(variant),/1 exportable .*1 to review/);
   assert.match(await fitting('fitting-placeholder'),/1 exportable .*1 to review/);
+  await fitting('fitting-positive');
+  await exactButton('Back to Fittings sources').click();
+  await exactButton('Change DN / schedule').click();
+  await exactButton('Remove Table 2').click();
+  await exactButton('Continue to Fittings mapping').click();
+  await exactButton('Review mapped rows').click();
+  assert.equal(await exactButton('Download Fittings CSV').isDisabled(),true);
   await p.getByRole('button',{name:'3. Audit',exact:true}).click();
   await p.getByRole('button',{name:'2. HTML to CAPS',exact:true}).click();
   await p.locator('#pipeline-search').fill('unique schedule');
