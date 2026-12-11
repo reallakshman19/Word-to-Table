@@ -521,6 +521,8 @@ const CapsFamily = (() => {
         discovery.instrumentBolts=discoverInstrumentBolts(discovery);
         return discovery;
     }
+    // The wide source workflow shares scoping rules without sharing family selections.
+    const sourceScopes=Object.freeze({pipe:'pipe',flanges:'flange',fittings:'fitting'});
     const splitScheduleForFitting=(schedule,matrix)=>schedule.dialect==='split-pipe/v1'&&
         matrix.dialect==='split-fittings/v1'&&schedule.fittingMatrixIds.includes(matrix.id);
     const splitScheduleForReducing=(s,m)=>s.dialect==='split-pipe/v1'&&s.reducingMatrixIds.includes(m.id);
@@ -926,8 +928,8 @@ const CapsFamily = (() => {
                 continue;
             }
             const start=m.start??2, dnHeader=m.headerId?discovery.tables.get(m.headerId)[1]:grid[1];
-            const scope=family==='pipe'?selection.pipeScope?.[m.id]:family==='flanges'?selection.flangeScope?.[m.id]:null;
-            const scopeName=family==='flanges'?'flange':'pipe';
+            const scopeName=sourceScopes[family];
+            const scope=scopeName?selection[scopeName+'Scope']?.[m.id]:null;
             if(scope&&(!Number.isInteger(scope.first)||!Number.isInteger(scope.last)||
                 scope.first<start+1||scope.first>scope.last||scope.last>grid.length||
                 !Array.isArray(scope.dns)||!scope.dns.length||
@@ -1125,5 +1127,5 @@ const CapsFamily = (() => {
         }
         return {columns,accepted,duplicates,conflicts};
     }
-    return {families,columns,discover,map,exportPolicy,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {families,columns,discover,map,exportPolicy,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();
