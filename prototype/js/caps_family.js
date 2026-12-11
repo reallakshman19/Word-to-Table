@@ -12,7 +12,8 @@ const CapsFamily = (() => {
         thermowell: { title: 'Flanged Thermowells', group: 'LI', sections: ['Standard'] },
         coated: { title: 'Coated Boltsets', group: 'OT', sections: ['Standard'] },
         standard: { title: 'Standard Boltsets', group: 'OT', sections: ['Standard'] },
-        reducing: { title: 'Reducing Fittings', group: 'RF' }
+        reducing: { title: 'Reducing Fittings', group: 'RF' },
+        lap: { title: 'Lap Joint Flanges', group: 'FL' }
     });
     const columns = Object.freeze([
         'Class number','Class Material description','Ca (mm)','Ca (in)','Rating','Rev.',
@@ -138,6 +139,83 @@ const CapsFamily = (() => {
         return (t.length===null?exact:exact||/^[-‐‑–]{1,3}$/.test(val(row,2)))?t:null;
     }
     const splitDefinitionRange=row=>/^DN ([1-9]\d*)(?:[-\u2011]([1-9]\d*))?$/.exec(val(row,2));
+
+    // Discovery is keyword-first. Evidence joins happen only after the row role
+    // has been established from its own table and its immediately owned heading.
+    const lapItem = text => /^lap[ -]+joint[ -]+flang(?:e|es)(?:\s+(?:(?:cl(?:ass)?\.?\s*)\d+(?:\/\d+)?)(?:\s+(?:rf|ff|rtj))?)?$/i.test(text);
+    const lapHeading = text => /^(?:temp(?:orary)?\.?\s+)?instr(?:ument)?\.?\s+conn(?:ection)?\.?\s+DN\s*([1-9]\d{0,4})\b/i.exec(text);
+    function lapColumns(rows, aliases) {
+        for(const [i,row] of rows.entries()){
+            const names=row.map(c=>normalize(c.text??c.heading).toLowerCase().replace(/[.()]/g,'').replace(/\s+/g,' '));
+            const hits=aliases.map(re=>names.flatMap((name,col)=>re.test(name)?[col]:[]));
+            if(hits.slice(0,3).every(match=>match.length===1)&&hits.every(match=>match.length<=1))
+                return {start:i+1,cols:hits.map(match=>match[0]??-1)};
+        }
+        return null;
+    }
+    function discoverLap(tables) {
+        const definitions=[],uses=[],byNode=new Map(tables.map(e=>[e.table.table,e]));
+        const firstFact=e=>e?.rows[0]?.[0]?.headingFact??e?.rows[0]?.[0]?.fact;
+        const firstText=e=>normalize(e?.rows[0]?.[0]?.heading??e?.rows[0]?.[0]?.text);
+        const headingTable=e=>e?.rows.length===1&&!!firstText(e)&&e.rows[0].slice(1).every(c=>!normalize(c.heading??c.text));
+        function previous(entry, skipBranch){
+            for(let node=entry.table.table.previousElementSibling;node;node=node.previousElementSibling){
+                const next=byNode.get(node);
+                if(next){
+                    if(skipBranch&&headingTable(next)&&/^branch\s*:/i.test(firstText(next)))continue;
+                    return headingTable(next)?next:null;
+                }
+                if(normalize(node.textContent))return null;
+            }
+            return null;
+        }
+        for(const entry of tables){
+            const {table,rows}=entry;
+            if(!rows.some(row=>row.some(c=>lapItem(normalize(c.text)))))continue;
+            const before=previous(entry,true), heading=firstText(entry), prior=firstText(before);
+            const trace=lapHeading(heading)?entry:lapHeading(prior)?before:null;
+            const title=trace?firstText(trace):'';
+            const isDef=/^flanges?(?: definitions)?$/i.test(heading)||/^flanges?(?: definitions)?$/i.test(prior);
+            const defLayout=isDef&&lapColumns(rows,[/^(?:short name|short code)$/, /^(?:(?:component|comp|item) )?description$/, /^(?:material|(?:mat|material) description)$/, /^(?:dn|size(?: 1)? dn|nominal size)$/]);
+            const useLayout=trace&&lapColumns(rows,[/^(?:(?:component|comp|item) )?description$/, /^(?:qty|quantity)$/, /^mesc(?: (?:no|number|code))?$/, /^(?:dn|size(?: 1)? dn|nominal size)$/]);
+            for(const [i,row] of rows.entries()){
+                if(isDef&&i>=(defLayout?.start??0)){
+                    const [s,d,m,n]=defLayout?.cols??[0,1,3,2];
+                    const name=val(row,d),short=val(row,s),mat=val(row,m);
+                    if((defLayout||row.length===4)&&lapItem(name)&&/^[A-Z0-9]{3,12}$/.test(short)&&mat)
+                        definitions.push({table:table.number,row:i+1,id:table.id,name,short,mat,
+                            dn:/^(?:DN\s*)?([1-9]\d{0,4})$/i.exec(val(row,n))?.[1]??null,
+                            shortFact:cell(row,s)?.fact,materialFact:cell(row,m)?.fact,dnFact:cell(row,n)?.fact});
+                }
+                if(!trace||i<(useLayout?.start??0))continue;
+                const [d,q,m,n]=useLayout?.cols??[0,1,2,-1];
+                const name=val(row,d),quantity=val(row,q),code=val(row,m);
+                if(!(useLayout||row.length===3)||!lapItem(name)||!/^[1-9]\d*$/.test(quantity))continue;
+                uses.push({id:table.id,table:table.number,row:i+1,column:m+1,name,quantity,code,
+                    mesc:/^\d{10}$/.test(code)?code:null,heading:title,headingFact:firstFact(trace),headerDn:lapHeading(title)[1],
+                    dn:/^(?:DN\s*)?([1-9]\d{0,4})$/i.exec(val(row,n))?.[1]??null,dnFact:cell(row,n)?.fact,
+                    descriptionFact:cell(row,d)?.fact,codeFact:cell(row,m)?.fact});
+            }
+        }
+        const groups=new Map();
+        for(const use of uses){
+            const desc=use.name.toLowerCase().replace(/-/g,' ');
+            const key=JSON.stringify([desc,use.mesc??[use.id,use.row]]);
+            if(!groups.has(key))groups.set(key,{key,name:use.name,mesc:use.mesc,uses:[]});
+            groups.get(key).uses.push(use);
+        }
+        return [...groups.values()].map(g=>{
+            const defs=definitions.filter(d=>d.name.toLowerCase().replace(/-/g,' ')===g.name.toLowerCase().replace(/-/g,' '));
+            const unique=(values)=>[...new Set(values.filter(Boolean))];
+            const headerDns=unique(g.uses.map(u=>u.headerDn)), ownedDns=unique([...g.uses.map(u=>u.dn),...defs.map(d=>d.dn)]);
+            const definition=defs.length&&new Set(defs.map(d=>JSON.stringify([d.short,d.mat]))).size===1?defs[0]:null;
+            return {...g,defs,definition,headerDns,ownedDns,
+                suggestedDn:ownedDns.length===1?ownedDns[0]:!ownedDns.length&&headerDns.length===1?headerDns[0]:null,
+                sourceDn:ownedDns.length===1?ownedDns[0]:null,
+                dnFacts:ownedDns.length===1?[...g.uses,...defs].filter(v=>v.dn===ownedDns[0]).map(v=>v.dnFact):g.uses.map(u=>u.headingFact)};
+        });
+    }
+
     function discover(source) {
         const tables=readTables(source);
         const matrices=Object.fromEntries(Object.keys(families).map(k=>[k,[]])), contexts=[], schedules=[];
@@ -349,7 +427,9 @@ const CapsFamily = (() => {
                 schedules.push({...schedule,fittingMatrixIds,reducingMatrixIds});
             }
         }
-        return {tables:new Map(tables.map(t=>[t.table.id,t.rows])), matrices, contexts, schedules, discoveryIssues};
+        const lapCandidates=discoverLap(tables);
+        matrices.lap=[...new Map(lapCandidates.flatMap(g=>g.uses).map(u=>[u.id,{id:u.id,number:u.table,title:u.heading}])).values()];
+        return {tables:new Map(tables.map(t=>[t.table.id,t.rows])), matrices, contexts, schedules, discoveryIssues,lapCandidates};
     }
     const splitScheduleForFitting=(schedule,matrix)=>schedule.dialect==='split-pipe/v1'&&
         matrix.dialect==='split-fittings/v1'&&schedule.fittingMatrixIds.includes(matrix.id);
@@ -420,7 +500,64 @@ const CapsFamily = (() => {
             field(cells,11,'Component family export rule',[],'rule')
         ];
     }
-    function map(source, discovery, family, selection, inchesPlaces) {
+
+    function mapLap(source,discovery,selection,inchesPlaces,settings) {
+        const identity=source.classIdentity;
+        if(!identity)throw Error('Word does not identify one piping class and revision.');
+        const mat=cell(discovery.tables.get(identity.tableId)?.[0],0);
+        const classMaterial=normalize(mat?.heading);
+        const rating=source.classRating?.status==='mapped'?source.classRating:null;
+        const corrosion=corrosionDecision(source,inchesPlaces);
+        const revision=normalize(selection.lapRevision)||identity.classRevision;
+        if(!/^[A-Za-z0-9][A-Za-z0-9.-]{0,19}$/.test(revision))throw Error('Enter a valid export revision.');
+        const issues=[],accepted=[],waitingForClass=[],excluded=[];
+        const missing=[!classMaterial?'class material':'',!rating?'class rating':'',
+            corrosion.status!=='resolved'?'corrosion allowance or inch precision':''].filter(Boolean);
+        if(missing.length)issues.push({scope:'class',reason:'Resolve '+missing.join(', ')+' before export.'});
+        for(const g of discovery.lapCandidates){
+            const use=g.uses[0],at={table:use.table,row:use.row,column:use.column};
+            const input=Object.hasOwn(selection.lapInputs??{},g.key)?selection.lapInputs[g.key]:null;
+            const sources=g.uses.flatMap(u=>[u.descriptionFact,u.codeFact]).filter(f=>f?.id);
+            const problem=reason=>issues.push({...at,reason,source:use.descriptionFact,notExported:sources});
+            if(!g.mesc){problem('No full numeric MESC in Word. Row remains available for review.');continue;}
+            if(!g.definition){problem('No unique Word short name and material for this flange.');continue;}
+            const size=normalize(input?.dn);
+            const confirmed=input?.mode==='header'&&size===g.suggestedDn&&!g.sourceDn&&g.ownedDns.length===0&&g.headerDns.length===1;
+            const manual=input?.mode==='input'&&!!normalize(input.reference)&&normalize(input.reference).length<=240;
+            const d=g.sourceDn??((confirmed||manual)?size:null);
+            if(!d||!dn(d)||!Object.hasOwn(npsByDn,d)){problem('Confirm flange DN from the header or enter a supported DN with a source reference.');continue;}
+            const x=g.definition, key=rowKey('lap',x.short,d,null,g.mesc);
+            if(missing.length){waitingForClass.push({at,key,source:use.codeFact});continue;}
+            const out=Array(30).fill(null);
+            const includeGroup=typeof settings?.includeGroup==='boolean'?settings.includeGroup:selection.lapGroup===true;
+            const values={0:identity.classId,1:classMaterial,2:Number(corrosion.sourceMm),3:corrosion.outputInches,
+                4:rating.rating,5:revision,6:x.short,9:use.name,11:includeGroup?'FL':null,
+                12:Number(d),13:npsByDn[d],26:g.mesc,28:x.mat};
+            for(const [index,value] of Object.entries(values))out[index]=value;
+            const sizeFacts=g.sourceDn||confirmed?g.dnFacts:[];
+            const sizeRule=g.sourceDn?'Flange DN explicitly stated in Word':confirmed?'User confirmed instrument connection DN from Word heading':
+                'User confirmed flange DN | Reference: '+normalize(input.reference);
+            const fields=commonFields(out,identity,mat?.headingFact,rating,corrosion)
+                .filter(f=>f.index!==5&&out[f.index]!=null);
+            fields.push(field(out,5,revision===identity.classRevision?'Word class revision':'User-entered export revision',
+                    [identity.sources.classRevision],revision===identity.classRevision?'source':'input'),
+                field(out,6,'Word flange short name',g.defs.map(v=>v.shortFact),'source'),
+                field(out,9,'Word assembly component description',g.uses.map(u=>u.descriptionFact),'source'),
+                field(out,12,sizeRule,sizeFacts,g.sourceDn?'source':'input'),
+                field(out,13,'DN/NPS lookup',sizeFacts),
+                field(out,26,'Full MESC in Word',g.uses.map(u=>u.codeFact),'source'),
+                field(out,28,'Word flange material',g.defs.map(v=>v.materialFact),'source'));
+            accepted.push({key,cells:out,at,fields,context:{table:x.table,row:x.row},
+                direct:[...sources,...g.defs.flatMap(v=>[v.shortFact,v.materialFact])].filter(f=>f?.id),
+                derived:{lapEvidence:g.uses,flangeDn:{value:d,mode:g.sourceDn?'word':input.mode,reference:input?.reference??null},
+                    wordRevision:identity.classRevision}});
+        }
+        return {family:'lap',columns,accepted,issues,excluded,waitingForClass,corrosion,revision,
+            classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,selection:{...selection,inchesPlaces}};
+    }
+
+    function map(source, discovery, family, selection, inchesPlaces, settings) {
+        if(family==='lap')return mapLap(source,discovery,selection,inchesPlaces,settings);
         const traits=families[family];
         if(!traits)throw Error('This family does not yet have a source mapping.');
         const identity=source.classIdentity;
@@ -845,5 +982,5 @@ const CapsFamily = (() => {
         }
         return {columns,accepted,duplicates,conflicts};
     }
-    return {families,columns,discover,map,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {families,columns,discover,map,npsByDn,isLapItem:lapItem,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();
