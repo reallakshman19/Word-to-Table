@@ -72,7 +72,12 @@ const CapsFamilyVerify = (() => {
                 }
             }else if(actual)matched++;
             if(!actual){
-                const provenance=scopedOut?.get(k);
+                const evidence=scopedOut?.get(k);
+                // The key identifies an assembly variant, DN and MESC. A
+                // different physical boltset must not disappear as out of scope.
+                const provenance=result.family==='coated'&&evidence?
+                    ([23,25].every(i=>norm(row.cells[i])&&Number(row.cells[i])===Number(evidence.cells[i]))&&
+                        CapsFamily.boltInch(norm(row.cells[22]))===CapsFamily.boltInch(norm(evidence.cells[22]))?evidence.at:null):evidence;
                 if(provenance)outsideSelection.push({key:k,referenceRow:row.number,at:provenance});
                 else missing.push({key:k,referenceRow:row.number});
                 continue;

@@ -531,6 +531,8 @@
             size.value=selected.valveDn??'';scope.append(size);parent.append(scope,
                 make('p','Applies to Valves CSV and batch export. Find only filters the preview.'));
             size.onchange=()=>{selected.valveDn=size.value||null;invalidate();runReview();};
+        }else if(family==='coated'){
+            renderCoatedSources(parent,selected,invalidate,runReview);
         }else if(!hasSourceSetup){
             scopes(CapsFamily.isBoltFamily(family)?CapsFamily.families[family].title+' source tables':family==='thermowell'?'Thermowell length and MESC tables':'MESC / DN matrices',discovery.matrices[family],'matrixIds');
             scopes(CapsFamily.isBoltFamily(family)?'Word studbolt definition and material':'Short name, size range and material',contextTables(family),'contextIds');
@@ -687,7 +689,7 @@
             reducing:'For scheduled reducing and branch fittings, run and branch schedules are read independently. Socket-weld reducing couplings, inserts and tees leave both blank.'
         };
         parent.append(make('p',guidance[family]+' Application, material and component codes are not taken from the reference.'));
-        if(hasSourceSetup)parent.append(make('h4','3. Review & export'));
+        if(hasSourceSetup||family==='coated')parent.append(make('h4','3. Review & export'));
         const action=make('button','Review mapped rows');
         action.type='button';parent.append(action);
         const review=make('div');review.className='family-review';parent.append(review);
@@ -695,12 +697,13 @@
         function renderReview(result){
             updateMiscSources(result);updateThermowell(result);
             const unlisted=result.excluded.filter(r=>r.code==='no-mesc-listed').length;
-            const outOfScope=result.excluded.filter(r=>r.code==='valve-user-scope'||r.code===CapsFamily.sourceScopes[family]+'-user-scope').length;
+            const outOfScope=result.excluded.filter(r=>['valve-user-scope','coated-user-scope'].includes(r.code)||r.code===CapsFamily.sourceScopes[family]+'-user-scope').length;
             review.replaceChildren(make('h4',result.accepted.length+' exportable · '+result.issues.length+' to review · '+
                 (result.excluded.length-unlisted-outOfScope)+' not applicable'+(unlisted?' · '+unlisted+' blank cells with no MESC':'')));
             if(outOfScope)review.append(make('p',outOfScope+(family==='reducing'?
                 ' source entries or expanded pairs outside your selected rows or DNs.':family==='valves'?
-                ' Valve source entries outside selected bundles or export DN.':
+                ' Valve source entries outside selected bundles or export DN.':family==='coated'?
+                ' Coated Boltset rows from unselected assemblies.':
                 ' matrix cells outside your selected rows or DN columns.')+' See Audit for their Word locations.'));
             if(CapsFamily.isBoltFamily(family)){
                 const incomplete=result.accepted.filter(r=>!r.cells[24]);
@@ -1425,6 +1428,48 @@
         };
         node.append(b);
     };
+    function renderCoatedSources(parent,selected,invalidate,runReview){
+        const card=make('section');card.className='family-word-sources';
+        card.setAttribute('aria-label','Coated Boltset Source Setup');
+        const matrices=discovery.matrices.coated, summary=make('p');
+        summary.setAttribute('role','status');
+        const update=()=>summary.textContent=selected.matrixIds.length+' of '+matrices.length+' Word assemblies selected';
+        card.append(make('h4','1. Source Setup'),summary,
+            make('p','Choose whole Word assemblies. Their heading, DN, bolt count, diameter, length and MESC stay together. Applies to this CSV and batch export.'));
+        const definitions=contextTables('coated').filter(t=>selected.contextIds.includes(t.id));
+        if(!matrices.length)card.append(make('p','No supported Coated Boltset assembly was found in Word.'));
+        for(const m of matrices){
+            const assembly=make('fieldset');assembly.className='family-instrument-bolt';
+            assembly.append(make('legend',m.title));
+            const label=make('label'), pick=make('input');pick.type='checkbox';pick.checked=selected.matrixIds.includes(m.id);
+            label.append(pick,' Include '+m.title+' (Word Table '+m.number+')');assembly.append(label);
+            const body=discovery.tables.get(m.id).slice(m.start);
+            const links=make('p','Heading Table '+m.titleTable+' | Columns Table '+m.headerTable+' | '+body.length+' data rows ');
+            wordLink(links,m.titleFact,'Word assembly heading');wordLink(links,m.headers[0],'Word column headings');
+            for(const d of definitions.filter(x=>x.section===m.section)){
+                const fact=discovery.tables.get(d.id)?.find(row=>/^Studbolt with nuts$/i.test(row[1]?.text??''))?.[0]?.fact;
+                wordLink(links,fact,'Word studbolt definitions (Table '+d.number+')');
+            }
+            assembly.append(links);
+            const details=make('details');details.dataset.batchSourceTable=m.number;
+            details.append(make('summary','Preview Word Table '+m.number));
+            const scroll=make('div'), table=make('table'), head=make('tr');scroll.className='family-scroll';
+            for(const h of ['Pipe DN','Bolt count','Bolt diameter (in)','Bolt length (mm)','MESC','Word source']){
+                const th=make('th',h);th.scope='col';head.append(th);
+            }
+            table.append(head);
+            for(const [i,row] of body.entries()){
+                const tr=make('tr');for(const col of [0,1,2,4,5])tr.append(make('td',row[col]?.text??''));
+                const jump=make('td');wordLink(jump,row[5]?.fact,'Word row '+(m.start+i+1));tr.append(jump);table.append(tr);
+            }
+            scroll.append(table);details.append(scroll);assembly.append(details);card.append(assembly);
+            pick.onchange=()=>{
+                selected.matrixIds=matrices.filter(t=>t.id===m.id?pick.checked:selected.matrixIds.includes(t.id)).map(t=>t.id);
+                update();invalidate();runReview();
+            };
+        }
+        update();parent.append(card,make('h4','2. Customize mapping'));
+    }
     function renderThermowellCard(card,result,selected,invalidate,runReview){
         card.replaceChildren(make('h4','Word sources and short codes'));
         if(!result?.thermowellReview?.length){
@@ -1766,14 +1811,15 @@
         let scopedOut=null;
         const valveScoped=result.family==='valves'&&(result.selection.valveDn!=null||
             result.selection.matrixIds.length!==discovery.matrices.valves.length);
-        if(valveScoped||(result.family==='reducing'&&Object.keys(result.selection?.reducingScope??{}).length)){
+        const coatedScoped=result.family==='coated'&&result.selection.matrixIds.length!==discovery.matrices.coated.length;
+        if(valveScoped||coatedScoped||(result.family==='reducing'&&Object.keys(result.selection?.reducingScope??{}).length)){
             scopedOut=unscopedWorkbookEvidence.get(result);
             if(!scopedOut){
                 const {reducingScope,valveDn,inchesPlaces,...selection}=result.selection;
-                if(valveScoped)selection.matrixIds=discovery.matrices.valves.map(m=>m.id);
+                if(valveScoped||coatedScoped)selection.matrixIds=discovery.matrices[result.family].map(m=>m.id);
                 const unscoped=CapsFamily.map(source,discovery,result.family,selection,inchesPlaces,result.exportPolicy);
                 const retained=new Set(result.accepted.map(r=>r.key));
-                scopedOut=new Map(unscoped.accepted.filter(r=>!retained.has(r.key)).map(r=>[r.key,r.at]));
+                scopedOut=new Map(unscoped.accepted.filter(r=>!retained.has(r.key)).map(r=>[r.key,coatedScoped?r:r.at]));
                 unscopedWorkbookEvidence.set(result,scopedOut);
             }
         }
