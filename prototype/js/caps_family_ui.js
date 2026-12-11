@@ -81,7 +81,7 @@
     let sourceStages=new Map();
     let activeFamily='pipe', selections=new Map(), results=new Map(), outputs=new Map();
     let classInchesPlaces=null,classBoltLengths={}, batchEpoch=0, batch=null, previousBatch=null, branchReview=null;
-    let policy=CapsFamily.exportPolicy();
+    let policy=CapsFamily.exportPolicy(), refreshThermowellWorkbook=()=>{};
     let pipelineStage='word',pipelineOffset=0,pipelineCache=null,pipelineVersion=0,pipelineAdmissionError=null;
     const make=(tag,text)=>{
         const n=document.createElement(tag);if(text!=null)n.textContent=text;
@@ -414,6 +414,7 @@
     }
 
     function renderEditor(refreshPolicy=true){
+        refreshThermowellWorkbook=()=>{};
         if(refreshPolicy)renderExportPolicy();
         const family=activeFamily, nav=root.querySelectorAll('[data-caps-family]');
         for(const b of nav)b.setAttribute('aria-pressed',String(b.dataset.capsFamily===family));
@@ -449,13 +450,22 @@
             miscSources.setAttribute('aria-label','Standard Miscellaneous Word sources');
             parent.append(miscSources);
         }
+        const thermowellCard=family==='thermowell'?make('section'):null;
+        if(thermowellCard){
+            thermowellCard.className='family-word-sources';
+            thermowellCard.setAttribute('aria-label','Thermowell Word sources and short codes');
+            parent.append(thermowellCard);
+        }
+        const updateThermowell=result=>{
+            if(thermowellCard)refreshThermowellWorkbook=renderThermowellCard(thermowellCard,result,selected,invalidate,runReview);
+        };
         let resetRangePreview=()=>{};
         function invalidate(){
             resetRangePreview();invalidateBatch();clearReview();
         }
         function clearReview(){
             results.delete(family);outputs.delete(family);review.replaceChildren();msg.textContent='';
-            updateMiscSources();
+            updateMiscSources();updateThermowell();
             renderVerify();
         }
         function scopes(legend, items, prop){
@@ -570,6 +580,7 @@
             label.hidden=!renderMiscWordSources(miscSources,selected,result);
         };
         if(miscSources)updateMiscSources(results.get(family));
+        if(thermowellCard)updateThermowell(results.get(family));
         if(family==='reducing'){
             const expand=make('input');expand.dataset.resolve='run-ranges';expand.type='checkbox';expand.checked=selected.expandRanges;
             const policy=make('label');policy.append(expand,' Expand run ranges using only the DNs listed in the selected schedule table');
@@ -672,7 +683,7 @@
             valves:'Valves use the exact DN and source body/trim description. Pipe schedule and branch fields are not applicable.',
             coated:'Only explicit coated tables are mapped. Pipe DN and bolt diameter, count and length (mm) are taken from Word. Inch length uses the nominal lookup or your explicit entry, not arithmetic rounding. Workbook-only variants remain visible in Verify.',
             standard:'Only explicit standard boltset tables are mapped. Coated boltsets have a separate profile and CSV. Use the nominal lookup or an explicit inch length; assembly uses do not supply missing boltset rows.',
-            thermowell:'Each length row uses its own full MESC and the explicit DN from its title. Named length variants are kept separate. A shared length table does not assign a short code to unnamed lengths; check these in Audit. Stem length is shown here and in Audit; CAPS has no separate stem-length column. Pipe schedule, branch and bolt fields stay blank.',
+            thermowell:'Each length row uses its own full MESC and the explicit DN from its title. Named length variants are kept separate. If a length has no Word short code, the review card accepts an explicit code with a source reference where the Word evidence is unambiguous. Stem length is shown here and in Audit; CAPS has no separate stem-length column. Pipe schedule, branch and bolt fields stay blank.',
             reducing:'For scheduled reducing and branch fittings, run and branch schedules are read independently. Socket-weld reducing couplings, inserts and tees leave both blank.'
         };
         parent.append(make('p',guidance[family]+' Application, material and component codes are not taken from the reference.'));
@@ -682,7 +693,7 @@
         const review=make('div');review.className='family-review';parent.append(review);
         const msg=make('p');msg.setAttribute('role','status');parent.append(msg);
         function renderReview(result){
-            updateMiscSources(result);
+            updateMiscSources(result);updateThermowell(result);
             const unlisted=result.excluded.filter(r=>r.code==='no-mesc-listed').length;
             const outOfScope=result.excluded.filter(r=>r.code==='valve-user-scope'||r.code===CapsFamily.sourceScopes[family]+'-user-scope').length;
             review.replaceChildren(make('h4',result.accepted.length+' exportable · '+result.issues.length+' to review · '+
@@ -1414,6 +1425,67 @@
         };
         node.append(b);
     };
+    function renderThermowellCard(card,result,selected,invalidate,runReview){
+        card.replaceChildren(make('h4','Word sources and short codes'));
+        if(!result?.thermowellReview?.length){
+            card.append(make('p','Review mapped rows to see each length, MESC, and its Word evidence.'));
+            return ()=>{};
+        }
+        const data=result.thermowellReview;
+        card.append(make('p',data.length+' variants | '+data.filter(x=>!x.short&&!x.input).length+
+            ' need review. Workbook comparison never fills a short code.'));
+        const workbook=make('button','Workbook comparison settings');workbook.type='button';
+        workbook.onclick=()=>{openPage('verify');el(reference?'family-reference-class':'family-reference').focus();};
+        card.append(make('p','For a workbook with a different class ID, choose that class in Audit before comparing.'),workbook);
+        const lines=[];
+        const list=make('div');list.className='family-scroll';
+        for(const x of data){
+            const group=make('fieldset');group.className='family-instrument-bolt';
+            group.append(make('legend',x.length+' mm | DN '+x.at.dn+' | MESC '+x.mesc),
+                make('p',x.short?'Word short code: '+x.short:x.input?'Approved input: '+x.input.code+' | '+x.input.reference:
+                    x.conflicting?'Conflicting Word definitions. Correct the source before exporting.':'No length-specific Word short code.'));
+            const evidence=make('p','Word Table '+x.at.table+', row '+x.at.row+' ');
+            wordLink(evidence,x.titleFact,'Word heading');wordLink(evidence,x.stemLength,'Word length');
+            wordLink(evidence,x.codeFact,'Word MESC');wordLink(evidence,x.definitionFact,'Word short code');
+            wordLink(evidence,x.materialFact,'Word material');group.append(evidence);
+            const difference=make('p');difference.hidden=true;group.append(difference);lines.push([x,difference]);
+            if(x.id){
+                const input=(label,value,max)=>{
+                    const wrap=make('label',label+' '), node=make('input');node.type='text';node.maxLength=max;
+                    node.value=value??'';wrap.append(node);group.append(wrap);return node;
+                };
+                const code=input('Approved short code',x.input?.code,12);
+                const ref=input('Approved source reference',x.input?.reference,240);
+                const save=make('button','Confirm short code'), status=make('p');save.type='button';status.setAttribute('role','status');
+                save.onclick=()=>{
+                    if(!/^[A-Z0-9]{2,12}$/.test(code.value.trim())||!ref.value.trim()){
+                        status.textContent='Enter a 2–12 character short code (uppercase letters or digits) and its approved source reference.';return;
+                    }
+                    (selected.thermowellInputs??={})[x.id]={confirmed:true,code:code.value.trim(),reference:ref.value.trim()};
+                    invalidate();runReview();card.querySelector('h4')?.focus();
+                };
+                group.append(save);
+                if(x.input){
+                    const remove=make('button','Remove approval');remove.type='button';remove.onclick=()=>{
+                        delete selected.thermowellInputs[x.id];invalidate();runReview();card.querySelector('h4')?.focus();
+                    };group.append(remove);
+                }
+                group.append(status);
+            }
+            list.append(group);
+        }
+        card.querySelector('h4').tabIndex=-1;card.append(list);
+        const refresh=match=>{
+            for(const [x,n] of lines){
+                const conflicts=(match?.conflicts??[]).filter(c=>c.at?.table===x.at.table&&c.at?.row===x.at.row)
+                    .flatMap(c=>(c.differences??[]).filter(d=>d.field==='Short name').map(d=>
+                        'Workbook row '+c.referenceRow+' lists '+d.reference+'; export retains '+d.source+'.'));
+                n.textContent=conflicts.join(' ');n.hidden=!conflicts.length;
+            }
+        };
+        if(reference)refresh(compareWorkbook(result,el('family-reference-class').value));
+        return refresh;
+    }
     function renderMiscWordSources(card,selected,result){
         const matrices=discovery.matrices.misc.filter(m=>selected.matrixIds.includes(m.id));
         const definitions=contextTables('misc').filter(d=>selected.contextIds.includes(d.id));
@@ -1715,6 +1787,7 @@
         const reviewed=verificationResults();
         if(!reviewed.length){node.append(make('p','Run the batch or review mapped rows in Tab 2 first.')); }
         const compared=comparison(), across=new Map();
+        refreshThermowellWorkbook(compared.thermowell);
         const resolver=el('family-batch-resolver');
         if(batch&&resolver)renderBatchResolver(batch,resolver);
         for(const [family,r] of reviewed){
