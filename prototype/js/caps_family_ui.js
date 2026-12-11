@@ -430,14 +430,17 @@
         const valveScope=family==='valves'?make('details'):null;
         const valveScopeSummary=valveScope?make('summary'):null;
         const scopeHost=valveScope??parent;
+        const valveBundles=valveScope?CapsFamily.valveBundles(discovery):[];
         const updateValveScope=()=>{
-            if(valveScope)valveScopeSummary.textContent='Word sources: '+selected.matrixIds.length+
-                ' matrix tables, '+selected.contextIds.length+' definition tables';
+            if(!valveScope)return;
+            const active=valveBundles.filter(b=>selected.matrixIds.includes(b.matrix.id));
+            const definitions=new Set(active.flatMap(b=>b.definitions.map(d=>d.id)));
+            valveScopeSummary.textContent='Word sources: '+active.length+' matrix tables, '+definitions.size+' definition tables';
         };
         if(valveScope){
             updateValveScope();
             valveScope.open=!selected.matrixIds.length||!selected.contextIds.length;
-            valveScope.append(valveScopeSummary,make('p','Recognized tables are already selected. Review mapped rows to see the exact Word evidence for each valve. Edit the selection only if needed.'));
+            valveScope.append(valveScopeSummary,make('p','Detected sources are included by default. The MESC matrix, its DN header, and eligible definitions stay together.'));
             parent.append(valveScope);
         }
         let resetRangePreview=()=>{};
@@ -453,7 +456,7 @@
             for(const t of items){
                 const x=make('input');x.type='checkbox';x.value=t.id;x.checked=selected[prop].includes(t.id);
                 const label=make('label');label.append(x,' Table '+t.number+' · '+t.section+' · '+t.title+(t.dns?' · '+t.dns.length+' DN columns':''));
-                x.onchange=()=>{selected[prop]=x.checked?[...selected[prop],t.id]:selected[prop].filter(i=>i!==t.id);invalidate();if(selected.compactBolt)renderEditor();if(family==='reducing')renderReducingHeaders(parent,selected);updateValveScope();};
+                x.onchange=()=>{selected[prop]=x.checked?[...selected[prop],t.id]:selected[prop].filter(i=>i!==t.id);invalidate();if(selected.compactBolt)renderEditor();if(family==='reducing')renderReducingHeaders(parent,selected);};
                 group.append(label);
                 const details=make('details');details.dataset.batchSourceTable=t.number;details.append(make('summary','Preview Table '+t.number+(t.headerTable&&t.dialect?' with DN header from Table '+t.headerTable:'')));
                 const matrix=make('table');
@@ -472,7 +475,45 @@
         if(family==='reducing')renderReducingHeaders(parent,selected);
         if(family==='standard')renderInstrumentBolts(parent,selected,invalidate,runReview);
         if(selected.compactBolt)renderCompactBolt(parent,selected,invalidate);
-        if(!hasSourceSetup){
+        if(valveScope){
+            for(const {matrix:m,definitions} of valveBundles){
+                const box=make('section');box.dataset.batchSourceTable=m.number;
+                const label=make('label'), pick=make('input');
+                pick.type='checkbox';pick.checked=selected.matrixIds.includes(m.id);
+                label.append(pick,' '+m.section+' | '+m.title+' | Include Valve matrix Table '+m.number);
+                const header=discovery.tables.get(m.headerId??m.id)?.[1]?.[2];
+                const details=make('p','DN header: Table '+(m.headerTable??m.number)+
+                    ' | Definitions: '+(definitions.map(d=>'Table '+d.number).join(', ')||'none detected')+
+                    ' | '+m.dns.length+' DN columns. ');
+                wordLink(details,header?.headingFact??header?.fact,'Open Word DN header for Table '+(m.headerTable??m.number));
+                for(const d of definitions){
+                    const fact=discovery.tables.get(d.id)?.flat().find(c=>c.fact?.id&&c.text)?.fact;
+                    wordLink(details,fact,'Open Valve definitions Table '+d.number);
+                }
+                const matrix=make('details'), grid=make('table'), scroll=make('div');
+                matrix.append(make('summary','Preview Valve matrix Table '+m.number));
+                const headings=make('tr');for(const h of ['Item description','MESC',...m.dns])headings.append(make('th',h));
+                grid.append(headings);
+                for(const row of discovery.tables.get(m.id).slice(m.start??2)){
+                    const tr=make('tr');for(const c of row)tr.append(make('td',c.text??''));grid.append(tr);
+                }
+                scroll.className='family-scroll';scroll.append(grid);matrix.append(scroll);
+                pick.onchange=()=>{
+                    selected.matrixIds=valveBundles.filter(({matrix})=>matrix.id===m.id?pick.checked:
+                        selected.matrixIds.includes(matrix.id)).map(({matrix})=>matrix.id);
+                    invalidate();updateValveScope();runReview();
+                };
+                box.append(label,details,matrix);valveScope.append(box);
+            }
+            const scope=make('label','Limit export to DN '), size=make('select');
+            const all=make('option','All DNs');all.value='';size.append(all);
+            for(const value of [...new Set(valveBundles.flatMap(b=>b.matrix.dns))].sort((a,b)=>a-b)){
+                const option=make('option','DN '+value);option.value=value;size.append(option);
+            }
+            size.value=selected.valveDn??'';scope.append(size);parent.append(scope,
+                make('p','Applies to Valves CSV and batch export. Find only filters the preview.'));
+            size.onchange=()=>{selected.valveDn=size.value||null;invalidate();runReview();};
+        }else if(!hasSourceSetup){
             scopes(CapsFamily.isBoltFamily(family)?CapsFamily.families[family].title+' source tables':family==='thermowell'?'Thermowell length and MESC tables':'MESC / DN matrices',discovery.matrices[family],'matrixIds');
             scopes(CapsFamily.isBoltFamily(family)?'Word studbolt definition and material':'Short name, size range and material',contextTables(family),'contextIds');
         }
@@ -629,11 +670,12 @@
         const msg=make('p');msg.setAttribute('role','status');parent.append(msg);
         function renderReview(result){
             const unlisted=result.excluded.filter(r=>r.code==='no-mesc-listed').length;
-            const outOfScope=result.excluded.filter(r=>r.code===CapsFamily.sourceScopes[family]+'-user-scope').length;
+            const outOfScope=result.excluded.filter(r=>r.code==='valve-user-scope'||r.code===CapsFamily.sourceScopes[family]+'-user-scope').length;
             review.replaceChildren(make('h4',result.accepted.length+' exportable · '+result.issues.length+' to review · '+
                 (result.excluded.length-unlisted-outOfScope)+' not applicable'+(unlisted?' · '+unlisted+' blank cells with no MESC':'')));
             if(outOfScope)review.append(make('p',outOfScope+(family==='reducing'?
-                ' source entries or expanded pairs outside your selected rows or DNs.':
+                ' source entries or expanded pairs outside your selected rows or DNs.':family==='valves'?
+                ' Valve source entries outside selected bundles or export DN.':
                 ' matrix cells outside your selected rows or DN columns.')+' See Audit for their Word locations.'));
             if(CapsFamily.isBoltFamily(family)){
                 const incomplete=result.accepted.filter(r=>!r.cells[24]);
@@ -1339,7 +1381,11 @@
         if(tableNumber!=null){
             const preview=[...el('family-editor').querySelectorAll('[data-batch-source-table]')]
                 .find(node=>node.dataset.batchSourceTable===String(tableNumber));
-            if(preview){preview.open=true;preview.querySelector('summary').focus();}
+            if(preview){
+                if(preview.tagName==='DETAILS')preview.open=true;
+                else if(family==='valves'){preview.closest('details').open=true;preview.querySelector('details').open=true;}
+                preview.querySelector('summary')?.focus();
+            }
         }
     }
     const auditView=()=>pipelineCache??(pipelineCache=CapsPipelineAudit.build({run:currentRun,source,batch,results,outputs,admissionError:pipelineAdmissionError}));
@@ -1581,10 +1627,13 @@
     const unscopedWorkbookEvidence=new WeakMap();
     function compareWorkbook(result,selectedClass){
         let scopedOut=null;
-        if(result.family==='reducing'&&Object.keys(result.selection?.reducingScope??{}).length){
+        const valveScoped=result.family==='valves'&&(result.selection.valveDn!=null||
+            result.selection.matrixIds.length!==discovery.matrices.valves.length);
+        if(valveScoped||(result.family==='reducing'&&Object.keys(result.selection?.reducingScope??{}).length)){
             scopedOut=unscopedWorkbookEvidence.get(result);
             if(!scopedOut){
-                const {reducingScope,inchesPlaces,...selection}=result.selection;
+                const {reducingScope,valveDn,inchesPlaces,...selection}=result.selection;
+                if(valveScoped)selection.matrixIds=discovery.matrices.valves.map(m=>m.id);
                 const unscoped=CapsFamily.map(source,discovery,result.family,selection,inchesPlaces,result.exportPolicy);
                 const retained=new Set(result.accepted.map(r=>r.key));
                 scopedOut=new Map(unscoped.accepted.filter(r=>!retained.has(r.key)).map(r=>[r.key,r.at]));
