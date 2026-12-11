@@ -926,12 +926,13 @@ const CapsFamily = (() => {
                 continue;
             }
             const start=m.start??2, dnHeader=m.headerId?discovery.tables.get(m.headerId)[1]:grid[1];
-            const pipeScope=family==='pipe'?selection.pipeScope?.[m.id]:null;
-            if(pipeScope&&(!Number.isInteger(pipeScope.first)||!Number.isInteger(pipeScope.last)||
-                pipeScope.first<start+1||pipeScope.first>pipeScope.last||pipeScope.last>grid.length||
-                !Array.isArray(pipeScope.dns)||!pipeScope.dns.length||
-                pipeScope.dns.some(d=>!m.dns.map(String).includes(d)))){
-                issues.push({table:m.number,code:'invalid-pipe-user-scope',reason:'Selected Pipe row range or DN columns do not match the current Word table.'});
+            const scope=family==='pipe'?selection.pipeScope?.[m.id]:family==='flanges'?selection.flangeScope?.[m.id]:null;
+            const scopeName=family==='flanges'?'flange':'pipe';
+            if(scope&&(!Number.isInteger(scope.first)||!Number.isInteger(scope.last)||
+                scope.first<start+1||scope.first>scope.last||scope.last>grid.length||
+                !Array.isArray(scope.dns)||!scope.dns.length||
+                scope.dns.some(d=>!m.dns.map(String).includes(d)))){
+                issues.push({table:m.number,code:'invalid-'+scopeName+'-user-scope',reason:'Selected '+families[family].title+' row range or DN columns do not match the current Word table.'});
                 continue;
             }
             for(const [i,row] of grid.slice(start).entries()){
@@ -945,8 +946,8 @@ const CapsFamily = (() => {
                     const col=j+(wide?2:m.first), code=val(row,col), codeFact=cell(row,col)?.fact;
                     const at={table:m.number,row:i+start+1,column:col+1,section:m.section};
                     if(wide)at.dn=+d;
-                    if(pipeScope&&(at.row<pipeScope.first||at.row>pipeScope.last||!pipeScope.dns.includes(String(d)))){
-                        excluded.push({...at,code:'pipe-user-scope',source:codeFact??null,reason:'Outside the selected Pipe rows or DN columns.'});
+                    if(scope&&(at.row<scope.first||at.row>scope.last||!scope.dns.includes(String(d)))){
+                        excluded.push({...at,code:scopeName+'-user-scope',source:codeFact??null,reason:'Outside the selected '+families[family].title+' rows or DN columns.'});
                         continue;
                     }
                     if(code==='-'||(m.dialect&&code==='')){excluded.push({...at,...(code===''?{code:'no-mesc-listed'}:{}),reason:code==='-'?'Explicit not-applicable marker':'Blank split matrix cell; no MESC listed'});continue;}
