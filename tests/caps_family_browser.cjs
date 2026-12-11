@@ -241,9 +241,21 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     const omitted=new Map([[row.key,row]]), compare=c=>CapsFamilyVerify.compare(reduced,{rows:[{number:2,cells:c}]},'',omitted);
     const exact=compare(row.cells), wrong=[...row.cells];wrong[25]=Number(wrong[25])+1;
     const different=compare(wrong);
-    return [exact.outsideSelection.length,exact.missing.length,different.outsideSelection.length,different.missing.length];
+    const mk=(label,table)=>{
+      const cells=[...row.cells];cells[10]=label;
+      return {...row,cells,key:CapsFamily.boltKey('standard',label,cells[20],cells[26]),at:{...row.at,table},
+        derived:{compactKey:CapsFamily.compactKey('flange',cells[20],cells[25],cells[22],cells[23],cells[26])}};
+    };
+    const omittedWord=mk('Std boltset first flange',2), retainedWord=mk('Std boltset second flange',3);
+    const grouped={...all,family:'standard',selection:{compactBolt:{consolidate:true}},accepted:[retainedWord]};
+    const paired=wv=>CapsFamilyVerify.compare(grouped,{rows:[{number:2,cells:wv}]},'',new Map([[omittedWord.key,omittedWord]]));
+    const relabelled=paired(omittedWord.cells), wrongGroup=[...omittedWord.cells];wrongGroup[25]+=1;
+    const rejected=paired(wrongGroup);
+    return [exact.outsideSelection.length,exact.missing.length,different.outsideSelection.length,different.missing.length,
+      relabelled.scopedRelabels.length,relabelled.missing.length,relabelled.extra.length,relabelled.conflicts.length,
+      rejected.scopedRelabels.length,rejected.missing.length,rejected.extra.length];
  });
- assert.deepEqual(physical,[1,0,0,1]);
+ assert.deepEqual(physical,[1,0,0,1,1,0,0,0,0,1,1]);
  await pickCoatedBlind.check();
  csvDownload=p.waitForEvent('download');await p.getByRole('button',{name:'Download Coated Boltsets CSV'}).click();
  assert.equal(fs.readFileSync(await(await csvDownload).path(),'utf8'),coatedCsv);
@@ -267,6 +279,14 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  const standardCsv=fs.readFileSync(await(await csvDownload).path(),'utf8');
  assert.match(standardCsv,/"TSTD","STDFL".*"0123498783".*"TEST OTHER ALLOY"/);
  assert.doesNotMatch(standardCsv,/0123498781|TEST COATED ALLOY/);
+ const standardSetup=p.getByRole('region',{name:'Standard Boltset Source Setup'});
+ const standardPick=standardSetup.getByRole('checkbox',{name:/Include Std boltset test flange/});
+ await standardPick.uncheck();
+ assert.match(await p.locator('.family-review').innerText(),/0 exportable.*1 Standard Boltset rows from unselected assemblies/s);
+ assert.equal(await p.getByRole('button',{name:'Download Standard Boltsets CSV'}).isDisabled(),true);
+ await standardPick.check();
+ csvDownload=p.waitForEvent('download');await p.getByRole('button',{name:'Download Standard Boltsets CSV'}).click();
+ assert.equal(fs.readFileSync(await(await csvDownload).path(),'utf8'),standardCsv);
  await p.locator('[data-caps-family=coated]').click();
  assert.equal(await p.getByLabel('Word studbolt short name').inputValue(),'TBOLT');
  await p.getByText('Nominal bolt lengths to complete (1)',{exact:true}).click();

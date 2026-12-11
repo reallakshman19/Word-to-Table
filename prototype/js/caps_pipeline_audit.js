@@ -102,7 +102,7 @@ const CapsPipelineAudit = (() => {
                     [issue.scheduleBlankSource,issue.source,issue.scheduleDnSource].filter(Boolean)});
             for(const waiting of result.waitingForClass)add('mapping','input',{family,scope,at:waiting.at,
                 reason:'Mapped row is waiting for piping-class settings.',sources:waiting.source?[waiting.source]:[],key:waiting.key});
-            for(const x of result.excluded)add('mapping',x.code==='no-mesc-listed'?'unlisted':(['valve-user-scope','coated-user-scope'].includes(x.code)||x.code===CapsFamily.sourceScopes[family]+'-user-scope')?'outOfScope':'excluded',
+            for(const x of result.excluded)add('mapping',x.code==='no-mesc-listed'?'unlisted':(['valve-user-scope','coated-user-scope','standard-user-scope'].includes(x.code)||x.code===CapsFamily.sourceScopes[family]+'-user-scope')?'outOfScope':'excluded',
                 {family,scope,at:x,mesc:x.mesc,reason:x.reason,sources:x.source?[x.source]:[]});
             for(const row of result.accepted){
                 for(const f of row.fields??[])if(f.basis==='unresolved')add('mapping','input',{family,scope,at:row.at,

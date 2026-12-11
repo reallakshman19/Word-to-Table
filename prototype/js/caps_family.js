@@ -734,7 +734,7 @@ const CapsFamily = (() => {
             return {short:val(row,0),desc:val(row,1),lo:+match[1],hi:+hi,mat:val(row,3),
                 id:t.id,table:t.number,row:i+1,from:row,section:t.section,dialect,trim,trimCandidates,gasketDetails};
         }).filter(Boolean));
-        if((!matrixScopes.length&&!(family==='coated'&&discovery.matrices.coated.length))||!contextScopes.length)issues.push({reason:'Select at least one matching matrix and component definition table.'});
+        if((!matrixScopes.length&&!(isBoltFamily(family)&&discovery.matrices[family].length))||!contextScopes.length)issues.push({reason:'Select at least one matching matrix and component definition table.'});
         function emit({m,at,d,branch=null,mesc,matching,codeFact,descriptionFact,runFact,branchFact,derivation,thermowellInput=null}){
             const issue=reason=>issues.push({...at,reason,source:codeFact??null});
             if(matching.length!==1){
@@ -841,17 +841,17 @@ const CapsFamily = (() => {
         const valveIds=family==='valves'?new Set(matrixScopes.map(m=>m.id)):null;
         if(valveDn!=null&&!discovery.matrices.valves.some(m=>m.dns.includes(valveDn)))
             issues.push({code:'invalid-valve-user-scope',reason:'The selected valve DN does not match a Word header.'});
-        const coatedIds=family==='coated'?new Set(matrixScopes.map(m=>m.id)):null;
-        for(const m of valveIds?discovery.matrices.valves:coatedIds?discovery.matrices.coated:matrixScopes){
+        const boltIds=isBoltFamily(family)?new Set(matrixScopes.map(m=>m.id)):null;
+        for(const m of valveIds?discovery.matrices.valves:boltIds?discovery.matrices[family]:matrixScopes){
             const bundleExcluded=valveIds&&!valveIds.has(m.id);
             const grid=discovery.tables.get(m.id), definitions=contexts.filter(x=>x.section===m.section);
             if(m.kind==='bolt'){
-                if(coatedIds&&!coatedIds.has(m.id)){
+                if(boltIds&&!boltIds.has(m.id)){
                     for(const [i,row] of grid.slice(m.start).entries()){
                         if(!validBoltRow(row))continue;
                         excluded.push({table:m.number,row:m.start+i+1,column:6,section:m.section,dn:+val(row,0),
-                            mesc:val(row,5),code:'coated-user-scope',source:cell(row,5)?.fact??null,
-                            component:m.title,reason:'Coated boltset assembly not selected.'});
+                            mesc:val(row,5),code:family+'-user-scope',source:cell(row,5)?.fact??null,
+                            component:m.title,reason:families[family].title+' assembly not selected.'});
                     }
                     continue;
                 }

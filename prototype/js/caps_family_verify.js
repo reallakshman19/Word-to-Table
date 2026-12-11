@@ -46,7 +46,7 @@ const CapsFamilyVerify = (() => {
             if(!expected.has(k))expected.set(k,[]);
             expected.get(k).push(row);
         }
-        const missing=[], outsideSelection=[], extra=[], conflicts=[], materialNotation=[], unresolvedBoltLength=[], unresolvedOptional=new Map(), revisionDifferences=new Map();
+        const missing=[], outsideSelection=[], scopedRelabels=[], extra=[], conflicts=[], materialNotation=[], unresolvedBoltLength=[], unresolvedOptional=new Map(), revisionDifferences=new Map();
         let matched=0;
         // Retain exact short-name matching as the primary identity. A unique
         // compact thermowell with the same explicit variant description, DN
@@ -57,6 +57,11 @@ const CapsFamilyVerify = (() => {
         if(result.family==='thermowell'){
             for(const items of expected.values())for(const row of items)add(physicalRefs,physical(row.cells),row);
             for(const r of result.accepted)add(physicalLocal,physical(r.cells),r);
+        }
+        const scopedCompact=new Map(), omittedCompact=new Map();
+        if(result.family==='standard'&&result.selection?.compactBolt?.consolidate&&scopedOut){
+            for(const r of result.accepted)if(r.derived?.compactKey)add(scopedCompact,r.derived.compactKey,r);
+            for(const r of scopedOut.values())if(r.derived?.compactKey)add(omittedCompact,r.derived.compactKey,r);
         }
         for(const [k,items] of expected){
             let actual=local.get(k);
@@ -71,20 +76,30 @@ const CapsFamilyVerify = (() => {
                     reconciled.add(candidate.key);
                 }
             }else if(actual)matched++;
+            let relabelled=false;
             if(!actual){
                 const evidence=scopedOut?.get(k);
                 // The key identifies an assembly variant, DN and MESC. A
                 // different physical boltset must not disappear as out of scope.
-                const provenance=result.family==='coated'&&evidence?
+                const provenance=CapsFamily.isBoltFamily(result.family)&&evidence?
                     ([23,25].every(i=>norm(row.cells[i])&&Number(row.cells[i])===Number(evidence.cells[i]))&&
                         CapsFamily.boltInch(norm(row.cells[22]))===CapsFamily.boltInch(norm(evidence.cells[22]))?evidence.at:null):evidence;
-                if(provenance)outsideSelection.push({key:k,referenceRow:row.number,at:provenance});
-                else missing.push({key:k,referenceRow:row.number});
-                continue;
+                const group=evidence?.derived?.compactKey, alternatives=scopedCompact.get(group)??[];
+                const candidate=alternatives[0];
+                if(provenance&&omittedCompact.get(group)?.length===1&&alternatives.length===1&&
+                    !expected.has(candidate.key)&&!reconciled.has(candidate.key)){
+                    actual=candidate;relabelled=true;reconciled.add(candidate.key);
+                    scopedRelabels.push({referenceRow:row.number,reference:row.cells[10],source:candidate.cells[10],
+                        omittedAt:provenance,retainedAt:candidate.at});
+                }else{
+                    if(provenance)outsideSelection.push({key:k,referenceRow:row.number,at:provenance});
+                    else missing.push({key:k,referenceRow:row.number});
+                    continue;
+                }
             }
             const differences=[];
             row.cells.forEach((value,i)=>{
-                if(i===0&&classMapping)return; // comparison only; source ID remains in CSV
+                if(i===0&&classMapping||i===10&&relabelled)return; // comparison only; keep CSV values
                 const a=norm(actual.cells[i]),b=norm(value);
                 if(a===b||actual.derived?.compactKey&&[22,24].includes(i)&&CapsFamily.boltInch(a)&&CapsFamily.boltInch(a)===CapsFamily.boltInch(b)||numColumns.has(i)&&a!==''&&b!==''&&Number(a)===Number(b))return;
                 const notation=i!==28?null:
@@ -111,7 +126,7 @@ const CapsFamilyVerify = (() => {
             if(differences.length)conflicts.push({key:k,referenceRow:row.number,at:actual.at,differences});
         }
         for(const [k,r] of local)if(!expected.has(k)&&!reconciled.has(k))extra.push({key:k,at:r.at});
-        return {matched,missing,extra,conflicts,invalid,otherScope,...(scopedOut?{outsideSelection}:{}),...(result.family==='misc'?{otherScopeKinds,unclassified}:{}),
+        return {matched,missing,extra,conflicts,invalid,otherScope,...(scopedOut?{outsideSelection,scopedRelabels}:{}),...(result.family==='misc'?{otherScopeKinds,unclassified}:{}),
             ...(unresolvedBoltLength.length?{unresolvedBoltLength}:{}),...(classMapping?{classMapping}:{}),...(materialNotation.length?{materialNotation}:{}),
             revisionDifferences:Object.fromEntries(revisionDifferences),unresolvedOptional:Object.fromEntries(unresolvedOptional)};
     }
