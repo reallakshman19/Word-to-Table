@@ -95,7 +95,7 @@ const CapsPipelineAudit = (() => {
         function mapping(family,result,scope){
             for(const id of [...result.selection.matrixIds,...result.selection.contextIds,result.selection.scheduleId])
                 if(id)checkedTables.add(id);
-            for(const issue of result.issues)add('mapping',(issue.code==='branch-schedule-input'||inputReason(issue))?'input':
+            for(const issue of result.issues)add('mapping',(['branch-schedule-input','instrument-boltset-input'].includes(issue.code)||inputReason(issue))?'input':
                 issue.code==='valve-alphanumeric-identifier'||
                 /applicability is not mapped|has no NPS entry|not supported by this profile/i.test(issue.reason)?'unsupported':'review',{family,scope,
                 at:issue,mesc:issue.mesc,reason:issue.reason,sources:issue.notExported??

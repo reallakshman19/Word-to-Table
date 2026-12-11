@@ -42,6 +42,19 @@ bolt diameter (W) or metric bolt length (X). The audit records the rule,
 choice, and any override reference. Changing the policy clears old previews
 and downloads so the next run uses the current settings.
 
+## Instrument assembly boltsets
+
+Open **Standard Boltsets → Instrument assembly boltsets** for assemblies
+that have one identifiable Lap Joint Flange and one studbolt item. Pipe DN
+is suggested from the instrument connection heading. The count and MESC
+come from the studbolt item. Other standard Word boltset tables can suggest
+diameter and millimetre length only when their matching MESC rows agree.
+Their DN and count are not copied. Confirm a Word studbolt material
+definition, the dimensions, a distinct CAPS variant code, and a source
+reference before exporting. Unconfirmed or ambiguous assemblies remain in
+Audit; existing standard boltsets are independent. Column Y still uses the
+shared nominal-length policy and is not calculated from millimetres.
+
 ## Physical layouts
 
 Confirm a single-DN suffix matrix, a full-MESC run/branch table, an inclusive

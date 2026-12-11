@@ -238,6 +238,72 @@ const CapsFamily = (() => {
         });
     }
 
+
+    function discoverInstrumentBolts(discovery){
+        const groups=new Map();
+        const flangeUses=discovery.lapCandidates.flatMap(g=>g.uses), usesPerTable=new Map();
+        for(const use of flangeUses)usesPerTable.set(use.id,1+(usesPerTable.get(use.id)??0));
+        for(const use of flangeUses){
+            if(!use.headingFact?.id)continue;
+            const grid=discovery.tables.get(use.id)??[];
+            const boltRows=grid.map((row,i)=>({row,i})).filter(({row})=>row.length===3&&
+                /^Studbolt with nuts$/i.test(val(row,0))&&/^[1-9]\d*$/.test(val(row,1))&&/^\d{10}$/.test(val(row,2)));
+            // Without an unambiguous assembly relation, don't assign a set to a flange.
+            const ambiguous=boltRows.length!==1||usesPerTable.get(use.id)!==1;
+            for(const {row,i} of boltRows){
+                const mesc=val(row,2), key=JSON.stringify([use.headerDn,mesc]);
+                if(!groups.has(key))groups.set(key,{key,mesc,dn:use.headerDn,uses:[],matches:[]});
+                groups.get(key).uses.push({table:use.table,row:i+1,heading:use.heading,headingFact:use.headingFact,
+                    count:val(row,1),countFact:cell(row,1).fact,codeFact:cell(row,2).fact,descriptionFact:cell(row,0).fact,
+                    ambiguous});
+            }
+        }
+        if(!groups.size)return [];
+        const byCode=new Map();
+        for(const x of groups.values()){
+            if(!byCode.has(x.mesc))byCode.set(x.mesc,[]);
+            byCode.get(x.mesc).push(x);
+        }
+        for(const m of discovery.matrices.standard){
+            for(const [i,row] of (discovery.tables.get(m.id)??[]).slice(m.start).entries()){
+                if(!byCode.has(val(row,5))||!validBoltRow(row))continue;
+                const diameter=boltInch(val(row,2)),mm=val(row,4);
+                if(!diameter||!dn(mm))continue;
+                for(const g of byCode.get(val(row,5)))g.matches.push({table:m.number,row:m.start+i+1,title:m.title,
+                    pipe:val(row,0),count:val(row,1),diameter,mm,diameterFact:cell(row,2).fact,mmFact:cell(row,4).fact,
+                    mescFact:cell(row,5).fact});
+            }
+        }
+        return [...groups.values()].map(g=>{
+            const sizes=new Set(g.matches.map(x=>JSON.stringify([x.diameter,x.mm])));
+            const counts=new Set(g.uses.map(x=>x.count));
+            return {...g,suggestion:sizes.size===1?g.matches[0]:null,conflicts:sizes.size>1,
+                count:counts.size===1&&!g.uses.some(x=>x.ambiguous)?g.uses[0].count:null};
+        });
+    }
+    function instrumentDefinitions(discovery,selection){
+        return discovery.contexts.filter(t=>t.family==='standard'&&selection.contextIds.includes(t.id))
+            .flatMap(t=>(discovery.tables.get(t.id)??[]).flatMap((row,i)=>{
+                const short=val(row,0), mat=val(row,3);
+                return row.length===4&&boltCode(short)&&/^Studbolt with nuts$/i.test(val(row,1))&&
+                    (!val(row,2)||/^[-\u2011\u2013]{1,3}$/.test(val(row,2)))&&mat&&cell(row,3)?.fact?.id&&!/\b(?:coated|zn[- ]ni|plated|electro\s*pl|galvani[sz]ed|ptfe)\b/i.test(mat)?
+                    [{id:t.id+':'+i,short,mat,table:t.number,row:i+1,facts:[cell(row,0).fact,cell(row,1).fact,cell(row,3).fact]}]:[];
+            }));
+    }
+    function instrumentDecision(g,input,definitions){
+        const ref=normalize(input?.reference),code=normalize(input?.code),size=normalize(input?.dn),
+            rawDiameter=normalize(input?.diameter),diameter=boltInch(rawDiameter)??explicitInches(rawDiameter),
+            mm=normalize(input?.mm);
+        const exact=definitions.filter(d=>d.id===input?.definition);
+        if(!g.count)return {error:'Assembly studbolt association or quantity is ambiguous.'};
+        if(!input?.confirmed)return {error:'Confirm this instrument assembly boltset in Standard Boltsets.'};
+        if(!exact.length||!boltCode(code)||!ref||ref.length>240||!Object.hasOwn(npsByDn,size)||!diameter||!dn(mm))
+            return {error:'Provide pipe DN, bolt diameter, metric length, a Word material definition, a CAPS variant code and a source reference.'};
+        const declared=g.suggestion?.diameter===diameter&&g.suggestion?.mm===mm;
+        return {ref,code,size,diameter,mm,definition:exact[0],declared};
+    }
+    const instrumentTitle='Std boltset lap flg[inst]';
+
     function discover(source) {
         const tables=readTables(source);
         const matrices=Object.fromEntries(Object.keys(families).map(k=>[k,[]])), contexts=[], schedules=[];
@@ -451,7 +517,9 @@ const CapsFamily = (() => {
         }
         const lapCandidates=discoverLap(tables);
         matrices.lap=[...new Map(lapCandidates.flatMap(g=>g.uses).map(u=>[u.id,{id:u.id,number:u.table,title:u.heading}])).values()];
-        return {tables:new Map(tables.map(t=>[t.table.id,t.rows])), matrices, contexts, schedules, discoveryIssues,lapCandidates};
+        const discovery={tables:new Map(tables.map(t=>[t.table.id,t.rows])), matrices, contexts, schedules, discoveryIssues,lapCandidates};
+        discovery.instrumentBolts=discoverInstrumentBolts(discovery);
+        return discovery;
     }
     const splitScheduleForFitting=(schedule,matrix)=>schedule.dialect==='split-pipe/v1'&&
         matrix.dialect==='split-fittings/v1'&&schedule.fittingMatrixIds.includes(matrix.id);
@@ -929,6 +997,49 @@ const CapsFamily = (() => {
                 }
             }
         }
+
+        if(family==='standard'&&discovery.instrumentBolts?.length){
+            const definitions=instrumentDefinitions(discovery,selection);
+            for(const g of discovery.instrumentBolts){
+                const u=g.uses[0],at={table:u.table,row:u.row,column:3,dn:Number(g.dn)};
+                const useFacts=g.uses.flatMap(x=>[x.headingFact,x.countFact,x.codeFact]).filter(f=>f?.id);
+                const picked=instrumentDecision(g,selection.instrumentInputs?.[g.key],definitions);
+                if(picked.error){issues.push({...at,code:'instrument-boltset-input',mesc:g.mesc,
+                    reason:picked.error,source:u.codeFact,notExported:useFacts});continue;}
+                const {size,mm,diameter,code,ref,definition:x,declared}=picked;
+                const allOtherCodes=[...Object.values(selection.boltCodes??{}),...Object.values(boltProfile.codes??{})];
+                if(allOtherCodes.includes(code)){issues.push({...at,code:'instrument-boltset-input',mesc:g.mesc,
+                    reason:'Enter a distinct CAPS code for the instrument boltset variant.',source:u.codeFact,notExported:useFacts});continue;}
+                const key=boltKey(family,instrumentTitle,size,g.mesc);
+                if(classIssues.length){blockedByClass.push({at,key,source:u.codeFact});continue;}
+                const nominal=resolveNominal(mm,policy,(selection.boltLengths??{})[mm]);
+                const cells=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
+                    x.short,code,null,u.descriptionFact.raw,instrumentTitle,group,null,null,null,null,null,null,null,null,
+                    +size,npsByDn[size],diameter,+mm,nominal.value,+g.count,g.mesc,null,x.mat,null];
+                const materialFacts=x.facts.filter(f=>f?.id);
+                const dimensions=declared?g.matches:[];
+                const dnFacts=size===g.dn?g.uses.map(v=>v.headingFact):[];
+                const sharedField=(index,rule,facts)=>({...field(cells,index,rule,facts,'input'),reference:ref});
+                const fields=[...commonFields(cells,identity,materialCell.headingFact,rating,corrosion),
+                    field(cells,6,'Selected exact Word studbolt definition',[x.facts[0]],'source'),
+                    sharedField(7,'Explicit CAPS instrument variant code',[]),
+                    field(cells,9,'Word assembly item description',g.uses.map(v=>v.descriptionFact),'source'),
+                    field(cells,10,'Instrument lap flange boltset variant',g.uses.map(v=>v.headingFact),'rule'),
+                    sharedField(20,dnFacts.length?'Confirmed instrument connection DN':'Referenced pipe DN',dnFacts),
+                    field(cells,21,'DN/NPS lookup',dnFacts),
+                    sharedField(22,declared?'Confirmed diameter suggested from matching Word MESC':'Referenced bolt diameter',dimensions.map(v=>v.diameterFact)),
+                    sharedField(23,declared?'Confirmed metric length suggested from matching Word MESC':'Referenced metric bolt length',dimensions.map(v=>v.mmFact)),
+                    {...field(cells,24,nominal.rule,dimensions.map(v=>v.mmFact),nominal.value?(nominal.preset?'rule':'input'):'unresolved'),
+                        ...(nominal.reference?{reference:nominal.reference}:{})},
+                    field(cells,25,'Stud count from instrument assembly, not dimensional table',g.uses.map(v=>v.countFact),'source'),
+                    field(cells,26,'Full MESC from instrument assembly',g.uses.map(v=>v.codeFact),'source'),
+                    field(cells,28,'Selected Word studbolt material',[x.facts[2]],'source')];
+                rows.push({key,at,cells,fields,context:{table:x.table,row:x.row},direct:[...materialFacts,...g.uses.flatMap(v=>
+                    [v.descriptionFact,v.countFact,v.codeFact])].filter(f=>f?.id),
+                    derived:{instrument:true,assemblyUses:g.uses,dimensionalEvidence:dimensions,boltLengthIn:nominal,reference:ref}});
+            }
+        }
+
         const keys=new Map();
         for(const r of [...rows,...blockedByClass])keys.set(r.key,(keys.get(r.key)||0)+1);
         const unique=r=>{
@@ -1000,5 +1111,5 @@ const CapsFamily = (() => {
         }
         return {columns,accepted,duplicates,conflicts};
     }
-    return {families,columns,discover,map,exportPolicy,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {families,columns,discover,map,exportPolicy,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

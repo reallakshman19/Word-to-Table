@@ -262,6 +262,7 @@
             scopeHost.append(group);
         }
         if(family==='reducing')renderReducingHeaders(parent,selected);
+        if(family==='standard')renderInstrumentBolts(parent,selected,invalidate,runReview);
         if(selected.compactBolt)renderCompactBolt(parent,selected,invalidate);
         scopes(CapsFamily.isBoltFamily(family)?CapsFamily.families[family].title+' source tables':family==='thermowell'?'Thermowell length and MESC tables':'MESC / DN matrices',discovery.matrices[family],'matrixIds');
         scopes(CapsFamily.isBoltFamily(family)?'Word studbolt definition and material':'Short name, size range and material',contextTables(family),'contextIds');
@@ -560,6 +561,70 @@
         };
     }
 
+
+    function renderInstrumentBolts(parent,selected,invalidate,runReview){
+        const items=discovery.instrumentBolts??[];
+        if(!items.length)return;
+        const panel=make('details');
+        panel.dataset.resolve='instrument-boltsets';
+        panel.append(make('summary','Instrument assembly boltsets ('+items.length+' to check)'),
+            make('p','Count is from the assembly item. Pipe DN is suggested from its heading. Dimensions from another standard Word table are suggestions only; its count is never copied. Confirm each boltset to include it in both exports.'));
+        const definitions=CapsFamily.instrumentDefinitions(discovery,selected);
+        for(const g of items){
+            const form=make('fieldset');form.className='family-instrument-bolt';
+            form.append(make('legend','Instrument connection DN '+g.dn+' · '+g.mesc+' · '+(g.count?g.count+' studs':'ambiguous count')));
+            const sourceList=make('ul');
+            for(const x of g.uses){
+                const line=make('li','Table '+x.table+', row '+x.row+' · '+x.count+' studs · '+x.heading+' ');
+                wordLink(line,x.countFact,'Open Word stud row');wordLink(line,x.headingFact,'Open Word heading');sourceList.append(line);
+            }
+            form.append(sourceList);
+            if(g.matches.length){
+                const dimensions=make('details'), list=make('ul');
+                dimensions.append(make('summary',g.conflicts?'Conflicting Word dimensions':'Word dimensional evidence (suggestion only)'));
+                for(const x of g.matches){
+                    const d=make('li','Table '+x.table+', row '+x.row+' · '+x.title+' · '+x.diameter+' in × '+x.mm+' mm · counted '+x.count+' there ');
+                    wordLink(d,x.diameterFact,'Open Word dimensional row');list.append(d);
+                }
+                dimensions.append(list);form.append(dimensions);
+            }else form.append(make('p','No matching diameter and metric length in the standard Word tables.'));
+            if(!g.count){form.append(make('p','This assembly needs source clarification before it can be exported.'));panel.append(form);continue;}
+            const old=selected.instrumentInputs?.[g.key];
+            const inputs={};
+            function add(name,label,value,max){
+                const l=make('label',label+' '), x=make('input');x.type='text';x.value=value??'';x.maxLength=max;
+                inputs[name]=x;l.append(x);form.append(l);
+            }
+            add('dn','Pipe DN',old?.dn??g.dn,5);
+            add('diameter','Bolt diameter (in)',old?.diameter??g.suggestion?.diameter,12);
+            add('mm','Bolt length (mm)',old?.mm??g.suggestion?.mm,5);
+            add('code','CAPS instrument boltset code',old?.code,12);
+            add('reference','Source reference for confirmation',old?.reference,240);
+            const l=make('label','Word studbolt definition '), select=make('select');
+            const blank=make('option','Choose short name and material');blank.value='';select.append(blank);
+            for(const d of definitions){
+                const o=make('option',d.short+' · '+d.mat+' (table '+d.table+', row '+d.row+')');o.value=d.id;select.append(o);
+            }
+            select.value=old?.definition??'';inputs.definition=select;l.append(select);form.append(l);
+            const note=make('p', old?.confirmed?'Confirmed for export.':'Not confirmed.'), confirm=make('button','Confirm instrument boltset');
+            note.setAttribute('role','status');confirm.type='button';
+            for(const x of Object.values(inputs))x.addEventListener(x===select?'change':'input',()=>{
+                if(!selected.instrumentInputs?.[g.key])return;
+                delete selected.instrumentInputs[g.key];invalidate();note.textContent='Changed; confirm again before export.';
+            });
+            confirm.onclick=()=>{
+                const draft={confirmed:true,...Object.fromEntries(Object.entries(inputs).map(([k,x])=>[k,x.value.trim()]))};
+                const check=CapsFamily.instrumentDecision(g,draft,definitions);
+                const codeUsed=[...Object.values(selected.boltCodes??{}),...Object.values(selected.compactBolt?.codes??{})].includes(draft.code);
+                if(check.error||codeUsed){note.textContent=check.error??'Enter a distinct CAPS code for the instrument boltset variant.';return;}
+                (selected.instrumentInputs??={})[g.key]=draft;
+                note.textContent='Confirmed for export.';invalidate();runReview();
+            };
+            form.append(confirm,note);panel.append(form);
+        }
+        parent.append(panel);
+    }
+
     function renderLap(parent,selected){
         const revision=make('input'), revisionLabel=make('label','CAPS export revision '),
             controls=make('div'), preview=make('div');
@@ -796,6 +861,7 @@
             if(kind==='Corrosion precision')return reviewFamily(family,null,'[id="family-precision"]');
             if(kind==='Run-range expansion')return reviewFamily(family,null,'[data-resolve="range-preview"]');
             if(kind==='Schedule table')return reviewFamily(family,null,'[data-resolve="schedule"]');
+            if(kind==='Instrument boltsets')return reviewFamily(family,null,'[data-resolve="instrument-boltsets"] summary');
             if(kind==='Boltset variant codes')return reviewFamily(family,null,'[data-resolve="bolt-code"]');
             if(kind==='Word studbolt definition')return reviewFamily(family,null,'[data-resolve="bolt-profile"] input');
             if(kind==='Grouped bolt labels')return reviewFamily(family,null,'[data-resolve="bolt-labels"] summary');
@@ -812,6 +878,7 @@
                 const kind=code==='branch-schedule-input'?'Branch schedules':
                     code==='class-inch-precision'?'Corrosion precision':
                     code==='bolt-label-input'?'Grouped bolt labels':
+                    code==='instrument-boltset-input'?'Instrument boltsets':
                     /explicit expansion/.test(reason)?'Run-range expansion':
                     /choose .*schedule|select .*schedule|unique schedule/i.test(reason)&&!e.selection?.scheduleId?'Schedule table':
                     /^Enter (?:a unique CAPS variant code|distinct CAPS codes)/.test(reason)?'Boltset variant codes':
@@ -970,7 +1037,8 @@
                 await new Promise(resolve=>setTimeout(resolve,0));
                 if(epoch!==batchEpoch)return;
                 if(!selection){keep({...entry,state:'unsupported',message:'No source-backed exporter is wired for this subtab.'});continue;}
-                if(!currentDiscovery.matrices[family].length&&!currentDiscovery.discoveryIssues.some(x=>x.family===family)){
+                if(!currentDiscovery.matrices[family].length&&!(family==='standard'&&currentDiscovery.instrumentBolts?.length)&&
+                    !currentDiscovery.discoveryIssues.some(x=>x.family===family)){
                     keep({...entry,state:'absent',message:'No matrix matched this subtab’s supported layouts.'});continue;
                 }
                 try{
@@ -982,7 +1050,7 @@
                     if(result.accepted.length)CapsTypedExport.csv(result);
                     const inchBlanks=CapsFamily.isBoltFamily(family)?result.accepted.filter(r=>r.cells[24]==null).length:0;
                     const needsInput=result.waitingForClass.length||result.issues.some(x=>x.scope==='class')||
-                        result.issues.some(x=>x.code==='branch-schedule-input')||
+                        result.issues.some(x=>['branch-schedule-input','instrument-boltset-input'].includes(x.code))||
                         (!selection.scheduleId&&result.issues.some(x=>x.reason.includes('unique schedule')))||
                         result.issues.some(x=>/explicit expansion|Enter a unique CAPS variant code|Enter distinct CAPS codes|Enter the exact Word studbolt/i.test(x.reason));
                     const state=needsInput?'input':result.issues.length||inchBlanks?'review':result.accepted.length?'ready':'empty';
