@@ -522,6 +522,12 @@ const CapsFamily = (() => {
         return discovery;
     }
     // The wide source workflow shares scoping rules without sharing family selections.
+    function valveBundles(discovery){
+        const contexts=discovery.contexts.filter(c=>c.family==='valves');
+        return discovery.matrices.valves.map(matrix=>({matrix,definitions:contexts.filter(c=>
+            c.section===matrix.section&&c.dialect===matrix.dialect&&
+            (!matrix.definitionIds||matrix.definitionIds.includes(c.id)))}));
+    }
     const sourceScopes=Object.freeze({pipe:'pipe',flanges:'flange',fittings:'fitting',reducing:'reducing'});
     const splitScheduleForFitting=(schedule,matrix)=>schedule.dialect==='split-pipe/v1'&&
         matrix.dialect==='split-fittings/v1'&&schedule.fittingMatrixIds.includes(matrix.id);
@@ -828,7 +834,12 @@ const CapsFamily = (() => {
                     ...(branchScheduleInput?{branchScheduleInput}:{}),
                     npsRule:'family-profile-dn-nps/v1',inchesPlaces}});
         }
-        for(const m of matrixScopes){
+        const valveDn=family==='valves'?selection.valveDn:null;
+        const valveIds=family==='valves'?new Set(matrixScopes.map(m=>m.id)):null;
+        if(valveDn!=null&&!discovery.matrices.valves.some(m=>m.dns.includes(valveDn)))
+            issues.push({code:'invalid-valve-user-scope',reason:'The selected valve DN does not match a Word header.'});
+        for(const m of valveIds?discovery.matrices.valves:matrixScopes){
+            const bundleExcluded=valveIds&&!valveIds.has(m.id);
             const grid=discovery.tables.get(m.id), definitions=contexts.filter(x=>x.section===m.section);
             if(m.kind==='bolt'){
                 const compact=m.dialect===compactBoltDialect;
@@ -944,7 +955,7 @@ const CapsFamily = (() => {
             for(const [i,row] of grid.slice(start).entries()){
                 const expected=m.kind==='wide'?m.dns.length+2:m.first+m.components.length;
                 if(row.length!==expected){
-                    issues.push({table:m.number,row:i+start+1,reason:'Matrix row width differs from its header.'});continue;
+                    if(!bundleExcluded)issues.push({table:m.number,row:i+start+1,reason:'Matrix row width differs from its header.'});continue;
                 }
                 const description=val(row,0), stemRaw=val(row,1), wide=m.kind==='wide';
                 const stem=m.dialect&&/^\d{6} \d$/.test(stemRaw)?stemRaw.replace(' ',''):stemRaw;
@@ -956,7 +967,11 @@ const CapsFamily = (() => {
                         excluded.push({...at,code:scopeName+'-user-scope',source:codeFact??null,reason:'Outside the selected '+families[family].title+' rows or DN columns.'});
                         continue;
                     }
-                    if(code==='-'||(m.dialect&&code==='')){excluded.push({...at,...(code===''?{code:'no-mesc-listed'}:{}),reason:code==='-'?'Explicit not-applicable marker':'Blank split matrix cell; no MESC listed'});continue;}
+                    const valveExcluded=valveIds&&(bundleExcluded||(valveDn!=null&&d!==valveDn));
+                    if(code==='-'||(m.dialect&&code==='')){
+                        if(!valveExcluded)excluded.push({...at,...(code===''?{code:'no-mesc-listed'}:{}),reason:code==='-'?'Explicit not-applicable marker':'Blank split matrix cell; no MESC listed'});
+                        continue;
+                    }
                     const issue=reason=>issues.push({...at,reason,source:codeFact??null});
                     if(wide){
                         const splitValve=m.dialect===splitValveDialect;
@@ -973,6 +988,13 @@ const CapsFamily = (() => {
                         }
                         const codeMatches=splitValve||splitMisc?/^\d{6}$/.test(stemRaw)&&/^\d{4}$/.test(code):
                             /^\d{1,9}$/.test(stem)&&/^\d+$/.test(code)&&stem.length+code.length===10;
+                        if(valveExcluded){
+                            // Keep the precise source coordinate even when the whole bundle is excluded.
+                            if(code)excluded.push({...at,code:'valve-user-scope',source:codeFact??null,
+                                mesc:codeMatches?stem+code:null,reason:bundleExcluded?
+                                    'Outside the selected Valve source bundles.':'Outside the selected Valve export DN.'});
+                            continue;
+                        }
                         if(!description||!codeMatches){
                             issue('No exact ten-digit MESC from preserved stem and suffix.');continue;
                         }
@@ -1154,5 +1176,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {families,columns,discover,map,exportPolicy,draftExport,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {families,columns,discover,map,exportPolicy,draftExport,valveBundles,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();
