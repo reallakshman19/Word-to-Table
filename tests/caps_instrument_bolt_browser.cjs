@@ -32,6 +32,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  });
  await page.locator('#fileInput').setInputFiles({name:'instrument-falsifiers.docx',mimeType:'application/octet-stream',buffer:Buffer.from(fixture)});
  await page.locator('#family-convert').click();await page.locator('#family-next').click();
+ await page.getByRole('button',{name:'Continue to Pipe mapping',exact:true}).click();
  await page.getByLabel('Corrosion allowance in inches').selectOption('2');
  await page.locator('[data-caps-family=standard]').evaluate(el=>{el.parentElement.open=true;});await page.locator('[data-caps-family=standard]').click();
  const editor=page.locator('#family-editor'), forms=editor.locator('.family-instrument-bolt');
