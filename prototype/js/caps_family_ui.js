@@ -77,6 +77,7 @@
     showLegacy(false);
     el('family-mode').onclick=()=>showLegacy(legacy.hidden);
     let source=null, currentRun=null, discovery=null, reference=null, referenceNonce=0, conversionNonce=0;
+    let pipeStage='sources';
     let activeFamily='pipe', selections=new Map(), results=new Map(), outputs=new Map();
     let classInchesPlaces=null,classBoltLengths={}, batchEpoch=0, batch=null, previousBatch=null, branchReview=null;
     let policy=CapsFamily.exportPolicy();
@@ -99,7 +100,7 @@
     el('family-open').onclick=()=>el('fileInput').click();
     el('family-next').onclick=()=>openPage('caps');
     function clearSource(){
-        ++conversionNonce;++referenceNonce;
+        ++conversionNonce;++referenceNonce;pipeStage='sources';
         source=currentRun=discovery=reference=null;pipelineAdmissionError=null;classInchesPlaces=null;classBoltLengths={};policy=CapsFamily.exportPolicy();selections=new Map();results=new Map();outputs=new Map();
         el('family-reference').value='';el('family-reference-status').textContent='';el('family-reference-class').replaceChildren();
         el('family-next').disabled=true;invalidateBatch();renderEditor();renderVerify();
@@ -206,16 +207,200 @@
         }
         panel.append(details);
     }
+    // Pipe source picks remain document-local. A reusable setup stores only role/layout signatures.
+    const pipeSetupKey='caps-pipe-source-setup/v1';
+    function renderPipeSetup(host, selected, showMapping, onEdit){
+        const roles=[
+            {key:'matrixIds',label:'MESC / DN matrix',why:'Lists MESC codes across DN columns.',items:discovery.matrices.pipe},
+            {key:'contextIds',label:'Part definitions',why:'Supplies the short name, size range and material.',items:contextTables('pipe')},
+            {key:'scheduleId',label:'DN / schedule',why:'Supplies the schedule at each exact DN.',items:schedulesFor('pipe'),single:true}
+        ];
+        const ids=role=>role.single?(selected[role.key]?[selected[role.key]]:[]):selected[role.key];
+        const byId=new Map(source.tables.map(t=>[t.id,{id:t.id,number:t.number, get rows(){
+            return discovery.tables.get(t.id)??CapsExplicit.inspect(source,t);
+        }}]));
+        const signature=(role,t)=>JSON.stringify([t.dialect??'standard',t.section??'Standard',
+            t.dns?.map(String)??null,role.single?byId.get(t.id).rows[t.start-1]?.slice(0,2).map(c=>c.heading?.toUpperCase()):null]);
+        const button=(label,fn)=>{const b=make('button',label);b.type='button';b.onclick=fn;return b;};
+        const stage=make('p','1. Choose sources  /  2. Customize mapping  /  3. Review & export');
+        const setup=make('section');setup.setAttribute('aria-label','Choose Pipe sources');
+        const note=make('p');note.setAttribute('role','status');
+        const cards=make('div'), picker=make('div');
+        cards.className='pipe-source-cards';setup.className='pipe-source-setup';
+        const heading=make('h4','1. Choose Pipe sources');heading.tabIndex=-1;
+        const show=make('div');show.append(stage);
+        host.append(show,setup);
+        setup.append(heading,make('p','Preview the suggested Word tables or choose different sources. Search all preserved tables; only tables recognized for the selected role can be assigned.'),cards,picker);
+        const preview=(entry,t,label)=>{
+            const details=make('details');details.dataset.batchSourceTable=entry.number;
+            details.append(make('summary',label));
+            details.ontoggle=()=>{
+                if(!details.open||details.childNodes.length>1)return;
+                const grid=make('table');
+                for(const row of entry.rows.slice(0,8)){
+                    const tr=make('tr');for(const c of row)tr.append(make('td',c.heading??''));grid.append(tr);
+                }
+                const scroll=make('div');scroll.className='family-scroll';scroll.append(grid);details.append(scroll);
+                wordLink(details,entry.rows.flat().find(c=>c.fact?.id)?.fact,'Open Word Table '+entry.number);
+                if(t?.headerId){
+                    const header=byId.get(t.headerId);
+                    details.append(make('p','DN header: Word Table '+header.number+' · DN '+t.dns.join(', ')));
+                    wordLink(details,header.rows[1]?.find(c=>c.fact?.id&&String(c.heading).trim())?.fact,'Open Word DN header');
+                }
+                if(entry.rows.length>8)details.append(make('small','Showing the first 8 of '+entry.rows.length+' Word rows.'));
+            };
+            return details;
+        };
+        function change(role){
+            const field=make('fieldset');field.append(make('legend','Choose '+role.label));
+            const search=make('input');search.type='search';search.setAttribute('aria-label','Search preserved Word tables');
+            const list=make('div'), more=make('div');list.className='pipe-table-options';
+            const supported=new Map(role.items.map(t=>[t.id,t]));
+            // Suggestions are listed first, but the search can find every preserved table.
+            const ordered=[...byId.values()].sort((a,b)=>Number(supported.has(b.id))-Number(supported.has(a.id)));
+            const index=ordered.map(t=>[t,('Table '+t.number+' '+t.rows.map(r=>r.map(c=>c.heading??'').join(' ')).join(' ')).toLowerCase()]);
+            let limit=12;
+            function update(){
+                list.replaceChildren();more.replaceChildren();
+                const query=search.value.toLowerCase().trim(), tableNumber=/^table\s+(\d+)$/.exec(query);
+                const words=query.split(/\s+/).filter(Boolean);
+                const matches=index.filter(([entry,value])=>tableNumber?entry.number===+tableNumber[1]:words.every(word=>value.includes(word)));
+                for(const [entry] of matches.slice(0,limit)){
+                    const t=supported.get(entry.id), use=ids(role).includes(entry.id);
+                    const row=make('div');
+                    row.append(preview(entry,t,'Table '+entry.number+' · '+(t?.title??entry.rows[0]?.[0]?.heading??'Word table')));
+                    if(t){
+                        const apply=button((use?'Remove':'Use')+' Table '+entry.number,()=>{
+                            const next=role.single?(use?'':entry.id):role.items.filter(x=>x.id===entry.id?!use:ids(role).includes(x.id)).map(x=>x.id);
+                            if(role.key==='matrixIds'&&use&&selected.pipeScope)delete selected.pipeScope[entry.id];
+                            selected[role.key]=next;onEdit();renderCards();update();
+                            note.textContent='Pipe source updated. Review Pipe again to download a new CSV.';
+                            list.querySelector('[data-pipe-choice="'+CSS.escape(entry.id)+'"]')?.focus();
+                        });
+                        apply.dataset.pipeChoice=entry.id;row.append(apply);
+                    }else row.append(make('small','Not recognized for '+role.label.toLowerCase()+'. Open the Word table to inspect it.'));
+                    list.append(row);
+                }
+                if(!matches.length)list.append(make('p','No tables match this search.'));
+                if(matches.length>limit)more.append(button('Show more tables ('+(matches.length-limit)+' remaining)',()=>{limit+=12;update();}));
+            }
+            search.oninput=()=>{limit=12;update();};
+            field.append(search,list,more,button('Close table picker',()=>{picker.replaceChildren();cards.querySelector('[data-pipe-role="'+role.key+'"]').focus();}));
+            picker.replaceChildren(field);update();search.focus();
+        }
+        function renderCards(){
+            cards.replaceChildren();
+            for(const role of roles){
+                const card=make('fieldset');card.append(make('legend',role.label));
+                const current=role.items.filter(t=>ids(role).includes(t.id));
+                if(!current.length)card.append(make('p','No table selected. '+role.why));
+                for(const t of current){
+                    card.append(preview(byId.get(t.id),t,'Preview Table '+t.number+
+                        (t.title?' · '+t.title:'')+(t.headerTable?' · DN header Table '+t.headerTable:'')));
+                }
+                const edit=button('Change '+role.label,()=>change(role));
+                edit.dataset.pipeRole=role.key;
+                if(role.single)edit.dataset.resolve='schedule';
+                card.append(edit);cards.append(card);
+            }
+        }
+        const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+        const useSources=(next, message)=>{
+            if(!roles.every(r=>same(next[r.key],selected[r.key]))){
+                for(const r of roles)selected[r.key]=next[r.key];
+                delete selected.pipeScope;
+                onEdit();renderCards();picker.replaceChildren();
+            }
+            note.textContent=message;
+        };
+        setup.append(button('Use suggested sources',()=>{
+            useSources(initial('pipe'),'Suggested sources selected. Review any source still missing.');
+        }),button('Save Pipe source setup',()=>{
+            if(roles.some(r=>!ids(r).length)){note.textContent='Choose a table for each role before saving a reusable setup.';return;}
+            try{
+                const saved=Object.fromEntries(roles.map(r=>[r.key,r.items.filter(t=>ids(r).includes(t.id)).map(t=>signature(r,t))]));
+                localStorage.setItem(pipeSetupKey,JSON.stringify(saved));
+                note.textContent='Saved in this browser: source roles and layouts, not Word tables or values.';
+            }catch{note.textContent='This browser could not save the source setup.';}
+        }),button('Use saved Pipe setup',()=>{
+            try{
+                const saved=JSON.parse(localStorage.getItem(pipeSetupKey));
+                if(!saved){note.textContent='No Pipe source setup has been saved in this browser.';return;}
+                const next={};
+                for(const r of roles){
+                    const patterns=saved[r.key];
+                    if(!Array.isArray(patterns)||!patterns.length||(r.single&&patterns.length!==1)||
+                        new Set(patterns).size!==patterns.length)throw Error();
+                    const matches=patterns.map(s=>r.items.filter(t=>signature(r,t)===s));
+                    if(matches.some(m=>m.length!==1)){
+                        note.textContent='Saved setup did not resolve '+r.label.toLowerCase()+' uniquely. No sources changed.';
+                        return;
+                    }
+                    const candidates=new Set(matches.map(([t])=>t.id));
+                    next[r.key]=r.single?[...candidates][0]:r.items.filter(t=>candidates.has(t.id)).map(t=>t.id);
+                }
+                useSources(next,'Saved layouts matched uniquely. Preview the Word sources before continuing.');
+            }catch{note.textContent='Saved setup could not be read. No sources changed.';}
+        }),note,button('Continue to Pipe mapping',()=>{pipeStage='mapping';sync(true);}));
+        const back=button('Back to Pipe sources',()=>{pipeStage='sources';sync(true);});
+        show.append(back);
+        function sync(focus=false){
+            const mapping=pipeStage==='mapping';setup.hidden=mapping;back.hidden=!mapping;
+            stage.textContent=mapping?'Pipe sources selected → Customize mapping → Review & export':'Choose Pipe sources → Customize mapping → Review & export';
+            showMapping(mapping,focus);
+            if(focus&&!mapping)heading.focus();
+        }
+        renderCards();sync();
+    }
+    function renderPipeMapping(host, selected, onEdit){
+        host.replaceChildren();
+        const heading=make('h4','2. Customize Pipe mapping');heading.tabIndex=-1;host.append(heading);
+        host.append(make('p','Keep the detected columns or narrow the data rows and DN columns. The recognized header and Word evidence stay attached.'));
+        for(const m of discovery.matrices.pipe.filter(t=>selected.matrixIds.includes(t.id))){
+            const start=(m.start??2)+1, end=discovery.tables.get(m.id).length, scope=selected.pipeScope?.[m.id];
+            const fields=make('fieldset'), detail=make('details');fields.className='pipe-scope-fields';
+            detail.append(make('summary','Customize rows and DN columns for Table '+m.number));
+            fields.append(make('legend','Word Table '+m.number));
+            const numeric=(title,value)=>{
+                const label=make('label',title+' '), n=make('input');n.type='number';n.min=start;n.max=end;n.value=value;label.append(n);fields.append(label);return n;
+            };
+            const first=numeric('First Word data row',scope?.first??start), last=numeric('Last Word data row',scope?.last??end);
+            const checks=m.dns.map(d=>{
+                const label=make('label'),n=make('input');n.type='checkbox';n.checked=!scope?.dns||scope.dns.includes(String(d));
+                label.append(n,' DN '+d+' ');fields.append(label);return [String(d),n];
+            });
+            const status=make('p');status.setAttribute('role','status');
+            const save=make('button','Apply Pipe range');save.type='button';
+            save.onclick=()=>{
+                const lo=first.valueAsNumber, hi=last.valueAsNumber, dns=checks.filter(([,n])=>n.checked).map(([d])=>d);
+                if(!Number.isInteger(lo)||!Number.isInteger(hi)||lo<start||hi>end||lo>hi||!dns.length){
+                    status.textContent='Choose a valid Word row range and at least one DN column. No change applied.';return;
+                }
+                const next={...selected.pipeScope};
+                if(lo===start&&hi===end&&dns.length===m.dns.length)delete next[m.id];
+                else next[m.id]={first:lo,last:hi,dns};
+                if(JSON.stringify(next)!==JSON.stringify(selected.pipeScope??{})){
+                    if(Object.keys(next).length)selected.pipeScope=next;else delete selected.pipeScope;
+                    onEdit();
+                }
+                status.textContent='Using Word rows '+lo+'–'+hi+' and '+dns.length+' DN columns. Review mapped rows before exporting.';
+            };
+            fields.append(save,status);detail.append(fields);host.append(detail);
+        }
+        return heading;
+    }
+
     function renderEditor(refreshPolicy=true){
         if(refreshPolicy)renderExportPolicy();
         const family=activeFamily, nav=root.querySelectorAll('[data-caps-family]');
         for(const b of nav)b.setAttribute('aria-pressed',String(b.dataset.capsFamily===family));
         el('family-heading').textContent=[...nav].find(b=>b.dataset.capsFamily===family)?.textContent??'';
-        const parent=el('family-editor');parent.replaceChildren();
+        const editor=el('family-editor');editor.replaceChildren();
+        const parent=family==='pipe'?make('div'):editor;
         if(!CapsFamily.families[family]){
             parent.append(make('p','No source-backed export is wired for this family yet. Use Advanced mapping to review any existing explicit rules.'));return;
         }
-        if(!source){parent.append(make('p','Convert a Word document in Tab 1.'));return;}
+        if(!source){editor.append(make('p','Convert a Word document in Tab 1.'));return;}
         if(!selections.has(family))selections.set(family,initial(family));
         const selected=selections.get(family);
         if(family==='lap'){renderLap(parent,selected);return;}
@@ -237,7 +422,7 @@
             resetRangePreview();invalidateBatch();clearReview();
         }
         function clearReview(){
-            results.delete(family);outputs.delete(family);review.replaceChildren();renderVerify();
+            results.delete(family);outputs.delete(family);review.replaceChildren();msg.textContent='';renderVerify();
         }
         function scopes(legend, items, prop){
             const group=make('fieldset');group.append(make('legend',legend));
@@ -264,8 +449,10 @@
         if(family==='reducing')renderReducingHeaders(parent,selected);
         if(family==='standard')renderInstrumentBolts(parent,selected,invalidate,runReview);
         if(selected.compactBolt)renderCompactBolt(parent,selected,invalidate);
-        scopes(CapsFamily.isBoltFamily(family)?CapsFamily.families[family].title+' source tables':family==='thermowell'?'Thermowell length and MESC tables':'MESC / DN matrices',discovery.matrices[family],'matrixIds');
-        scopes(CapsFamily.isBoltFamily(family)?'Word studbolt definition and material':'Short name, size range and material',contextTables(family),'contextIds');
+        if(family!=='pipe'){
+            scopes(CapsFamily.isBoltFamily(family)?CapsFamily.families[family].title+' source tables':family==='thermowell'?'Thermowell length and MESC tables':'MESC / DN matrices',discovery.matrices[family],'matrixIds');
+            scopes(CapsFamily.isBoltFamily(family)?'Word studbolt definition and material':'Short name, size range and material',contextTables(family),'contextIds');
+        }
         if(CapsFamily.isBoltFamily(family)&&(!selected.compactBolt||discovery.matrices[family].some(t=>!t.group))){
             const profile=make('fieldset');profile.dataset.resolve='bolt-profile';
             profile.append(make('legend',CapsFamily.families[family].title+' mapping profile'),make('p',
@@ -305,7 +492,7 @@
         function option(value,label){const o=make('option',label);o.value=value;return o;}
         sch.append(option('','Select the schedule table'));
         schedulesFor(family).forEach(t=>sch.append(option(t.id,'Table '+t.number+' · DN and Schedule')));
-        sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();};label.append(sch);if(hasSchedule(family))parent.append(label);
+        sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();};label.append(sch);if(hasSchedule(family)&&family!=='pipe')parent.append(label);
         if(family==='reducing'){
             const expand=make('input');expand.dataset.resolve='run-ranges';expand.type='checkbox';expand.checked=selected.expandRanges;
             const policy=make('label');policy.append(expand,' Expand run ranges using only the DNs listed in the selected schedule table');
@@ -360,6 +547,8 @@
             };
             parent.append(preview,detail,policy,make('p','Exact Run x Branch rows and point ranges do not need expansion. Ranges retain their original bounds in the audit.'));
         }
+        const pipeMapping=family==='pipe'?make('section'):null;
+        if(pipeMapping)parent.append(pipeMapping);
         const precision=make('select'), pl=make('label','Corrosion allowance in inches ');
         const precisionPanel=make('div'), precisionStatus=make('p');
         precisionPanel.className='family-precision';
@@ -410,14 +599,17 @@
             reducing:'For scheduled reducing and branch fittings, run and branch schedules are read independently. Socket-weld reducing couplings, inserts and tees leave both blank.'
         };
         parent.append(make('p',guidance[family]+' Application, material and component codes are not taken from the reference.'));
+        if(family==='pipe')parent.append(make('h4','3. Review & export'));
         const action=make('button','Review mapped rows');
         action.type='button';parent.append(action);
         const review=make('div');review.className='family-review';parent.append(review);
         const msg=make('p');msg.setAttribute('role','status');parent.append(msg);
         function renderReview(result){
             const unlisted=result.excluded.filter(r=>r.code==='no-mesc-listed').length;
+            const outOfScope=result.excluded.filter(r=>r.code==='pipe-user-scope').length;
             review.replaceChildren(make('h4',result.accepted.length+' exportable · '+result.issues.length+' to review · '+
-                (result.excluded.length-unlisted)+' not applicable'+(unlisted?' · '+unlisted+' blank cells with no MESC':'')));
+                (result.excluded.length-unlisted-outOfScope)+' not applicable'+(unlisted?' · '+unlisted+' blank cells with no MESC':'')));
+            if(outOfScope)review.append(make('p',outOfScope+' matrix cells outside your selected rows or DN columns. See Audit for their Word locations.'));
             if(CapsFamily.isBoltFamily(family)){
                 const incomplete=result.accepted.filter(r=>!r.cells[24]);
                 if(incomplete.length){
@@ -554,6 +746,14 @@
                 const result=CapsFamily.map(source,discovery,family,structuredClone(selected),classInchesPlaces,structuredClone(policy));
                 results.set(family,result);renderReview(result);renderVerify();
             }catch(error){msg.textContent=error.message;}
+        }
+        if(pipeMapping){
+            let heading;
+            renderPipeSetup(editor,selected,(visible,focus)=>{
+                parent.hidden=!visible;
+                if(visible){heading=renderPipeMapping(pipeMapping,selected,invalidate);if(focus)heading.focus();}
+            },invalidate);
+            editor.append(parent);
         }
         action.onclick=()=>{
             runReview();
@@ -1070,7 +1270,10 @@
         const tab=root.querySelector('[data-caps-family="'+family+'"]');
         if(!tab)return;
         if(tab.parentElement.tagName==='DETAILS')tab.parentElement.open=true;
-        activeFamily=family;openPage('caps');el('family-heading').focus();
+        activeFamily=family;
+        if(family==='pipe'&&(target==='[data-resolve="schedule"]'||tableNumber!=null))pipeStage='sources';
+        else if(family==='pipe'&&target==='[id="family-precision"]')pipeStage='mapping';
+        openPage('caps');el('family-heading').focus();
         if(target){
             const field=el('family-editor').querySelector(target);
             if(field){if(field.closest('details'))field.closest('details').open=true;field.focus();}

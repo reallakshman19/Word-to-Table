@@ -24,6 +24,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
       :[table(row('DN','Schedule'),row('15',['fitting-placeholder','reducing-placeholder'].includes(variant)?'&#8211;':'80'),
         row('20',['missing-schedule','fitting-missing-schedule'].includes(variant)?'':'40'),
         ...(variant==='branch-ranges'?[row('25',''),row('40','30'),row('50','30')]:[]))]),
+    ...(variant==='pipe-ambiguous-schedule'?[table(row('DN','Schedule'),row('15','140'),row('20','160'))]:[]),
     table(title('Pipe'),row('','','',''),row('PIPE','Pipe','DN 15','ASTM A106-B'),row('PIPE','Pipe','DN 20&#8209;25','ASTM A106&#8209;B')),
     table(title('Flanges'),row('','','',''),
      row('BLFL','Blind flange','DN 15&#8209;20','ASTM A182-F55'),
@@ -109,6 +110,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
    await p.locator('#family-convert').click();
    await p.locator('#family-next:enabled').waitFor();
    await p.locator('#family-next').click();
+   const continuePipe=p.getByRole('button',{name:'Continue to Pipe mapping'});
+   if(await continuePipe.count())await continuePipe.click();
    await p.getByLabel('Corrosion allowance in inches').selectOption('2');
    await p.getByRole('button',{name:'Review mapped rows'}).click();
    return p.locator('.family-review').innerText();
@@ -118,6 +121,25 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await p.getByRole('button',{name:'Download Pipe CSV',exact:true}).click();
   const csv=fs.readFileSync(await(await pending).path(),'utf8');
   assert.match(csv,/1234567001/);assert.match(csv,/1234560002/);assert.match(csv,/11000R1/);
+  const exactButton=name=>p.getByRole('button',{name,exact:true});
+  await exactButton('Back to Pipe sources').click();
+  await exactButton('Save Pipe source setup').click();
+  await exactButton('Change MESC / DN matrix').click();
+  await p.getByRole('searchbox',{name:'Search preserved Word tables'}).fill('Table 1');
+  assert.match(await p.getByRole('group',{name:'Choose MESC / DN matrix'}).innerText(),/Not recognized/);
+  assert.equal(await exactButton('Use Table 1').count(),0);
+  await exactButton('Close table picker').click();
+  await exactButton('Continue to Pipe mapping').click();
+  await p.getByText('Customize rows and DN columns for Table 6',{exact:true}).click();
+  await p.getByLabel('Last Word data row').fill('2');
+  await exactButton('Apply Pipe range').click();
+  assert.equal(await exactButton('Download Pipe CSV').count(),0);
+  await exactButton('Review mapped rows').click();
+  assert.match(await p.locator('.family-review').innerText(),/^1 exportable/);
+  assert.match(await p.locator('.family-review').innerText(),/2 matrix cells outside/);
+  const narrowed=p.waitForEvent('download');await exactButton('Download Pipe CSV').click();
+  const scopedCsv=fs.readFileSync(await(await narrowed).path(),'utf8');
+  assert.match(scopedCsv,/1234567001/);assert.doesNotMatch(scopedCsv,/1234560002/);
   const computed=await p.evaluate(async()=>{
     const x=WordPreservationUI.get(),s=await CapsExplicit.readSource(x.converted.html,x.report),d=CapsFamily.discover(s);
     const p=CapsFamily.map(s,d,'pipe',{matrixIds:d.matrices.pipe.map(t=>t.id),contextIds:d.contexts.map(t=>t.id),scheduleId:d.schedules[0].id},2);
@@ -129,6 +151,14 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
       wrongRev:CapsFamilyVerify.compare(p,ref('ASTM A106B','02'),'11000').matched};
   });
   assert.deepEqual(computed,{header:[5,5],good:[2,0,2],wrong:2,unapproved:0,wrongRev:0});
+  assert.match(await open('pipe-ambiguous-schedule'),/0 exportable/);
+  await exactButton('Back to Pipe sources').click();
+  await exactButton('Use saved Pipe setup').click();
+  assert.match(await p.getByRole('region',{name:'Choose Pipe sources'}).innerText(),/did not resolve dn \/ schedule uniquely.*No sources changed/);
+  await exactButton('Change DN / schedule').click();
+  await exactButton('Use Table 2').click();
+  await exactButton('Continue to Pipe mapping').click();await exactButton('Review mapped rows').click();
+  assert.match(await p.locator('.family-review').innerText(),/^2 exportable/);
   for(const variant of ['duplicate-dn','non-adjacent'])assert.match(await open(variant),/0 exportable/);
   assert.match(await open('bad-suffix'),/1 exportable .*1 to review/);
   assert.match(await open('missing-schedule'),/1 exportable .*1 to review/);
@@ -367,6 +397,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.match(colored,/<w:highlight w:val="green"\s*\/?/);
   assert.match(colored,/<w:highlight w:val="yellow"\s*\/?/);
   await p.locator('[data-family-page=caps]').click();
+  if(await exactButton('Continue to Pipe mapping').count())await exactButton('Continue to Pipe mapping').click();
   await p.getByLabel('Corrosion allowance in inches').selectOption('3');
   assert.equal(await p.getByRole('button',{name:'Download partial CSV'}).count(),0);
   await p.getByRole('button',{name:'Run all CAPS subtabs'}).click();

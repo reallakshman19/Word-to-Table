@@ -82,6 +82,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  });
  await p.locator('#fileInput').setInputFiles({name:'family-fixture.docx',mimeType:'application/octet-stream',buffer:Buffer.from(sample,'base64')});
  await p.locator('#family-convert').click();await p.locator('#family-next').click();
+   await p.getByRole('button',{name:'Continue to Pipe mapping'}).click();
  await p.getByText(/^CAPS export policy/).click();
  const lookup=p.getByLabel('Use built-in nominal bolt lengths (column Y)',{exact:true});
  assert.equal(await lookup.isChecked(),false);

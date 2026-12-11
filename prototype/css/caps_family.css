@@ -30,3 +30,12 @@
 #branch-schedule-form fieldset { margin-block:.55rem; min-width:0; }
 #branch-schedule-form label { display:inline-flex; align-items:center; flex-wrap:wrap; gap:.3rem; margin-inline-end:.8rem; }
 #branch-schedule-form input { max-width:100%; }
+
+.pipe-source-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:.65rem; }
+.pipe-source-cards details { margin-block:.3rem .55rem; }
+.pipe-source-setup button { margin:.2rem .45rem .2rem 0; }
+.pipe-source-setup summary { overflow-wrap:anywhere; cursor:pointer; }
+.pipe-table-options { max-height:26rem; overflow:auto; margin-block:.65rem; }
+.pipe-table-options > div { border-block-end:1px solid currentColor; padding:.45rem .3rem; }
+#family-editor .pipe-scope-fields label { display:inline-flex; flex-wrap:wrap; align-items:center; gap:.2rem; margin-inline-end:.6rem; }
+.pipe-scope-fields input[type="number"] { width:6rem; }
