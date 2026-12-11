@@ -28,7 +28,9 @@ const CapsFamilyVerify = (() => {
         const local=new Map(result.accepted.map(r=>[r.key,r]));
         const expected=new Map(), invalid=[], otherScope=[], otherScopeKinds={bolting:0,alternative:0}, unclassified=[];
         for(const row of reference.rows){
-            if(norm(row.cells[11])!==wanted)continue;
+            if(result.family==='lap'){
+                if(!CapsFamily.isLapItem(norm(row.cells[9]))||(norm(row.cells[11])&&norm(row.cells[11])!==wanted))continue;
+            }else if(norm(row.cells[11])!==wanted)continue;
             if(CapsFamily.isBoltFamily(result.family)&&CapsFamily.boltFamilyForTitle(norm(row.cells[10]))!==result.family)continue;
             if(result.family==='flanges'&&/^LAP JOINT FLANGE(?:\s|$)/i.test(norm(row.cells[9]))){otherScope.push(row.number);continue;}
             if(result.family==='misc'){
@@ -93,7 +95,7 @@ const CapsFamilyVerify = (() => {
                     unresolvedBoltLength.push({key:k,referenceRow:row.number,at:actual.at,lengthMm:actual.cells[23],reference:b});
                     return;
                 }
-                if(!a&&optional.has(i)){unresolvedOptional.set(headings[i],(unresolvedOptional.get(headings[i])||0)+1);return;}
+                if(!a&&(optional.has(i)||result.family==='lap'&&i===11)){unresolvedOptional.set(headings[i],(unresolvedOptional.get(headings[i])||0)+1);return;}
                 differences.push({field:headings[i],source:a,reference:b});
             });
             if(differences.length)conflicts.push({key:k,referenceRow:row.number,at:actual.at,differences});
