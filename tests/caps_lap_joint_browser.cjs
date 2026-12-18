@@ -36,6 +36,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await page.locator('#fileInput').setInputFiles(file);
   await page.locator('#family-convert').click();
   await page.locator('#family-next').click({timeout:60000});
+ if(!await page.locator('[data-family-page=caps]').isVisible())await page.locator('#family-advanced summary').click();
+ await page.locator('[data-family-page=caps]').click();
   await page.locator('[data-caps-family=lap]').click();
  }
  const editor=page.locator('#family-editor'), boxes=editor.locator('section.family-review');

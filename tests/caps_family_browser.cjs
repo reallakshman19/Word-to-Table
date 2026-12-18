@@ -82,6 +82,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  });
  await p.locator('#fileInput').setInputFiles({name:'family-fixture.docx',mimeType:'application/octet-stream',buffer:Buffer.from(sample,'base64')});
  await p.locator('#family-convert').click();await p.locator('#family-next').click();
+ if(!await p.locator('[data-family-page=caps]').isVisible())await p.locator('#family-advanced summary').click();
+ await p.locator('[data-family-page=caps]').click();
    await p.getByRole('button',{name:'Continue to Pipe mapping'}).click();
  await p.getByText(/^CAPS export policy/).click();
  const lookup=p.getByLabel('Use built-in nominal bolt lengths (column Y)',{exact:true});
@@ -418,7 +420,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  const overridden=await exportCoated();
  assert.match(overridden,/,"\u00bd",70,"3\u00bc",4,"0123498781",/);
  const batchAudit=async()=>{
-    await p.getByRole('button',{name:'Run all CAPS subtabs'}).click();
+    await p.getByRole('button',{name:'Run classic batch'}).click();
     const download=p.waitForEvent('download');
     await p.getByRole('button',{name:'Download batch audit'}).click();
     return JSON.parse(fs.readFileSync(await(await download).path(),'utf8'));

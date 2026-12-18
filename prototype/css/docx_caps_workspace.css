@@ -117,3 +117,30 @@
 
 #tab-docx-caps .conversion-step[hidden]{display:none}
 #tab-docx-caps #conversion-show-all{margin-top:.75rem}
+
+/* Keep the source rule and download together, before the scrollable row preview. */
+#tab-docx-caps #family-advanced summary{cursor:pointer;padding:.55rem .8rem;color:var(--text)}
+#tab-docx-caps #family-advanced button{margin:.3rem .55rem .45rem}
+#tab-docx-caps .conversion-steps{align-items:start}
+#tab-docx-caps .conversion-steps button[aria-current=step],
+#tab-docx-caps #family-next:not(:disabled),#tab-docx-caps #mesc-first-export:not(:disabled){
+    background:#24375b;border-color:#89afff;color:#f1f5ff;font-weight:600
+}
+#tab-docx-caps .mesc-run-settings{margin:.75rem 0;padding:.8rem;border:1px solid var(--border);border-radius:8px;background:var(--bg-surface)}
+#tab-docx-caps .mesc-settings-head,#tab-docx-caps .mesc-preview-controls,
+#tab-docx-caps .mesc-export-actions{display:flex;gap:.55rem;align-items:center;flex-wrap:wrap}
+#tab-docx-caps .mesc-settings-head{justify-content:space-between;margin-bottom:.6rem}
+#tab-docx-caps .mesc-settings-head h4,#tab-docx-caps .mesc-settings-fields p{margin:0}
+#tab-docx-caps .mesc-settings-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.75rem}
+#tab-docx-caps .mesc-settings-fields label[for]{display:block;margin-bottom:.25rem}
+#tab-docx-caps #mesc-precision-status{margin-top:.35rem}
+#tab-docx-caps #mesc-first-precision[aria-invalid=true]{outline:1px solid #f0bc71}
+#tab-docx-caps .mesc-export-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem 1rem;
+    margin:.75rem 0;padding:.65rem .8rem;border:1px solid var(--border);border-radius:8px;background:var(--bg-surface)}
+#tab-docx-caps #mesc-first-status{margin:0;flex:1 1 18rem}
+#tab-docx-caps #mesc-first-results{min-width:0}
+#tab-docx-caps #mesc-first-results .family-scroll{max-width:100%;overflow:auto}
+#tab-docx-caps #mesc-first-precision,#tab-docx-caps #mesc-first-query{font:inherit;border:1px solid var(--border);
+    padding:.4rem .5rem;border-radius:5px;background:var(--bg-elevated);color:var(--text);box-sizing:border-box}
+#tab-docx-caps #mesc-first-results table{width:100%;min-width:54rem}
+#tab-docx-caps #mesc-first-results th,#tab-docx-caps #mesc-first-results td{text-align:start;white-space:normal}

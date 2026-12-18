@@ -8,16 +8,17 @@
         '<button type="button" id="family-mode">Open advanced mapping</button></header>'+
         '<div id="family-workflow"><nav class="conversion-steps" aria-label="Family conversion steps">'+
         '<button type="button" data-family-page="source">1. DOCX → HTML</button>'+
-        '<button type="button" data-family-page="caps">2. HTML → CAPS</button>'+
+        '<button type="button" data-family-page="mesc">MESC-first (parallel)</button>'+
         '<button type="button" data-family-page="verify">3. Audit</button>'+
-        '<button type="button" data-family-page="mesc">MESC-first (parallel)</button></nav>'+
+        '<details id="family-advanced"><summary>Advanced</summary>'+
+        '<button type="button" data-family-page="caps">Classic HTML → CAPS</button></details></nav>'+
         '<section id="family-source" aria-label="DOCX to HTML"><h3>Review the source</h3>'+
         '<button type="button" id="family-open">Choose Word file</button> '+
         '<button type="button" id="family-convert">Convert to structured HTML</button> '+
-        '<button type="button" id="family-next" disabled>Continue to HTML → CAPS</button>'+
+        '<button type="button" id="family-next" disabled>Continue to MESC-first</button>'+
         '<p id="family-source-status" role="status"></p><div id="family-audit"></div></section>'+
         '<section id="family-caps" aria-label="HTML to CAPS" hidden>'+
-        '<div id="family-export-policy"></div><div class="family-batch"><button type="button" id="family-batch-run" disabled><span aria-hidden="true">&#9654; </span>Run all CAPS subtabs</button>'+
+        '<div id="family-export-policy"></div><div class="family-batch"><button type="button" id="family-batch-run" disabled><span aria-hidden="true">&#9654; </span>Run classic batch</button>'+
         '<p id="family-batch-status" role="status">Convert a Word document in Step 1 first.</p>'+
         '<div id="family-batch-results"></div></div>'+
         '<div class="family-grid"><nav aria-label="Component families" class="family-links">'+
@@ -35,16 +36,21 @@
         '<button type="button" data-caps-family="lap">2.7 Lap Joint Flanges</button></nav>'+
         '<div><h3 id="family-heading" tabindex="-1"></h3><div id="family-editor"></div></div></div></section>'+
         '<section id="family-mesc" aria-label="MESC-first conversion" hidden><h3>MESC-first conversion</h3>'+
-        '<p>The MESC matrix supplies the row and Word DN. Earlier Word tables supply the remaining fields. The existing conversion is unchanged.</p>'+
-        '<nav id="mesc-first-families" aria-label="MESC-first component families" class="pipeline-stages"></nav> '+
-        '<label>Find MESC or DN <input id="mesc-first-query" type="search"></label> '+
-        '<button type="button" id="mesc-first-setup">Review source and definition tables</button> '+
-        '<label id="mesc-first-range-option" hidden><input type="checkbox" id="mesc-first-range"> Expand run ranges from the selected Word DN table</label> '+
-        '<button type="button" id="mesc-first-batch-run" hidden>Review all families</button>'+
-        '<p id="mesc-first-status" role="status"></p><div id="mesc-first-results"></div>'+
-        '<button type="button" id="mesc-first-more" hidden>Show more rows</button> '+
-        '<button type="button" id="mesc-first-export" disabled>Download MESC-first CAPS CSV</button> '+
-        '<button type="button" id="mesc-first-audit" disabled>Download MESC-first audit</button></section>'+
+        '<p>Choose a family, confirm the Word-based export settings, then review and download qualified rows.</p>'+
+        '<nav id="mesc-first-families" aria-label="MESC-first component families" class="pipeline-stages"></nav>'+
+        '<section class="mesc-run-settings" id="mesc-run-settings" aria-labelledby="mesc-settings-heading" hidden>'+
+        '<div class="mesc-settings-head"><h4 id="mesc-settings-heading">Export settings</h4><span id="mesc-source-identity"></span></div>'+
+        '<div class="mesc-settings-fields"><div><label for="mesc-first-precision">CAPS inch precision (corrosion allowance)</label>'+
+        '<select id="mesc-first-precision" aria-describedby="mesc-precision-status"></select>'+
+        '<p id="mesc-precision-status"></p></div>'+
+        '<label id="mesc-first-range-option" hidden><input type="checkbox" id="mesc-first-range"> Expand run ranges from the selected Word DN table</label></div></section>'+
+        '<div class="mesc-preview-controls"><label>Find MESC or DN <input id="mesc-first-query" type="search"></label>'+
+        '<button type="button" id="mesc-first-setup">Review source and definition tables</button>'+
+        '<button type="button" id="mesc-first-batch-run" hidden>Review all families</button></div>'+
+        '<div class="mesc-export-bar"><p id="mesc-first-status" role="status"></p><div class="mesc-export-actions">'+
+        '<button type="button" id="mesc-first-export" disabled>Download MESC-first CAPS CSV</button>'+
+        '<button type="button" id="mesc-first-audit" disabled>Download MESC-first audit</button></div></div>'+
+        '<div id="mesc-first-results"></div><button type="button" id="mesc-first-more" hidden>Show more rows</button></section>'+
         '<section id="family-verify" aria-label="Audit DOCX to CAPS" hidden><h3>Audit DOCX to CAPS</h3>'+
         '<p id="pipeline-context" role="status"></p>'+
         '<nav aria-label="Audit stages" class="pipeline-stages">'+
@@ -116,7 +122,42 @@
         if(!source){openPage('source');return;}
         activeFamily=mescFamily;openPage('caps');el('family-heading').focus();
     };
-    const mescRange=el('mesc-first-range');
+    const mescRange=el('mesc-first-range'), mescPrecision=el('mesc-first-precision');
+    let precisionSource=null;
+    function syncMescSettings(){
+        el('mesc-run-settings').hidden=!source;
+        mescPrecision.disabled=!source;
+        if(!source){
+            precisionSource=null;mescPrecision.replaceChildren();
+            el('mesc-source-identity').textContent='';el('mesc-precision-status').textContent='';
+            mescPrecision.removeAttribute('aria-invalid');return;
+        }
+        if(precisionSource!==source){
+            precisionSource=source;
+            const opt=(value,label)=>{const n=make('option',label);n.value=value;return n;};
+            mescPrecision.replaceChildren(opt('','Exact only (no rounding)'),...CapsFamily.inchPrecisions.map(x=>{
+                const d=CapsFamily.corrosionDecision(source,x);
+                return opt(String(x),x+' decimal '+(x===1?'place':'places')+
+                    (d.status==='resolved'?' ('+d.outputInches.toFixed(x)+' in)':''));
+            }));
+        }
+        mescPrecision.value=classInchesPlaces??'';
+        const {classId,classRevision}=source.classIdentity??{};
+        el('mesc-source-identity').textContent=classId?'Class '+classId+' · Rev '+classRevision:'Class or revision not established';
+        const d=CapsFamily.corrosionDecision(source,classInchesPlaces), needs=d.status==='precision-required';
+        mescPrecision.setAttribute('aria-invalid',String(needs));
+        const status=el('mesc-precision-status');
+        status.textContent=(needs?'Word: '+d.sourceMm+' mm. Select inch precision to export.':
+            d.status==='resolved'?'Word: '+d.sourceMm+' mm → CAPS: '+(classInchesPlaces===null?d.outputInches:
+                d.outputInches.toFixed(classInchesPlaces))+' in ('+(classInchesPlaces===null?'exact':classInchesPlaces+' decimals')+').':
+            'Word does not state one corrosion allowance.')+' Applies to all families in this loaded class.';
+    }
+    mescPrecision.onchange=()=>{
+        const next=mescPrecision.value===''?null:+mescPrecision.value;
+        if(next===classInchesPlaces)return;
+        classInchesPlaces=next;results.clear();outputs.clear();previousBatch=null;branchReview=null;
+        invalidateBatch();renderVerify();renderMescFirst();
+    };
     mescRange.onchange=()=>renderMescFirst();
     el('mesc-first-batch-run').onclick=()=>{
         if(!source||mescFamily!=='all')return;
@@ -149,9 +190,10 @@
     function paintMescFirst(){
         const status=el('mesc-first-status'), host=el('mesc-first-results'), csv=el('mesc-first-export'), audit=el('mesc-first-audit');
         const more=el('mesc-first-more'), view=mescView;
+        syncMescSettings();
         host.replaceChildren();csv.disabled=true;audit.disabled=true;more.hidden=true;
         el('mesc-first-batch-run').hidden=mescFamily!=='all';el('mesc-first-batch-run').disabled=!source;
-        el('mesc-first-setup').hidden=mescFamily==='all';
+        el('mesc-first-setup').hidden=!source||mescFamily==='all';
         el('mesc-first-range-option').hidden=!source||!['reducing','all'].includes(mescFamily);
         if(!view||view.source!==source){
             status.textContent=source&&mescFamily==='all'?'Review all families to check the current selections together.':
@@ -169,10 +211,10 @@
         const grouped=result.rows.some(r=>r.lapUses);
         const physicalCount=expanded?new Set(result.rows.map(r=>JSON.stringify([r.at.table,r.at.row,r.at.column]))).size:
             result.rows.reduce((n,r)=>n+(r.lapUses?.length??1),0);
-        status.textContent=physicalCount+' populated MESC cells · '+(expanded?result.rows.length+' run/branch rows · ':grouped?result.rows.length+' catalogue rows · ':'')+
-            result.accepted.length+' ready · '+held+' held.'+
-            (result.notes.length?' '+result.notes.length+' source-scope issues.':'')+
-            ' Showing '+Math.min(mescLimit,shown.length)+' of '+shown.length+'. Search only filters the preview.';
+        status.replaceChildren(make('strong',result.accepted.length+' ready · '+held+' held'),
+            ' · '+physicalCount+' populated MESC cells'+(expanded?' · '+result.rows.length+' run/branch rows':grouped?' · '+result.rows.length+' catalogue rows':'')+
+            '.'+(result.notes.length?' '+result.notes.length+' source-scope issues.':'')+
+            ' Showing '+Math.min(mescLimit,shown.length)+' of '+shown.length+'. Search only filters the preview.');
         if(result.notes.length){
             const notices=make('details'),list=make('ul');notices.append(make('summary','Source-scope issues'),list);
             for(const note of result.notes)list.append(make('li',note));
@@ -279,7 +321,7 @@
         for(const b of root.querySelectorAll('[data-family-page]')){
             if(b.dataset.familyPage===page)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
         }
-        if(page==='caps')renderEditor();
+        if(page==='caps'){el('family-advanced').open=true;renderEditor();}
         if(page==='verify')renderVerify();
         if(page==='mesc')renderMescFirst();
     }
@@ -287,7 +329,7 @@
     for(const b of root.querySelectorAll('[data-caps-family]'))b.onclick=()=>{activeFamily=b.dataset.capsFamily;renderEditor();el('family-heading').focus();};
     openPage('source');
     el('family-open').onclick=()=>el('fileInput').click();
-    el('family-next').onclick=()=>openPage('caps');
+    el('family-next').onclick=()=>{openPage('mesc');el('mesc-first-precision').focus();};
     function clearSource(){
         ++conversionNonce;++referenceNonce;sourceStages.clear();
         mescRange.checked=false;
