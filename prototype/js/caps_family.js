@@ -653,6 +653,87 @@ const CapsFamily = (() => {
             classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,selection:{...selection,inchesPlaces},profile:policyVersion,exportPolicy:policy};
     }
 
+    // MESC-first and the established mapper share the same lexical rule.
+    function wideMesc(stemRaw,suffix,dialect){
+        const stem=dialect&&/^\d{6} \d$/.test(stemRaw)?stemRaw.replace(' ',''):stemRaw;
+        const split=dialect===splitValveDialect||dialect===splitMiscDialect;
+        const ok=split?/^\d{6}$/.test(stemRaw)&&/^\d{4}$/.test(suffix):
+            /^\d{1,9}$/.test(stem)&&/^\d+$/.test(suffix)&&stem.length+suffix.length===10;
+        return ok?stem+suffix:null;
+    }
+    const mescFirstFamilies=Object.freeze(['pipe','flanges','fittings','valves','misc']);
+    const physicalMescKey=at=>JSON.stringify([at?.section??null,at?.table,at?.row,at?.column,at?.dn]);
+    // Enumerate the Word MESC position and size before reading any definition.
+    function mescBasis(discovery,family,selection){
+        if(!mescFirstFamilies.includes(family))return {supported:false,rows:[],notes:[]};
+        const rows=[],notes=[];
+        for(const m of discovery.matrices[family].filter(x=>x.kind==='wide'&&inScope(family,x.section)&&selection.matrixIds.includes(x.id))){
+            const grid=discovery.tables.get(m.id);
+            const header=m.headerId?discovery.tables.get(m.headerId)?.[1]:grid?.[1], start=m.start??2;
+            if(!grid||!header){notes.push('Word table '+m.number+' has no readable DN header.');continue;}
+            const scopeName=sourceScopes[family],scope=scopeName?selection[scopeName+'Scope']?.[m.id]:null;
+            if(scope&&(!Number.isInteger(scope.first)||!Number.isInteger(scope.last)||scope.first<start+1||
+                scope.first>scope.last||scope.last>grid.length||!Array.isArray(scope.dns)||!scope.dns.length||
+                scope.dns.some(d=>!m.dns.map(String).includes(d)))){
+                notes.push('Word table '+m.number+' has an invalid saved source scope.');
+                continue;
+            }
+            for(const [i,row] of grid.slice(start).entries()){
+                const rowNumber=start+i+1;
+                if(scope&&(rowNumber<scope.first||rowNumber>scope.last))continue;
+                if(row.length!==m.dns.length+2){notes.push('Word table '+m.number+' row '+rowNumber+' does not match the DN header width.');continue;}
+                const stem=val(row,1);
+                for(const [j,rawDn] of m.dns.entries()){
+                    const d=String(rawDn), col=j+2, suffix=val(row,col);
+                    if(!suffix||suffix==='-'||(scope&&!scope.dns.includes(d))||
+                        (family==='valves'&&selection.valveDn!=null&&String(selection.valveDn)!==d))continue;
+                    const mesc=wideMesc(stem,suffix,m.dialect), at={table:m.number,row:rowNumber,column:col+1,section:m.section,dn:dn(d)?+d:null};
+                    const evidence={stem:cell(row,1)?.fact??null,mesc:cell(row,col)?.fact??null,size:cell(header,col)?.fact??null};
+                    const reason=!mesc?'This MESC is not supported by the numeric CAPS layout.':
+                        !dn(d)||!Object.hasOwn(npsByDn,d)?'Word DN has no supported CAPS size.':
+                        Object.values(evidence).some(f=>!f?.id)?'The source MESC or size lacks an exact Word location.':null;
+                    rows.push({mesc,wordCode:mesc??[stem,suffix].filter(Boolean).join(' '),at,evidence,
+                        nps:dn(d)?npsByDn[d]??null:null,description:val(row,0),status:reason?'held':'candidate',reason});
+                }
+            }
+        }
+        return {supported:true,rows,notes};
+    }
+    // A resolved row can fill only the same physical Word cell, MESC and size.
+    // Existing family qualification still decides every field and export status.
+    function mescFirst(source,discovery,family,selection,inchesPlaces,settings){
+        const basis=mescBasis(discovery,family,selection), accepted=[],counts=new Map(),resolved=new Map(),issues=new Map();
+        let classIssues=[],error=null;
+        if(!basis.supported)return {...basis,columns,accepted};
+        for(const row of basis.rows)if(row.status==='candidate'){
+            const k=JSON.stringify([row.mesc,row.at.dn]);
+            counts.set(k,(counts.get(k)??0)+1);
+        }
+        if(counts.size)try{
+            const result=map(source,discovery,family,selection,inchesPlaces,settings);
+            classIssues=result.issues.filter(x=>x.scope==='class').map(x=>x.reason);
+            for(const x of result.issues)if(x.row!=null)issues.set(physicalMescKey(x),x.reason);
+            for(const x of result.accepted){
+                const k=physicalMescKey(x.at), list=resolved.get(k)??[];
+                list.push(x);resolved.set(k,list);
+            }
+        }catch(e){error=e.message;}
+        const rows=basis.rows.map(row=>{
+            if(row.status!=='candidate')return row;
+            const k=JSON.stringify([row.mesc,row.at.dn]), at=physicalMescKey(row.at);
+            if(counts.get(k)!==1)return {...row,status:'held',reason:'More than one selected Word position has this MESC and DN.'};
+            const options=(resolved.get(at)??[]).filter(x=>String(x.cells[26])===row.mesc&&Number(x.cells[12])===row.at.dn&&
+                x.derived?.suffix?.id===row.evidence.mesc.id&&x.derived?.stem?.id===row.evidence.stem.id&&
+                x.fields?.find(f=>f.index===12)?.sources?.some(s=>s.id===row.evidence.size.id));
+            const match=options.length===1?options[0]:null;
+            if(!match||match.fields.some(f=>f.basis==='unresolved'))return {...row,status:'held',
+                reason:issues.get(at)??error??(classIssues.join(' ')||'No uniquely qualified CAPS row from the selected earlier Word tables.')};
+            accepted.push(match);
+            return {...row,status:'ready',fields:match.fields,cells:match.cells,context:match.context};
+        });
+        return {...basis,rows,columns,accepted};
+    }
+
     function map(source, discovery, family, selection, inchesPlaces, settings) {
         const policy=exportPolicy(settings);
         if(family==='lap')return mapLap(source,discovery,selection,inchesPlaces,policy);
@@ -983,7 +1064,6 @@ const CapsFamily = (() => {
                     if(!bundleExcluded)issues.push({table:m.number,row:i+start+1,reason:'Matrix row width differs from its header.'});continue;
                 }
                 const description=val(row,0), stemRaw=val(row,1), wide=m.kind==='wide';
-                const stem=m.dialect&&/^\d{6} \d$/.test(stemRaw)?stemRaw.replace(' ',''):stemRaw;
                 for(const [j,d] of (wide?m.dns:m.components).entries()){
                     const col=j+(wide?2:m.first), code=val(row,col), codeFact=cell(row,col)?.fact;
                     const at={table:m.number,row:i+start+1,column:col+1,section:m.section};
@@ -1011,19 +1091,18 @@ const CapsFamily = (() => {
                                 reason:'Source valve has an alphanumeric identifier. The numeric CAPS export does not support it.'});
                             continue;
                         }
-                        const codeMatches=splitValve||splitMisc?/^\d{6}$/.test(stemRaw)&&/^\d{4}$/.test(code):
-                            /^\d{1,9}$/.test(stem)&&/^\d+$/.test(code)&&stem.length+code.length===10;
+                        const mesc=wideMesc(stemRaw,code,m.dialect);
                         if(valveExcluded){
                             // Keep the precise source coordinate even when the whole bundle is excluded.
                             if(code)excluded.push({...at,code:'valve-user-scope',source:codeFact??null,
-                                mesc:codeMatches?stem+code:null,reason:bundleExcluded?
+                                mesc,reason:bundleExcluded?
                                     'Outside the selected Valve source bundles.':'Outside the selected Valve export DN.'});
                             continue;
                         }
-                        if(!description||!codeMatches){
+                        if(!description||!mesc){
                             issue('No exact ten-digit MESC from preserved stem and suffix.');continue;
                         }
-                        emit({m,at,d,mesc:stem+code,matching,
+                        emit({m,at,d,mesc,matching,
                             codeFact,descriptionFact:cell(row,0)?.fact,runFact:cell(dnHeader,col)?.fact,
                             derivation:{stem:cell(row,1)?.fact,suffix:codeFact,...(m.dialect?{dialect:m.dialect,
                                 dnHeaderTable:m.headerTable,dnHeader:cell(dnHeader,col)?.fact,
@@ -1202,5 +1281,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {families,columns,discover,map,exportPolicy,draftExport,valveBundles,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {families,columns,discover,map,mescFirst,mescBasis,mescFirstFamilies,exportPolicy,draftExport,valveBundles,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

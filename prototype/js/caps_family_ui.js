@@ -9,7 +9,8 @@
         '<div id="family-workflow"><nav class="conversion-steps" aria-label="Family conversion steps">'+
         '<button type="button" data-family-page="source">1. DOCX → HTML</button>'+
         '<button type="button" data-family-page="caps">2. HTML → CAPS</button>'+
-        '<button type="button" data-family-page="verify">3. Audit</button></nav>'+
+        '<button type="button" data-family-page="verify">3. Audit</button>'+
+        '<button type="button" data-family-page="mesc">MESC-first (parallel)</button></nav>'+
         '<section id="family-source" aria-label="DOCX to HTML"><h3>Review the source</h3>'+
         '<button type="button" id="family-open">Choose Word file</button> '+
         '<button type="button" id="family-convert">Convert to structured HTML</button> '+
@@ -33,6 +34,15 @@
         '<button type="button" data-caps-family="standard">2.6.2 Standard boltsets</button></details>'+
         '<button type="button" data-caps-family="lap">2.7 Lap Joint Flanges</button></nav>'+
         '<div><h3 id="family-heading" tabindex="-1"></h3><div id="family-editor"></div></div></div></section>'+
+        '<section id="family-mesc" aria-label="MESC-first conversion" hidden><h3>MESC-first conversion</h3>'+
+        '<p>The MESC matrix supplies the row and Word DN. Earlier Word tables supply the remaining fields. The existing conversion is unchanged.</p>'+
+        '<nav id="mesc-first-families" aria-label="MESC-first component families" class="pipeline-stages"></nav> '+
+        '<label>Find MESC or DN <input id="mesc-first-query" type="search"></label> '+
+        '<button type="button" id="mesc-first-setup">Review source and definition tables</button>'+
+        '<p id="mesc-first-status" role="status"></p><div id="mesc-first-results"></div>'+
+        '<button type="button" id="mesc-first-more" hidden>Show more rows</button> '+
+        '<button type="button" id="mesc-first-export" disabled>Download MESC-first CAPS CSV</button> '+
+        '<button type="button" id="mesc-first-audit" disabled>Download MESC-first audit</button></section>'+
         '<section id="family-verify" aria-label="Audit DOCX to CAPS" hidden><h3>Audit DOCX to CAPS</h3>'+
         '<p id="pipeline-context" role="status"></p>'+
         '<nav aria-label="Audit stages" class="pipeline-stages">'+
@@ -69,6 +79,7 @@
     const auditHome=document.createComment('Source audit home');
     const audit=el('conversion-source-slot');
     audit.before(auditHome);
+
     function showLegacy(on){
         legacy.hidden=!on;el('family-workflow').hidden=on;
         el('family-mode').textContent=on?'Open family conversion':'Open advanced mapping';
@@ -87,13 +98,99 @@
         const n=document.createElement(tag);if(text!=null)n.textContent=text;
         return n;
     };
+    let mescView=null,mescLimit=75;
+    let mescFamily='pipe';
+    const mescTabs=el('mesc-first-families'),mescQuery=el('mesc-first-query');
+    for(const [family,details] of Object.entries(CapsFamily.families)){
+        const tab=make('button',details.title);
+        tab.type='button';tab.dataset.mescFamily=family;
+        tab.setAttribute('aria-pressed',String(family===mescFamily));
+        tab.onclick=()=>{mescFamily=family;mescQuery.value='';renderMescFirst();};
+        mescTabs.append(tab);
+    }
+    mescQuery.oninput=()=>{mescLimit=75;paintMescFirst();};
+    el('mesc-first-more').onclick=()=>{mescLimit+=75;paintMescFirst();};
+    el('mesc-first-setup').onclick=()=>{
+        if(!source){openPage('source');return;}
+        activeFamily=mescFamily;openPage('caps');el('family-heading').focus();
+    };
+    function renderMescFirst(){
+        const family=mescFamily;
+        for(const tab of mescTabs.querySelectorAll('button'))tab.setAttribute('aria-pressed',String(tab.dataset.mescFamily===family));
+        mescLimit=75;
+        if(!source)mescView=null;
+        else{
+            const selection=structuredClone(selections.get(family)??initial(family)), exportPolicy=structuredClone(policy);
+            const inputs={selection,exportPolicy,inchesPlaces:classInchesPlaces};
+            mescView={source,family,inputs,result:CapsFamily.mescFirst(source,discovery,family,selection,classInchesPlaces,exportPolicy)};
+        }
+        paintMescFirst();
+    }
+    function paintMescFirst(){
+        const status=el('mesc-first-status'), host=el('mesc-first-results'), csv=el('mesc-first-export'), audit=el('mesc-first-audit');
+        const more=el('mesc-first-more'), view=mescView;
+        host.replaceChildren();csv.disabled=true;audit.disabled=true;more.hidden=true;
+        if(!view||view.source!==source){status.textContent='Load and convert Word in Step 1 to read its MESC tables.';return;}
+        const {result,family}=view;
+        if(!result.supported){status.textContent='This family needs a different MESC table layout. Use the existing family converter for now.';return;}
+        const held=result.rows.length-result.accepted.length;
+        const partial=held>0||result.notes.length>0;
+        const query=mescQuery.value.trim().toLowerCase(),shown=result.rows.filter(r=>!query||
+            r.wordCode.toLowerCase().includes(query)||String(r.at.dn)===query||r.description.toLowerCase().includes(query));
+        status.textContent=result.rows.length+' populated MESC cells · '+result.accepted.length+' ready · '+held+' held.'+
+            (result.notes.length?' '+result.notes.length+' source-scope issues.':'')+
+            ' Showing '+Math.min(mescLimit,shown.length)+' of '+shown.length+'. Search only filters the preview.';
+        if(result.notes.length){
+            const notices=make('details'),list=make('ul');notices.append(make('summary','Source-scope issues'),list);
+            for(const note of result.notes)list.append(make('li',note));
+            host.append(notices);
+        }
+        if(shown.length){
+            const table=make('table'), headers=make('tr'), body=make('tbody');
+            for(const title of ['MESC in Word','DN','NPS','Description','Earlier Word definition','Result','MESC source']){
+                const h=make('th',title);h.scope='col';headers.append(h);
+            }
+            const head=make('thead');head.append(headers);table.append(head,body);
+            for(const r of shown.slice(0,mescLimit)){
+                const tr=make('tr'), src=make('td','Table '+r.at.table+' / row '+r.at.row+' / col '+r.at.column+' ');
+                wordLink(src,r.evidence.mesc,'Open source');
+                tr.append(make('td',r.wordCode),make('td',r.at.dn??'—'),make('td',r.nps??'—'),
+                    make('td',r.cells?.[9]??r.description),make('td',r.context?'Table '+r.context.table+' / row '+r.context.row:'—'),
+                    make('td',r.status==='ready'?'Ready':r.reason),src);
+                body.append(tr);
+            }
+            const scroll=make('div');scroll.className='family-scroll';scroll.append(table);host.append(scroll);
+        }
+        more.hidden=shown.length<=mescLimit;
+        csv.textContent=partial?'Download partial MESC-first CAPS CSV':'Download MESC-first CAPS CSV';
+        csv.disabled=!result.accepted.length;
+        const stem=[source.classIdentity?.classId,source.classIdentity?.classRevision,family,'MESC-first'].filter(Boolean).join('-');
+        csv.onclick=async()=>{
+            if(mescView!==view||source!==view.source||!result.accepted.length)return;
+            try{
+                const data=CapsTypedExport.csv({columns:result.columns,accepted:result.accepted}), sha256=await XYInventory.hash(data);
+                if(mescView!==view||source!==view.source)return;
+                const name=stem+(partial?'-partial':'')+'.csv';
+                download(name,data,'text/csv;charset=utf-8');
+                view.downloaded={name,sha256,rows:result.accepted.length,partial};
+                status.textContent='Downloaded '+result.accepted.length+' qualified rows. '+held+' held rows were not exported.';
+            }catch(error){if(mescView===view)status.textContent=error.message;}
+        };
+        audit.disabled=false;
+        audit.onclick=()=>{
+            if(mescView!==view||source!==view.source)return;
+            download(stem+'-audit.json',JSON.stringify({schema:'caps-mesc-first/v1',family,wordSha:source.revision,
+                htmlSha:source.htmlSha256,inputs:view.inputs,rows:result.rows,notes:result.notes,download:view.downloaded??null},null,2),'application/json');
+        };
+    }
     function openPage(page){
-        for(const id of ['source','caps','verify'])el('family-'+id).hidden=id!==page;
+        for(const id of ['source','caps','verify','mesc'])el('family-'+id).hidden=id!==page;
         for(const b of root.querySelectorAll('[data-family-page]')){
             if(b.dataset.familyPage===page)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
         }
         if(page==='caps')renderEditor();
         if(page==='verify')renderVerify();
+        if(page==='mesc')renderMescFirst();
     }
     for(const b of root.querySelectorAll('[data-family-page]'))b.onclick=()=>openPage(b.dataset.familyPage);
     for(const b of root.querySelectorAll('[data-caps-family]'))b.onclick=()=>{activeFamily=b.dataset.capsFamily;renderEditor();el('family-heading').focus();};
@@ -105,6 +202,7 @@
         source=currentRun=discovery=reference=null;pipelineAdmissionError=null;classInchesPlaces=null;classBoltLengths={};policy=CapsFamily.exportPolicy();selections=new Map();results=new Map();outputs=new Map();
         el('family-reference').value='';el('family-reference-status').textContent='';el('family-reference-class').replaceChildren();
         el('family-next').disabled=true;invalidateBatch();renderEditor();renderVerify();
+        if(!el('family-mesc').hidden)renderMescFirst();
         el('family-source-status').textContent=WordPreservationUI.selected()?.name||'Choose a DOCX to begin.';
     }
     document.addEventListener('word-preservation-invalidated',clearSource);
