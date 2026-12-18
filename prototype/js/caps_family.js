@@ -661,7 +661,7 @@ const CapsFamily = (() => {
             /^\d{1,9}$/.test(stem)&&/^\d+$/.test(suffix)&&stem.length+suffix.length===10;
         return ok?stem+suffix:null;
     }
-    const mescFirstFamilies=Object.freeze(['pipe','flanges','fittings','valves','misc','reducing','coated','standard']);
+    const mescFirstFamilies=Object.freeze(['pipe','flanges','fittings','valves','misc','reducing','coated','standard','thermowell','lap']);
     const physicalMescKey=at=>JSON.stringify([at?.section??null,at?.table,at?.row,at?.column,at?.dn,at?.branchDn??null]);
     // Enumerate the Word MESC position and size before reading any definition.
     function specialMescBasis(discovery,family,selection){
@@ -684,6 +684,18 @@ const CapsFamily = (() => {
                     add(mesc,at,evidence,m.title,{kind:'bolt',variant:m.title,nps:npsByDn[pipe]??null,
                         count:val(row,1),boltDiameter:val(row,2),lengthMm:val(row,4)},
                         !validBoltRow(row)||!Object.hasOwn(npsByDn,pipe)?'The Word bolt row has an unsupported size or incomplete dimensions.':null);
+                }
+                continue;
+            }
+            if(family==='thermowell'&&m.kind==='thermowell'){
+                for(const [i,row] of grid.slice(m.start).entries()){
+                    const length=val(row,0),mesc=val(row,1),d=+m.size;
+                    const at={table:m.number,row:m.start+i+1,column:2,section:m.section,dn:Number.isSafeInteger(d)&&d>0?d:null};
+                    const evidence={mesc:cell(row,1)?.fact??null,size:m.titleFact??null,length:cell(row,0)?.fact??null};
+                    const valid=row.length===2&&dn(length)&&Object.hasOwn(npsByDn,d)&&
+                        (m.length==null||Number(m.length)===Number(length));
+                    add(mesc,at,evidence,m.title,{kind:'thermowell',variant:m.title,nps:npsByDn[d]??null,lengthMm:dn(length)?+length:null},
+                        valid?null:'Word thermowell length or nominal size conflicts with the source header.');
                 }
                 continue;
             }
@@ -718,31 +730,61 @@ const CapsFamily = (() => {
                 }
             }
         }
-        if(family==='standard')for(const g of discovery.instrumentBolts??[])for(const u of g.uses??[])
-            add(g.mesc,{table:u.table,row:u.row,column:3,dn:dn(g.dn)?+g.dn:null},
-                {mesc:u.codeFact??null,size:u.headingFact??null},u.heading,{kind:'instrument-bolt',variant:u.heading,nps:npsByDn[g.dn]??null},
-                'Instrument assembly boltset requires its separate reviewed mapping; not included in this CSV.');
+        if(family==='lap')for(const g of discovery.lapCandidates??[])for(const u of g.uses??[]){
+            const choice=selection.lapInputs?.[g.key];
+            const own=dn(u.dn)?u.dn:null, heading=dn(u.headerDn)?u.headerDn:null;
+            const confirmed=!own&&choice?.mode==='header'&&choice.dn===heading&&g.suggestedDn===heading&&!g.sourceDn;
+            const d=own??(confirmed?heading:null), suggestion=d?null:heading;
+            const at={table:u.table,row:u.row,column:u.column,dn:d?+d:null};
+            const evidence={mesc:u.codeFact??null,size:own?u.dnFact??null:u.headingFact??null};
+            const problem=g.uses.length!==1?'Multiple Word uses share this lap-joint mapping; review them separately.':
+                !d?'No explicit flange DN on this Word assembly row and no confirmed Word heading size.':
+                !Object.hasOwn(npsByDn,d)?'Word flange DN is not supported by CAPS.':null;
+            add(g.mesc??u.code,at,evidence,u.name,{kind:'lap',variant:u.heading,requestedDn:suggestion,
+                sizeMode:own?'word':confirmed?'confirmed-word-heading':null,nps:d?npsByDn[d]??null:null},problem);
+        }
+        if(family==='standard')for(const g of discovery.instrumentBolts??[])for(const u of g.uses??[]){
+            const choice=selection.instrumentInputs?.[g.key];
+            const d=dn(g.dn)?g.dn:null;
+            const reason=g.uses.length!==1||u.ambiguous?'Multiple or ambiguous instrument assembly uses; review them separately.':
+                !d||!Object.hasOwn(npsByDn,d)?'The instrument heading DN is not supported by CAPS.':
+                !choice?.confirmed?'Confirm the instrument assembly dimensions and material in the existing Standard Boltsets controls.':
+                choice.dn!==d?'The confirmed pipe DN differs from this Word assembly heading.':null;
+            add(g.mesc,{table:u.table,row:u.row,column:3,dn:d?+d:null},
+                {mesc:u.codeFact??null,size:u.headingFact??null,count:u.countFact??null},u.heading,
+                {kind:'instrument-bolt',variant:u.heading,nps:d?npsByDn[d]??null:null,count:u.count},reason);
+        }
         return {supported:true,rows,notes};
     }
     function mescUseKey(row){
         if(row.kind==='bolt')return boltKey(row.family,row.variant,row.at.dn,row.mesc);
         if(row.kind==='reducing')return JSON.stringify([row.component,row.at.dn,row.at.branchDn,row.mesc]);
+        if(row.kind==='thermowell')return JSON.stringify([row.mesc,row.at.dn,row.lengthMm]);
+        if(row.kind==='instrument-bolt'||row.kind==='lap')return JSON.stringify([row.kind,row.variant,row.at.dn,row.mesc]);
         return JSON.stringify([row.mesc,row.at.dn]);
     }
     const fieldHas=(row,index,fact)=>!!fact?.id&&row.fields?.find(f=>f.index===index)?.sources?.some(s=>s.id===fact.id);
     function sameMescSeed(result,row,family){
         if(String(result.cells[26])!==row.mesc)return false;
+        if(row.kind==='instrument-bolt')return result.derived?.instrument===true&&
+            result.derived.assemblyUses?.length===1&&Number(result.cells[20])===row.at.dn&&
+            Number(result.cells[25])===Number(row.count)&&fieldHas(result,26,row.evidence.mesc)&&
+            fieldHas(result,20,row.evidence.size)&&fieldHas(result,25,row.evidence.count);
         if(row.kind==='bolt')return result.key===boltKey(family,row.variant,row.at.dn,row.mesc)&&
             Number(result.cells[20])===row.at.dn&&result.cells[10]===row.variant&&
             fieldHas(result,26,row.evidence.mesc)&&fieldHas(result,20,row.evidence.size)&&fieldHas(result,10,row.evidence.title);
         if(Number(result.cells[12])!==row.at.dn||!fieldHas(result,12,row.evidence.size))return false;
+        if(row.kind==='lap')return result.derived?.lapEvidence?.length===1&&
+            result.derived?.flangeDn?.mode===(row.sizeMode==='word'?'word':'header')&&fieldHas(result,26,row.evidence.mesc);
+        if(row.kind==='thermowell')return Number(result.derived?.stemLengthMm)===row.lengthMm&&
+            fieldHas(result,26,row.evidence.mesc)&&result.derived?.stemLength?.id===row.evidence.length.id;
         if(row.kind==='reducing')return Number(result.cells[14])===row.at.branchDn&&
             fieldHas(result,26,row.evidence.mesc)&&fieldHas(result,14,row.evidence.branch);
         return result.derived?.suffix?.id===row.evidence.mesc.id&&result.derived?.stem?.id===row.evidence.stem.id;
     }
     function mescBasis(discovery,family,selection){
         if(!mescFirstFamilies.includes(family))return {supported:false,rows:[],notes:[]};
-        if(family==='reducing'||isBoltFamily(family))return specialMescBasis(discovery,family,selection);
+        if(['reducing','thermowell','lap'].includes(family)||isBoltFamily(family))return specialMescBasis(discovery,family,selection);
         const rows=[],notes=[];
         for(const m of discovery.matrices[family].filter(x=>x.kind==='wide'&&inScope(family,x.section)&&selection.matrixIds.includes(x.id))){
             const grid=discovery.tables.get(m.id);
@@ -793,7 +835,8 @@ const CapsFamily = (() => {
             classIssues=result.issues.filter(x=>x.scope==='class').map(x=>x.reason);
             for(const x of result.issues)if(x.row!=null)issues.set(physicalMescKey(x),x.reason);
             for(const x of result.accepted){
-                const k=physicalMescKey(x.at), list=resolved.get(k)??[];
+                const position=family==='lap'?{...x.at,dn:Number(x.cells[12])}:x.at;
+                const k=physicalMescKey(position), list=resolved.get(k)??[];
                 list.push(x);resolved.set(k,list);
             }
         }catch(e){error=e.message;}
@@ -801,7 +844,8 @@ const CapsFamily = (() => {
             if(row.status!=='candidate')return row;
             const k=mescUseKey({...row,family}), at=physicalMescKey(row.at);
             if(counts.get(k)!==1)return {...row,status:'held',reason:'More than one selected Word position has this MESC and the same component/use and size.'};
-            const options=(resolved.get(at)??[]).filter(x=>sameMescSeed(x,row,family));
+            const options=(resolved.get(at)??[]).filter(x=>sameMescSeed(x,row,family)&&
+                (family!=='lap'||x.cells[5]===source.classIdentity?.classRevision));
             const match=options.length===1?options[0]:null;
             const missing=match?.fields.find(f=>f.basis==='unresolved');
             if(!match||missing)return {...row,status:'held',

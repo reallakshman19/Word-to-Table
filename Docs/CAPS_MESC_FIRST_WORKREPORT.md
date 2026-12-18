@@ -18,8 +18,16 @@ This is a separate entry point under **Docx to CAPS conversion → MESC-first (p
 - Actual R5 controls: Table 21 `7630662351` is run DN80 × branch DN50; Table 24 `7680310381` states a run range DN80–200 with branch DN15; Tables 26, 27 and 35 share `8138662741` at Pipe DN50 but have different assembly titles. The full Word pipeline in a local DOM harness matched the original qualified CAPS row cells for the first five families (208 ready out of 217 occurrences). This is not Windows Chrome acceptance.
 - First Chrome run loaded and converted R5, then stopped because the test skipped the real Pipe source setup screen before attempting precision entry. The browser test now follows the correct UI and separately checks the R5 reducer and repeated boltset uses. Updated CI must be checked before claiming the browser journey passed.
 
+## B03: Thermowells, instrument boltsets and lap-joint flanges
+
+- Thermowell candidates use the Word MESC, nominal DN, and exact stem length. A different length cannot borrow another short code. Existing explicit short-code review rules still apply.
+- Instrument boltsets use the original assembly occurrence, pipe DN, quantity and literal MESC. The reverse lane accepts only a single unambiguous assembly with the existing referenced instrument confirmation, the matching Word heading DN, and traceable count. Matching dimensions from another use are not automatically copied. If the existing mapper groups multiple assembly uses, the reverse lane retains each source occurrence and holds the group instead of exporting it as one.
+- Lap-joint flanges use the original assembly occurrence and an explicit flange DN on its row or the exact Word heading DN after the existing explicit heading confirmation. Unconfirmed or unrelated sizes, repeated uses that lacked separate approved mappings, and mismatched class revisions are not exported.
+- R5 original XML: Table 23 has six DN50 thermowell MESC rows, including `7683378211` at 230 mm and `7683378231` at 305 mm (no length-specific short code in Table 12). Tables 39 and 40 each contain instrument boltset `8138662761` and lap-joint flange `7662202181`; both original occurrences remain identifiable rather than collapsing into one export row.
+- Focused logic tests cover exact and held cases of all three additions. GitHub-hosted Chrome already passed the earlier B02 R5 reducer, boltset and Pipe download path. This batch adds browser checks for the thermowell and duplicate assembly controls. That rerun is not acceptance on the owner's Windows Chrome.
+
 ## Next batches
 
-1. Add thermowell, instrument boltset and lap-joint use adapters; add bounded reducing-range expansion only if its existing explicit, source-backed qualification can be respected here.
-2. Add cross-family consolidated review/export with explicit held, excluded and conflict counts. Compare 11502 and R5 separately against independent frozen workbook evidence; never fill from comparison.
-3. Reopen a versioned conversion receipt and verify that scope, source revision and every download hash remain associated with the same job.
+1. Add cross-family consolidated review/export with explicit held, excluded and conflict counts. Compare 11502 and R5 separately against independent frozen workbook evidence; never fill from comparison.
+2. Add bounded reducing-range expansion only if its existing explicit, source-backed qualification can be respected here; continue holding unqualified ranges.
+3. Reopen a versioned conversion receipt and verify scope, source revision and download hashes stay associated with the same job.

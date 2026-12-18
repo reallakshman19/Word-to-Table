@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'), path=require('node:path'), vm=require('node:vm');
 const dir=path.join(__dirname,'../prototype/js'), sandbox=vm.createContext({});
-for(const f of ['xy_caps_config.js','caps_class_profile.js','caps_family.js'])
+for(const f of ['xy_caps_engine.js','xy_caps_config.js','caps_class_profile.js','caps_family.js'])
  vm.runInContext(fs.readFileSync(path.join(dir,f),'utf8'),sandbox,{filename:f});
 const Caps=vm.runInContext('CapsFamily',sandbox);
 const plain=x=>JSON.parse(JSON.stringify(x));
@@ -35,7 +35,7 @@ assert.deepEqual(plain(baseline.accepted.map(r=>r.cells)),
 assert.deepEqual(plain(go({...selection,contextIds:[]}).rows.map(r=>r.status)),['held','held']);
 assert.deepEqual(plain(go({...selection,pipeScope:{matrix:{first:3,last:3,dns:['20']}}}).rows.map(r=>r.at.dn)),[20]);
 assert.equal(go({...selection,pipeScope:{matrix:{first:1,last:3,dns:['20']}}}).notes.length,1);
-assert.equal(Caps.mescFirst(source,discovery,'lap',selection,null).supported,false);
+assert.equal(Caps.mescFirst(source,discovery,'lap',selection,null).rows.length,0);
 const duplicate={...discovery,tables:new Map(discovery.tables)};
 duplicate.tables.set('matrix',[...discovery.tables.get('matrix'),row('PIPE SML BE','000123','0001','','','')]);
 const dup=go(selection,duplicate);
@@ -98,3 +98,51 @@ assert.match(missing.rows[1].reason,/nominal inch length not supplied/i);
 const scopedBolt=Caps.mescFirst(source,bolts,'standard',{...bs,matrixIds:['b2']},null,Caps.exportPolicy());
 assert.deepEqual(plain(scopedBolt.accepted.map(x=>x.cells[7])),['BSS1']);
 console.log('Special-family checks passed: run/branch pairs, held ranges and blank branch schedules, distinct boltset uses with shared MESC and Pipe DN.');
+
+const thermoMatrix={id:'thermo',number:20,section:'Standard',kind:'thermowell',start:2,size:50,length:null,nps:null,
+ title:'Thermowell flgd DN 50',titleFact:cell('Thermowell flgd DN 50').fact,
+ dialect:'compact-thermowell/v1',definitionIds:['twdef']};
+const thermo={
+ ...discovery,matrices:{...discovery.matrices,thermowell:[thermoMatrix]},
+ contexts:[{id:'twdef',number:6,family:'thermowell',section:'Standard',dialect:'compact-thermowell/v1'}],
+ tables:new Map([...discovery.tables,
+  ['thermo',[row('Thermowell flgd DN 50'),row('Length (mm)','MESC number'),
+   row('140','0123456789'),row('180','0123456789'),row('200','0123456790')]],
+  ['twdef',[row('TW40','Thermowell flgd DN 50 L=140 mm','DN 50','SS316'),
+   row('TW80','Thermowell flgd DN 50 L=180 mm','DN 50','SS316')]]
+ ])
+};
+const therm=Caps.mescFirst(source,thermo,'thermowell',{matrixIds:['thermo'],contextIds:['twdef']},null,Caps.exportPolicy());
+assert.deepEqual(plain(therm.rows.map(x=>[x.wordCode,x.at.dn,x.lengthMm,x.status])),[
+ ['0123456789',50,140,'ready'],['0123456789',50,180,'ready'],['0123456790',50,200,'held']]);
+assert.deepEqual(plain(therm.accepted.map(x=>x.cells[6])),['TW40','TW80']);
+
+const lapUse={table:21,row:4,column:3,name:'Lap Joint Flange',mesc:'0123400001',code:'0123400001',
+ heading:'Instrument connection DN 50',headerDn:'50',headingFact:cell('Instrument connection DN 50').fact,
+ dn:'40',dnFact:cell('40').fact,codeFact:cell('0123400001').fact,descriptionFact:cell('Lap Joint Flange').fact};
+const lapDef={table:7,row:1,name:lapUse.name,short:'LJF',mat:'GRADE-L',shortFact:cell('LJF').fact,materialFact:cell('GRADE-L').fact};
+const lapGroup={key:'lap-1',mesc:lapUse.mesc,name:lapUse.name,uses:[lapUse],definition:lapDef,defs:[lapDef],
+ sourceDn:'40',ownedDns:['40'],headerDns:['50'],suggestedDn:'40',dnFacts:[lapUse.dnFact]};
+const lapAt=(g,opts={})=>Caps.mescFirst(source,{...discovery,lapCandidates:[g]},'lap',opts,null,Caps.exportPolicy());
+const ownLap=lapAt(lapGroup);
+assert.equal(ownLap.accepted[0].cells[12],40);
+assert.equal(ownLap.rows[0].requestedDn,null);
+assert.equal(lapAt(lapGroup,{lapRevision:'Z'}).accepted.length,0);
+const unconfirmed={...lapGroup,uses:[{...lapUse,dn:null,dnFact:null}],sourceDn:null,ownedDns:[],suggestedDn:'50',dnFacts:[lapUse.headingFact]};
+assert.equal(lapAt(unconfirmed).rows[0].requestedDn,'50');
+assert.equal(lapAt(unconfirmed,{lapInputs:{'lap-1':{mode:'input',dn:'80',reference:'Other drawing'}}}).accepted.length,0);
+assert.equal(lapAt(unconfirmed,{lapInputs:{'lap-1':{mode:'header',dn:'50'}}}).accepted[0].cells[12],50);
+assert.equal(lapAt({...lapGroup,uses:[lapUse,{...lapUse,table:22}]}).accepted.length,0);
+
+const insUse={table:22,row:4,heading:'Instrument connection DN 40',headingFact:cell('Instrument connection DN 40').fact,
+ count:'4',countFact:cell('4').fact,codeFact:cell('0123400002').fact,descriptionFact:cell('Studbolt with nuts').fact,ambiguous:false};
+const insGroup={key:'inst-1',dn:'40',mesc:'0123400002',count:'4',matches:[],uses:[insUse]};
+const opt={confirmed:true,reference:'Word assembly check',code:'IBS',dn:'40',diameter:'½',mm:'70',definition:'stud:0'};
+const insAt=(g,choice)=>Caps.mescFirst(source,{...bolts,instrumentBolts:[g]},'standard',{
+ ...bs,matrixIds:[],instrumentInputs:{'inst-1':choice}
+},null,Caps.exportPolicy());
+assert.equal(insAt(insGroup).rows[0].status,'held');
+assert.equal(insAt(insGroup,opt).accepted[0].cells[25],4);
+assert.equal(insAt(insGroup,{...opt,dn:'50'}).accepted.length,0);
+assert.equal(insAt({...insGroup,uses:[insUse,{...insUse,table:23}]},opt).accepted.length,0);
+console.log('Remaining families passed: thermowell length keys; exact or confirmed lap size; singleton confirmed instrument count; conflicts held.');
