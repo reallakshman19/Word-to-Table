@@ -913,7 +913,7 @@
         pl.append(precision);precisionPanel.append(pl,precisionStatus);parent.append(precisionPanel);
         updatePrecisionStatus();
         const guidance={
-            misc:'Standard only. Legacy rated orifice flange sets and butt-weld Y-strainers use the schedule at their exact DN. The split-header orifice flange sets and gaskets have no schedule in this layout. Gaskets, meter runs, threaded hex plugs and flanged Y-strainers leave schedule blank. Alternative Miscellaneous is not exported.',
+            misc:'Standard only for existing components; exact Word-backed socket-welded plug bossets are also included. Legacy rated orifice flange sets and butt-weld Y-strainers use the schedule at their exact DN. The split-header orifice flange sets and gaskets have no schedule in this layout. Gaskets, meter runs, threaded hex plugs and flanged Y-strainers leave schedule blank. Other Alternative Miscellaneous is not exported.',
             pipe:'Each pipe uses the selected schedule at its exact DN.',
             flanges:'Weld-neck and socket-weld flanges in a standard matrix use its selected schedule. The split Flanges layout does not specify wall schedule, so it stays blank; the Pipe schedule is not inherited.',
             fittings:'Butt-weld fittings use the schedule. Socket-weld fittings leave it blank.',
@@ -1795,7 +1795,7 @@
         };
         const tableLink=(item,id,number,role,row=0,col=0)=>
             wordLink(item,factAt(id,row,col),'Open Word Table '+number+' '+role);
-        card.replaceChildren(make('h4','Word sources'),make('p','Standard Miscellaneous only. Alternative stays out of this export.'));
+        card.replaceChildren(make('h4','Word sources'),make('p','Standard Miscellaneous plus supported socket-welded plug bossets with exact Word evidence.'));
         const list=make('ul');card.append(list);
         for(const m of matrices){
             const item=make('li','MESC matrix: Table '+m.number+' | DN header: Table '+(m.headerTable??m.number)+'. ');
@@ -1808,7 +1808,7 @@
             for(const d of applicable)tableLink(item,d.id,d.number,'definitions');
             list.append(item);
         }
-        if(!matrices.length)list.append(make('li','No Standard Miscellaneous matrix selected.'));
+        if(!matrices.length)list.append(make('li','No eligible Miscellaneous matrix selected.'));
         const requiresSchedule=matrices.some(m=>!m.dialect&&discovery.tables.get(m.id).slice(m.start??2).some(row=>
             CapsFamily.miscSchedule(row[0]?.text)===true&&row.slice(2).some(c=>c.text?.trim()&&c.text.trim()!=='-')));
         const schedule=schedulesFor('misc').find(s=>s.id===selected.scheduleId);

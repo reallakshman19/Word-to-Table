@@ -139,6 +139,12 @@ const CapsFamily = (() => {
     const splitReducingCodes=Object.freeze({RECB:'Reducer concentric bw',REEB:'Reducer eccentric bw',TERB:'Tee reducing bw'});
     const splitValveDialect='split-valves/v1';
     const splitMiscDialect='split-misc/v1';
+    const socketPlugDialect='socket-welded-misc-plug/v1';
+    const socketPlugDescription='PLUG BOSSET SW X THRD';
+    const socketPlugDefinition=row=>row?.length===4&&val(row,0)==='BPAOW'&&
+        val(row,1)===socketPlugDescription&&splitDefinitionRange(row)&&val(row,3);
+    const scopedSource=(family,record)=>inScope(family,record.section)||
+        family==='misc'&&record.section==='Alternative'&&record.dialect===socketPlugDialect;
     const splitMiscDescriptions=Object.freeze({'Orifice flange set':'ORFS','Gasket spiral wound':'GKSW'});
     const isSplitMiscDescription=description=>Object.hasOwn(splitMiscDescriptions,description);
     const splitMiscDefinition=row=>row?.length===4&&isSplitMiscDescription(val(row,1))&&
@@ -309,6 +315,39 @@ const CapsFamily = (() => {
         const matrices=Object.fromEntries(Object.keys(families).map(k=>[k,[]])), contexts=[], schedules=[];
         const discoveryIssues=[], standaloneSchedules=[], splitValveContexts=[], splitMiscContexts=[], compactThermowellContexts=[];
         let heading='', section='Standard', underBolting=false;
+        // Bind the two explicit Word sections, not page-level HTML wrappers.
+        let socketBlock=null, socketDefinitions=[];
+        for(const [i,{table,rows}] of tables.entries()){
+            const title=normalize(rows[0]?.[0]?.heading);
+            if(rows.length===1&&rows[0].length===1&&
+                title==='ALTERNATIVE COMPONENT MATERIAL DESCRIPTION (SOCKET WELDED)'){
+                socketBlock='definitions';socketDefinitions=[];
+            }else if(rows.length===1&&rows[0].length===1&&title==='ALTERNATIVE PIPING COMPONENTS (SOCKET WELDED)'){
+                socketBlock=socketBlock==='definitions'?'matrices':null;
+            }else if(rows.length===1&&rows[0].length===1&&
+                /^(?:ALTERNATIVE (?:COMPONENT MATERIAL DESCRIPTION|PIPING COMPONENTS|REDUCING)|PIPING COMPONENTS$|REDUCING\/)/i.test(title)){
+                socketBlock=null;socketDefinitions=[];
+            }
+            if(socketBlock==='definitions'&&
+                normalize(tables[i-1]?.rows[0]?.[0]?.heading)==='Miscellaneous'&&
+                tables[i-1].rows.length===1&&tables[i-1].rows[0].length===1&&
+                rows.some(socketPlugDefinition)){
+                const c={family:'misc',id:table.id,number:table.number,title:'Socket-welded plug bosset definition',
+                    section:'Alternative',dialect:socketPlugDialect};
+                socketDefinitions.push(c.id);contexts.push(c);
+            }
+            if(socketBlock==='matrices'&&title==='Miscellaneous'&&
+                normalize(rows[0]?.[1]?.heading)==='Nominal Diameter (DN)'&&
+                val(rows[1],0)==='Item Description'&&val(rows[1],1)==='MESC'){
+                const dns=rows[1].slice(2).map(x=>normalize(x.text));
+                if(dns.length&&dns.every(dn)&&dns.every((d,k)=>!k||+d>+dns[k-1])&&
+                    rows.slice(2).some(row=>val(row,0)===socketPlugDescription)){
+                    matrices.misc.push({id:table.id,number:table.number,title:'Socket-welded Miscellaneous',
+                        dns,section:'Alternative',kind:'wide',dialect:socketPlugDialect,
+                        definitionIds:[...socketDefinitions]});
+                }
+            }
+        }
         for(const [i,{table,rows}] of tables.entries()){
             const first=normalize(rows[0]?.[0]?.heading), second=val(rows[0],1);
             const boltFamily=boltFamilyForTitle(first);
@@ -548,6 +587,7 @@ const CapsFamily = (() => {
         return null;
     }
     function scheduleRule(family,description,dialect,short){
+        if(family==='misc'&&dialect===socketPlugDialect)return description===socketPlugDescription&&short==='BPAOW'?false:null;
         if(family==='misc')return dialect===splitMiscDialect?(isSplitMiscDescription(description)?false:null):miscSchedule(description);
         if(family==='pipe')return true;
         // The valve profile has one nominal size and no pipe-schedule fields.
@@ -681,7 +721,7 @@ const CapsFamily = (() => {
     // MESC-first and the established mapper share the same lexical rule.
     function wideMesc(stemRaw,suffix,dialect){
         const stem=dialect&&/^\d{6} \d$/.test(stemRaw)?stemRaw.replace(' ',''):stemRaw;
-        const split=dialect===splitValveDialect||dialect===splitMiscDialect;
+        const split=dialect===splitValveDialect||dialect===splitMiscDialect||dialect===socketPlugDialect;
         const ok=split?/^\d{6}$/.test(stemRaw)&&/^\d{4}$/.test(suffix):
             /^\d{1,9}$/.test(stem)&&/^\d+$/.test(suffix)&&stem.length+suffix.length===10;
         return ok?stem+suffix:null;
@@ -829,7 +869,7 @@ const CapsFamily = (() => {
         if(!mescFirstFamilies.includes(family))return {supported:false,rows:[],notes:[]};
         if(['reducing','thermowell','lap'].includes(family)||isBoltFamily(family))return specialMescBasis(discovery,family,selection);
         const rows=[],notes=[];
-        for(const m of discovery.matrices[family].filter(x=>x.kind==='wide'&&inScope(family,x.section)&&selection.matrixIds.includes(x.id))){
+        for(const m of discovery.matrices[family].filter(x=>x.kind==='wide'&&scopedSource(family,x)&&selection.matrixIds.includes(x.id))){
             const grid=discovery.tables.get(m.id);
             const header=m.headerId?discovery.tables.get(m.headerId)?.[1]:grid?.[1], start=m.start??2;
             if(!grid||!header){notes.push('Word table '+m.number+' has no readable DN header.');continue;}
@@ -844,6 +884,7 @@ const CapsFamily = (() => {
                 const rowNumber=start+i+1;
                 if(scope&&(rowNumber<scope.first||rowNumber>scope.last))continue;
                 if(row.length!==m.dns.length+2){notes.push('Word table '+m.number+' row '+rowNumber+' does not match the DN header width.');continue;}
+                if(m.dialect===socketPlugDialect&&val(row,0)!==socketPlugDescription)continue;
                 const stem=val(row,1);
                 for(const [j,rawDn] of m.dns.entries()){
                     const d=String(rawDn), col=j+2, suffix=val(row,col);
@@ -957,8 +998,8 @@ const CapsFamily = (() => {
             [corrosion.status==='precision-required','class-inch-precision','Choose an inch precision to export the corrosion allowance.']
         ].filter(([condition])=>condition).map(([,code,reason])=>({scope:'class',code,reason}));
         issues.push(...classIssues,...(discovery.discoveryIssues??[]).filter(x=>x.family===family));
-        const matrixScopes=discovery.matrices[family].filter(x=>inScope(family,x.section)&&selection.matrixIds.includes(x.id));
-        const contextScopes=[...new Map(discovery.contexts.filter(x=>x.family===family&&inScope(family,x.section)&&selection.contextIds.includes(x.id)).map(x=>[x.id,x])).values()];
+        const matrixScopes=discovery.matrices[family].filter(x=>scopedSource(family,x)&&selection.matrixIds.includes(x.id));
+        const contextScopes=[...new Map(discovery.contexts.filter(x=>x.family===family&&scopedSource(family,x)&&selection.contextIds.includes(x.id)).map(x=>[x.id,x])).values()];
         const scheduleScope=schedulesFor(discovery,family).find(x=>x.id===selection.scheduleId);
         const thermowellReview=[];
         const schedule=new Map(), listedSizes=new Map(), scheduleRows=new Map(), branchScheduleNeeds=new Map();
@@ -1006,6 +1047,7 @@ const CapsFamily = (() => {
                     }
                 }
             }
+            if(dialect===socketPlugDialect&&!socketPlugDefinition(row))return null;
             if(dialect===splitValveDialect){
                 if(!splitValveBody(row))return null;
                 for(let j=i+1;valveContinuation(grid[j]);j++){
@@ -1274,6 +1316,7 @@ const CapsFamily = (() => {
                     if(!bundleExcluded)issues.push({table:m.number,row:i+start+1,reason:'Matrix row width differs from its header.'});continue;
                 }
                 const description=val(row,0), stemRaw=val(row,1), wide=m.kind==='wide';
+                if(m.dialect===socketPlugDialect&&description!==socketPlugDescription)continue;
                 for(const [j,d] of (wide?m.dns:m.components).entries()){
                     const col=j+(wide?2:m.first), code=val(row,col), codeFact=cell(row,col)?.fact;
                     const at={table:m.number,row:i+start+1,column:col+1,section:m.section};

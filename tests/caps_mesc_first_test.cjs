@@ -308,3 +308,38 @@ assert.equal(twRun(twVariant(null,[...twFixture.tables.get('twmapping'),row('TW3
 assert.equal(twRun(twFixture,{...twSelection,matrixIds:[twA.id]}).accepted.length,1);
 assert.equal(Caps.mescBatch(source,twFixture,{thermowell:twSelection},null).exports.filter(x=>x.family==='thermowell').length,2);
 console.log('Thermowell checks passed: distinct source codes and exact positions; repeated, same-code, missing and ambiguous definitions still held; selection and batch parity.');
+
+/* Match explicitly paired Word sections, not a class number or fixed table positions. */
+vm.runInContext('const CapsExplicit={inspect:(_source, table)=>table.fixtureRows};',sandbox);
+function socketFixture({suffix='0001',duplicate=false,material=true,interrupted=false,wrongMatrixHeading=false,mixed=false}={}){
+ const layout=[
+    [row('ALTERNATIVE COMPONENT MATERIAL DESCRIPTION (SOCKET WELDED)')],
+    [row('Reducing Fittings')],
+    [row('Miscellaneous')],
+    [row('BPAOW','PLUG BOSSET SW X THRD','DN 15-20',material?'GRADE-X':''),
+     ...(duplicate?[row('BPAOW','PLUG BOSSET SW X THRD','DN 15-20','GRADE-Y')]:[])],
+    ...(interrupted?[[row('PIPING COMPONENTS')]]:[]),
+    [row(wrongMatrixHeading?'ALTERNATIVE PIPING COMPONENTS (OTHER)':'ALTERNATIVE PIPING COMPONENTS (SOCKET WELDED)')],
+    [row('Miscellaneous','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),
+     row('PLUG BOSSET SW X THRD','012345',suffix,'-'),
+     ...(mixed?[row('UNSUPPORTED MISC ITEM','012346','0002','-')]:[])]
+ ];
+ const s={...source,tables:layout.map((fixtureRows,i)=>({id:'socket-'+i,number:i+11,part:'word/document.xml',
+     fixtureRows,table:{parentElement:{}}}))};
+ const d=Caps.discover(s);
+ d.tables.set('class',[row('Carbon steel')]);
+ const sel={matrixIds:d.matrices.misc.map(m=>m.id),contextIds:d.contexts.filter(c=>c.family==='misc').map(c=>c.id)};
+ return Caps.mescFirst(s,d,'misc',sel,null);
+}
+const socket=socketFixture({mixed:true});
+assert.equal(socket.rows.length,1);
+assert.equal(socket.accepted.length,1);
+assert.deepEqual(plain(socket.accepted.map(r=>[r.cells[6],r.cells[12],r.cells[16],r.cells[26],r.cells[28],r.at.section])),
+ [['BPAOW',15,null,'0123450001','GRADE-X','Alternative']]);
+assert.ok(socket.rows[0].evidence.stem.id&&socket.rows[0].evidence.mesc.id&&socket.rows[0].evidence.size.id);
+assert.equal(socketFixture({suffix:'001'}).rows[0].status,'held');
+assert.equal(socketFixture({duplicate:true}).rows[0].status,'held');
+assert.equal(socketFixture({material:false}).rows[0].status,'held');
+assert.equal(socketFixture({interrupted:true}).rows.length,0);
+assert.equal(socketFixture({wrongMatrixHeading:true}).rows.length,0);
+console.log('Socket-welded Miscellaneous: seven source scope and mapping controls passed.');
