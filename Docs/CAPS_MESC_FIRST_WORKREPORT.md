@@ -77,3 +77,7 @@ Legacy schedule-driven flanges reuse the typed wall rule already used for Pipe a
 ## B09: Reviewed Lap Joint catalogue grouping
 
 Repeated assembly uses remain separate and held in MESC-first until the reviewer confirms the common Word heading DN and explicitly chooses one catalogue row. The approval is bound to the actual group identity and all source cells; conflicting, missing, or changed evidence cannot reuse it. The resulting CSV row retains both assembly/MESC references and individual quantities in the audit without summing or exporting an assembly quantity. No catalogue grouping rule is hardcoded to a particular class or identifier.
+
+## B10: Fittings audit and decimal wall thickness
+
+Legacy scheduled Fittings reuse the existing metric/inch wall rule. Schedule-exempt socket-weld rows stay blank and the split-fitting dialect is unchanged. The regression distinguishes schedule-required butt-weld rows from exempt socket-weld rows. The private browser benchmark verifies all fitting identities and compares required fields separately from optional metadata and revision.

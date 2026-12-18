@@ -232,6 +232,17 @@ flangeWall.tables.set('schedule',[row('DN','Schedule'),row('15','8.7')]);
 const flWall=Caps.mescFirst(source,flangeWall,'flanges',{matrixIds:['flange'],contextIds:['flangedef'],scheduleId:'schedule'},null);
 assert.deepEqual(plain(flWall.accepted.map(r=>[r.cells[6],...r.cells.slice(16,20)])),[
  ['BLFL',null,null,null,null],['WNFL','8.7','0.343',null,null]]);
+const fittingWall={...discovery,
+ matrices:{...discovery.matrices,fittings:[{...comboMatrix,id:'fit'}]},
+ contexts:[{id:'fitdef',number:44,family:'fittings',section:'Standard'}],
+ tables:new Map([...discovery.tables, ['fit',[row('Fittings','Nominal Diameter (DN)'),row('Description','MESC','15'),
+   row('ELBOW 90 BW','123456','1236'),row('ELBOW 90 SW','123456','1237')]],
+   ['fitdef',[row('E90BW','ELBOW 90 BW','DN 15-15','G'),row('E90SW','ELBOW 90 SW','DN 15-15','G')]],
+   ['schedule',[row('DN','Schedule'),row('15','8.7')]]])};
+const fitW=Caps.mescFirst(source,fittingWall,'fittings',{matrixIds:['fit'],contextIds:['fitdef'],scheduleId:'schedule'},null);
+assert.deepEqual(plain(fitW.accepted.map(r=>[r.cells[6],...r.cells.slice(16,20)])),[
+ ['E90BW','8.7','0.343',null,null],['E90SW',null,null,null,null]]);
+
 
 assert.deepEqual(plain(batch.totals),{ready:2,held:1,excluded:0,notes:0});
 assert.equal(batch.partial,true);
