@@ -205,6 +205,14 @@ const combo={...discovery,
  ])};
 const options={pipe:selection,flanges:{matrixIds:['flange'],contextIds:['flangedef']}};
 const batch=Caps.mescBatch(source,combo,options,null,Caps.exportPolicy());
+const flangeWall={...combo,tables:new Map(combo.tables)};
+flangeWall.tables.set('flange',[...combo.tables.get('flange'),row('WN FLANGE CL 150 RF','123456','1235')]);
+flangeWall.tables.set('flangedef',[...combo.tables.get('flangedef'),row('WNFL','WN FLANGE CL 150 RF','DN 15-15','GRADE-C')]);
+flangeWall.tables.set('schedule',[row('DN','Schedule'),row('15','8.7')]);
+const flWall=Caps.mescFirst(source,flangeWall,'flanges',{matrixIds:['flange'],contextIds:['flangedef'],scheduleId:'schedule'},null);
+assert.deepEqual(plain(flWall.accepted.map(r=>[r.cells[6],...r.cells.slice(16,20)])),[
+ ['BLFL',null,null,null,null],['WNFL','8.7','0.343',null,null]]);
+
 assert.deepEqual(plain(batch.totals),{ready:2,held:1,excluded:0,notes:0});
 assert.equal(batch.partial,true);
 assert.deepEqual(plain(batch.exports.map(e=>[e.csvRecord,e.family,e.mesc])),[

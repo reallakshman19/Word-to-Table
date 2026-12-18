@@ -574,7 +574,7 @@ const CapsFamily = (() => {
         }
         return null;
     }
-    // Legacy pipe and reducing DN tables mix schedule designations (including integers)
+    // Legacy DN tables mix schedule designations (including integers)
     // with decimal metric wall thickness. Never convert 10, 10S, etc. as mm.
     function legacyScheduleWall(value){
         const decimal=/^(0|[1-9]\d{0,3})\.(\d{1,6})$/.exec(value??'');
@@ -1035,7 +1035,7 @@ const CapsFamily = (() => {
             const key=rowKey(family,x.short,d,branch,mesc);
             if(classIssues.length){if(!draftOnly)blockedByClass.push({at,key,source:codeFact??null});return;}
             const sv=needsSchedule?sch[0].value:null, bv=needsSchedule&&branch!==null&&!draftOnly?bsch[0].value:null;
-            const typedWall=['pipe','reducing'].includes(family)&&!m.dialect;
+            const typedWall=['pipe','reducing','flanges'].includes(family)&&!m.dialect;
             const rw=typedWall?legacyScheduleWall(sv):{mm:sv,inches:sv,converted:false};
             const bw=typedWall?legacyScheduleWall(bv):{mm:bv,inches:bv,converted:false};
             if(!rw||!bw){issue('Numeric wall thickness must be positive and representable at 0.001 in.');return;}

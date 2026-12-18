@@ -69,3 +69,7 @@ its SHA-256 against the receipt. No claim of a passing browser run before Action
 ## B07: Pipe audit and decimal wall thickness
 
 The legacy Pipe family now uses the same typed wall-field rule as Reducing Fittings. Plain decimal Word wall thickness is retained in mm and independently converted for the inch field; a schedule designation remains unchanged. The split-pipe dialect and all other families are unchanged. Private browser verification compares actual Pipe downloads before/after, with revision and optional header-marked columns reported separately.
+
+## B08: Flanges audit and decimal wall thickness
+
+Legacy schedule-driven flanges reuse the typed wall rule already used for Pipe and Reducing Fittings. Weld-neck numeric values retain the Word mm value and derive inches; blind flanges and other schedule-exempt components still leave these fields blank. Split-flange schedules and lap-joint routing are not changed by this conversion fix.
