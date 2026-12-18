@@ -81,3 +81,7 @@ Repeated assembly uses remain separate and held in MESC-first until the reviewer
 ## B10: Fittings audit and decimal wall thickness
 
 Legacy scheduled Fittings reuse the existing metric/inch wall rule. Schedule-exempt socket-weld rows stay blank and the split-fitting dialect is unchanged. The regression distinguishes schedule-required butt-weld rows from exempt socket-weld rows. The private browser benchmark verifies all fitting identities and compares required fields separately from optional metadata and revision.
+
+## B11: Miscellaneous gasket schedule applicability
+
+Recognize the documented legacy camprofile gasket description as schedule-exempt. The four wall fields stay empty; no sizes, materials or values are inferred from a reference. The known butt-weld strainer schedule rule and unknown description handling remain unchanged. A same-MESC size disagreement across revisions is reported, not overwritten.

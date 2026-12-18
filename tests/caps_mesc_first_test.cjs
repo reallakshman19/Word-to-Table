@@ -265,3 +265,9 @@ assert.deepEqual(plain(blocked.conflicts[0].sources.map(s=>s.family)),['pipe','f
 assert.equal(blocked.totals.held,3);
 assert.equal(blocked.exports.length,0);
 console.log('Consolidated MESC-first passed: exact CSV positions, held and excluded rows, and conflicting cross-family identity.');
+
+assert.equal(Caps.miscSchedule('GASKET CAMPROFILE LAT. CL 150'),false);
+assert.equal(Caps.miscSchedule('GASKET CAMPROFILE LAT. CL 300'),false);
+assert.equal(Caps.miscSchedule('GASKET CAMPROFILE LAT. CL 150 OTHER'),null);
+assert.equal(Caps.miscSchedule('STRAINER Y-TYPE BW CL 150'),true);
+console.log('Miscellaneous gasket schedule eligibility uses exact Word description.');
