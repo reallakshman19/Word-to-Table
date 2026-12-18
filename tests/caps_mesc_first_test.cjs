@@ -30,6 +30,13 @@ assert.equal(baseline.accepted[0].cells[16],'80');
 assert.equal(baseline.accepted[0].cells[26],'0001230001');
 assert.equal(baseline.accepted[0].cells[28],'GRADE-A');
 assert.match(baseline.rows[1].reason,/schedule/i);
+const pipeWall={...discovery,tables:new Map(discovery.tables)};
+pipeWall.tables.set('schedule',[row('DN','Schedule'),row('15','8.7'),row('20','10S')]);
+const pipeWallCheck=go(selection,pipeWall);
+assert.deepEqual(plain(pipeWallCheck.accepted.map(r=>r.cells.slice(16,20))),[
+ ['8.7','0.343',null,null],['10S','10S',null,null]]);
+assert.equal(pipeWallCheck.accepted[0].fields.find(f=>f.index===17).basis,'derived');
+
 assert.deepEqual(plain(baseline.accepted.map(r=>r.cells)),
  plain(Caps.map(source,discovery,'pipe',selection,null,Caps.exportPolicy()).accepted.map(r=>r.cells)));
 assert.deepEqual(plain(go({...selection,contextIds:[]}).rows.map(r=>r.status)),['held','held']);

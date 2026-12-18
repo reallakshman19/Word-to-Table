@@ -65,3 +65,7 @@ its SHA-256 against the receipt. No claim of a passing browser run before Action
 - Recognize the exact legacy CIAOB / WELD-IN CON. INS. BW definition. Each explicit run/branch MESC still needs a unique Word definition and unique Word schedule entries; no sizes or schedules come from a workbook.
 - In the legacy reducing schedule dialect, a positive decimal thickness is retained in mm and converted to inches at 0.001 in resolution using exact decimal rounding. Integer and suffixed schedule designations remain identical in both columns. The audit points to the Word cell and distinguishes derived inches from a copied source value. Other schedule dialects and families are unchanged.
 - Regression tests distinguish 8.7 mm → 0.343 in, 6.35 mm → 0.250 in, and the unchanged labels 10 and 10S. A nonmatching description cannot inherit the CIAOB rule. The private browser check replays both off/on modes and compares contextual identities to a separate reference; a rounded historical reference is not substituted for the current Word value.
+
+## B07: Pipe audit and decimal wall thickness
+
+The legacy Pipe family now uses the same typed wall-field rule as Reducing Fittings. Plain decimal Word wall thickness is retained in mm and independently converted for the inch field; a schedule designation remains unchanged. The split-pipe dialect and all other families are unchanged. Private browser verification compares actual Pipe downloads before/after, with revision and optional header-marked columns reported separately.

@@ -574,9 +574,9 @@ const CapsFamily = (() => {
         }
         return null;
     }
-    // Legacy reducing DN tables mix schedule designations (including integers)
+    // Legacy pipe and reducing DN tables mix schedule designations (including integers)
     // with decimal metric wall thickness. Never convert 10, 10S, etc. as mm.
-    function reducingWall(value){
+    function legacyScheduleWall(value){
         const decimal=/^(0|[1-9]\d{0,3})\.(\d{1,6})$/.exec(value??'');
         if(!decimal)return {mm:value,inches:value,converted:false};
         const numerator=BigInt(decimal[1]+decimal[2])*10000n;
@@ -1035,9 +1035,9 @@ const CapsFamily = (() => {
             const key=rowKey(family,x.short,d,branch,mesc);
             if(classIssues.length){if(!draftOnly)blockedByClass.push({at,key,source:codeFact??null});return;}
             const sv=needsSchedule?sch[0].value:null, bv=needsSchedule&&branch!==null&&!draftOnly?bsch[0].value:null;
-            const typedWall=family==='reducing'&&!m.dialect;
-            const rw=typedWall?reducingWall(sv):{mm:sv,inches:sv,converted:false};
-            const bw=typedWall?reducingWall(bv):{mm:bv,inches:bv,converted:false};
+            const typedWall=['pipe','reducing'].includes(family)&&!m.dialect;
+            const rw=typedWall?legacyScheduleWall(sv):{mm:sv,inches:sv,converted:false};
+            const bw=typedWall?legacyScheduleWall(bv):{mm:bv,inches:bv,converted:false};
             if(!rw||!bw){issue('Numeric wall thickness must be positive and representable at 0.001 in.');return;}
             const preserveMaterial=family==='valves'||family==='misc'||family==='thermowell';
             const material=preserveMaterial?x.from[3].text:x.mat;
