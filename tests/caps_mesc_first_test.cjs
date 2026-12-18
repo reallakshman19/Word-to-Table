@@ -52,3 +52,49 @@ unmatched.tables.set('definition',[row('PE','PIPE SML BE','DN 15-40','GRADE-A'),
 assert.match(go(selection,unmatched).rows[0].reason,/Multiple/);
 assert.equal(go({...selection,matrixIds:[]}).rows.length,0);
 console.log('MESC-first checks passed: exact source positions, leading zeros, size, scopes, ambiguous definitions, duplicates, blanks and export parity.');
+
+const reducing={
+ ...discovery,matrices:{...discovery.matrices,reducing:[
+  {id:'pairs',number:8,section:'Standard',kind:'pair',run:0,branch:2,first:4,components:['TERB'],start:2},
+  {id:'ranges',number:9,section:'Standard',kind:'range',branch:0,min:1,max:3,first:5,components:['TERB'],start:2}
+ ]},
+ contexts:[{id:'rdef',number:3,family:'reducing',section:'Standard'}],
+ tables:new Map([...discovery.tables,
+  ['pairs',[row('Run','x','Branch','','TERB'),row('DN','','DN','',''),row('50','x','15','','7672306821'),
+   row('50','x','25','','7672306821'),row('80','x','15','','7672306821'),row('80','x','20','','7672306000')]],
+  ['ranges',[row('Branch','Run min.','-','Run max.','','TERB'),row('DN','DN','','DN','',''),row('15','50','-','80','','7672306999')]],
+  ['rdef',[row('TERB','TEE RED. BW','DN 15-80','GRADE-R')]],
+  ['schedule',[row('DN','Schedule'),row('15','80'),row('20',''),row('25','80'),row('50','40'),row('80','40')]]
+ ])
+};
+const rsel={matrixIds:['pairs','ranges'],contextIds:['rdef'],scheduleId:'schedule',expandRanges:true};
+const r=Caps.mescFirst(source,reducing,'reducing',rsel,null,Caps.exportPolicy());
+assert.deepEqual(plain(r.accepted.map(x=>[x.cells[12],x.cells[14],x.cells[26]])),[
+ [50,15,'7672306821'],[50,25,'7672306821'],[80,15,'7672306821']]);
+assert.match(r.rows.find(x=>x.mesc==='7672306000').reason,/schedule/i);
+assert.deepEqual(plain(r.rows.find(x=>x.mesc==='7672306999').runRange),[50,80]);
+assert.match(r.rows.find(x=>x.mesc==='7672306999').reason,/unexpanded/);
+assert.equal(r.accepted.some(x=>x.cells[26]==='7672306999'),false);
+
+const boltTitleA='Std boltset flange joint',boltTitleB='Std boltset blind joint';
+const bRecord=(id,number,title)=>({id,number,kind:'bolt',section:'Standard',title,titleFact:cell(title).fact,start:1});
+const bolts={
+ ...discovery,matrices:{...discovery.matrices,standard:[bRecord('b1',10,boltTitleA),bRecord('b2',11,boltTitleB)]},
+ contexts:[{id:'stud',number:7,family:'standard',section:'Standard'}],instrumentBolts:[],
+ tables:new Map([...discovery.tables,
+  ['b1',[row(boltTitleA),row('40','4','½','x','70','8140270271')]],
+  ['b2',[row(boltTitleB),row('40','4','½','x','80','8140270271')]],
+  ['stud',[row('STUD','Studbolt with nuts','-','GRADE-B')]]
+ ])
+};
+const bs={matrixIds:['b1','b2'],contextIds:['stud'],studboltCode:'STUD',boltCodes:{[boltTitleA]:'BSF1',[boltTitleB]:'BSS1'},boltLengths:{70:'3',80:'3¼'}};
+const b=Caps.mescFirst(source,bolts,'standard',bs,null,Caps.exportPolicy());
+assert.deepEqual(plain(b.accepted.map(x=>[x.cells[7],x.cells[12],x.cells[20],x.cells[23],x.cells[26]])),[
+ ['BSF1',null,40,70,'8140270271'],['BSS1',null,40,80,'8140270271']]);
+const missing=Caps.mescFirst(source,bolts,'standard',{...bs,boltLengths:{70:'3'}},null,Caps.exportPolicy());
+assert.equal(missing.rows.length,2);
+assert.equal(missing.accepted.length,1);
+assert.match(missing.rows[1].reason,/nominal inch length not supplied/i);
+const scopedBolt=Caps.mescFirst(source,bolts,'standard',{...bs,matrixIds:['b2']},null,Caps.exportPolicy());
+assert.deepEqual(plain(scopedBolt.accepted.map(x=>x.cells[7])),['BSS1']);
+console.log('Special-family checks passed: run/branch pairs, held ranges and blank branch schedules, distinct boltset uses with shared MESC and Pipe DN.');

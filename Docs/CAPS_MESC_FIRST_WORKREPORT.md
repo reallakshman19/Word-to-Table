@@ -11,9 +11,15 @@ This is a separate entry point under **Docx to CAPS conversion → MESC-first (p
 - Original R5 XML: 13 Pipe and 56 Flange MESC positions. Table 15 row 2 col 3 has `7430030181` at DN15; blank Pipe DN20 has no MESC row. Separate exact-input test covers a populated MESC with a blank required schedule: size remains available for review, but no ordinary export row is created. Local logic tests cover ambiguity, duplicates, source scopes, leading zeros and preserved CSV fields; a Chrome regression of the real R5 route is included.
 - This change has not been merged, deployed or accepted on the owner's Windows Chrome.
 
+## B02: Reducing fittings and boltset uses
+
+- Reducing: MESC plus the component, run DN and branch DN, linked back to the physical cell. A fixed pair may export only with the existing qualified schedule and other fields. A true run range remains a held inventory entry in this lane, even if expansion was enabled in the original converter; the original reviewed expansion workflow is unchanged.
+- Coated and Standard Boltsets: MESC plus the exact Word assembly title and Pipe DN, linked to the count and physical dimensions. No default nominal inch length and no collapsing different assembly titles with the same MESC and Pipe DN. Grouped instrument-assembly items are visible but held for their separate existing review. No conversion of the Pipe DN to Size 1.
+- Actual R5 controls: Table 21 `7630662351` is run DN80 × branch DN50; Table 24 `7680310381` states a run range DN80–200 with branch DN15; Tables 26, 27 and 35 share `8138662741` at Pipe DN50 but have different assembly titles. The full Word pipeline in a local DOM harness matched the original qualified CAPS row cells for the first five families (208 ready out of 217 occurrences). This is not Windows Chrome acceptance.
+- First Chrome run loaded and converted R5, then stopped because the test skipped the real Pipe source setup screen before attempting precision entry. The browser test now follows the correct UI and separately checks the R5 reducer and repeated boltset uses. Updated CI must be checked before claiming the browser journey passed.
+
 ## Next batches
 
-1. Add explicit adapters for reducing fittings with separate run/branch DNs and point/range distinctions. No auto-expansion.
-2. Add boltset/joint and thermowell use keys from existing special-family logic and contextual catalogue v2, retaining all legitimate uses of a MESC rather than merging same-DN variants.
-3. Add cross-family consolidated review/export with explicit held, excluded and conflict counts. Compare 11502 and R5 separately against independent frozen workbook evidence; never fill from comparison.
-4. Reopen a versioned conversion receipt and verify that scope, source revision and every download hash remain associated with the same job.
+1. Add thermowell, instrument boltset and lap-joint use adapters; add bounded reducing-range expansion only if its existing explicit, source-backed qualification can be respected here.
+2. Add cross-family consolidated review/export with explicit held, excluded and conflict counts. Compare 11502 and R5 separately against independent frozen workbook evidence; never fill from comparison.
+3. Reopen a versioned conversion receipt and verify that scope, source revision and every download hash remain associated with the same job.

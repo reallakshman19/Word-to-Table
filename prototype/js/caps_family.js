@@ -661,11 +661,88 @@ const CapsFamily = (() => {
             /^\d{1,9}$/.test(stem)&&/^\d+$/.test(suffix)&&stem.length+suffix.length===10;
         return ok?stem+suffix:null;
     }
-    const mescFirstFamilies=Object.freeze(['pipe','flanges','fittings','valves','misc']);
-    const physicalMescKey=at=>JSON.stringify([at?.section??null,at?.table,at?.row,at?.column,at?.dn]);
+    const mescFirstFamilies=Object.freeze(['pipe','flanges','fittings','valves','misc','reducing','coated','standard']);
+    const physicalMescKey=at=>JSON.stringify([at?.section??null,at?.table,at?.row,at?.column,at?.dn,at?.branchDn??null]);
     // Enumerate the Word MESC position and size before reading any definition.
+    function specialMescBasis(discovery,family,selection){
+        const rows=[],notes=[];
+        const add=(mesc,at,evidence,description,shape,reason=null)=>{
+            if(!mesc||mesc==='-')return;
+            if(!reason&&!/^\d{10}$/.test(mesc))reason='The numeric CAPS layout requires an exact ten-digit MESC.';
+            if(!reason&&Object.values(evidence).some(f=>!f?.id))reason='The Word MESC, size or assembly title is missing exact source evidence.';
+            rows.push({mesc:/^\d{10}$/.test(mesc)?mesc:null,wordCode:mesc,at,evidence,description,...shape,
+                status:reason?'held':'candidate',reason});
+        };
+        for(const m of discovery.matrices[family].filter(x=>inScope(family,x.section)&&selection.matrixIds.includes(x.id))){
+            const grid=discovery.tables.get(m.id);
+            if(!grid){notes.push('Word table '+m.number+' is not available.');continue;}
+            if(isBoltFamily(family)&&m.kind==='bolt'){
+                for(const [i,row] of grid.slice(m.start).entries()){
+                    const mesc=val(row,5), pipe=val(row,0), pipeDn=dn(pipe)?+pipe:null;
+                    const at={table:m.number,row:m.start+i+1,column:6,section:m.section,dn:pipeDn};
+                    const evidence={mesc:cell(row,5)?.fact??null,size:cell(row,0)?.fact??null,title:m.titleFact??null};
+                    add(mesc,at,evidence,m.title,{kind:'bolt',variant:m.title,nps:npsByDn[pipe]??null,
+                        count:val(row,1),boltDiameter:val(row,2),lengthMm:val(row,4)},
+                        !validBoltRow(row)||!Object.hasOwn(npsByDn,pipe)?'The Word bolt row has an unsupported size or incomplete dimensions.':null);
+                }
+                continue;
+            }
+            if(family!=='reducing'||!['pair','range'].includes(m.kind))continue;
+            const start=m.start??2,pair=m.kind==='pair';
+            const scope=selection.reducingScope?.[m.id];
+            if(scope&&(!Number.isInteger(scope.first)||!Number.isInteger(scope.last)||scope.first<start+1||
+                scope.first>scope.last||scope.last>grid.length||[scope.run,scope.branch].some(d=>d!=null&&(typeof d!=='string'||!dn(d))))){
+                notes.push('Word table '+m.number+' has an invalid saved run/branch scope.');continue;
+            }
+            for(const [i,row] of grid.slice(start).entries()){
+                const rowNumber=start+i+1,loCol=pair?m.run:m.min,hiCol=pair?m.run:m.max;
+                if(scope&&(rowNumber<scope.first||rowNumber>scope.last))continue;
+                if(row.length!==m.first+m.components.length){
+                    notes.push('Word table '+m.number+' row '+rowNumber+' does not match its reducing header width.');continue;
+                }
+                const lo=val(row,loCol),hi=val(row,hiCol),branch=val(row,m.branch),separator=val(row,pair?1:2);
+                const sizes=[lo,hi,branch].every(dn),range=sizes&&lo!==hi;
+                if(scope&&((scope.branch!=null&&branch!==scope.branch)||(scope.run!=null&&sizes&&(+scope.run<+lo||+scope.run>+hi))))continue;
+                const valid=sizes&&+lo<=+hi&&+branch<+lo&&
+                    (pair?/^[x×]$/i.test(separator):m.dialect===splitBranchDialect?/^[-\u2011]$/.test(separator):separator==='-');
+                const reason=!valid?'Invalid Word run/branch size or separator.':range?
+                    'Run range stays unexpanded here. Review it in the existing range-expansion workflow.':
+                    ![lo,branch].every(d=>Object.hasOwn(npsByDn,d))?'No supported CAPS size for this run/branch pair.':null;
+                for(const [j,component] of m.components.entries()){
+                    const col=m.first+j,mesc=val(row,col);
+                    const at={table:m.number,row:rowNumber,column:col+1,section:m.section,dn:sizes&&!range?+lo:null,branchDn:sizes?+branch:null};
+                    const evidence={mesc:cell(row,col)?.fact??null,size:cell(row,loCol)?.fact??null,branch:cell(row,m.branch)?.fact??null,
+                        ...(range?{max:cell(row,hiCol)?.fact??null}:{})};
+                    add(mesc,at,evidence,component,{kind:'reducing',component,nps:sizes&&!range?npsByDn[lo]??null:null,
+                        branchNps:sizes?npsByDn[branch]??null:null,runRange:range?[+lo,+hi]:null},reason);
+                }
+            }
+        }
+        if(family==='standard')for(const g of discovery.instrumentBolts??[])for(const u of g.uses??[])
+            add(g.mesc,{table:u.table,row:u.row,column:3,dn:dn(g.dn)?+g.dn:null},
+                {mesc:u.codeFact??null,size:u.headingFact??null},u.heading,{kind:'instrument-bolt',variant:u.heading,nps:npsByDn[g.dn]??null},
+                'Instrument assembly boltset requires its separate reviewed mapping; not included in this CSV.');
+        return {supported:true,rows,notes};
+    }
+    function mescUseKey(row){
+        if(row.kind==='bolt')return boltKey(row.family,row.variant,row.at.dn,row.mesc);
+        if(row.kind==='reducing')return JSON.stringify([row.component,row.at.dn,row.at.branchDn,row.mesc]);
+        return JSON.stringify([row.mesc,row.at.dn]);
+    }
+    const fieldHas=(row,index,fact)=>!!fact?.id&&row.fields?.find(f=>f.index===index)?.sources?.some(s=>s.id===fact.id);
+    function sameMescSeed(result,row,family){
+        if(String(result.cells[26])!==row.mesc)return false;
+        if(row.kind==='bolt')return result.key===boltKey(family,row.variant,row.at.dn,row.mesc)&&
+            Number(result.cells[20])===row.at.dn&&result.cells[10]===row.variant&&
+            fieldHas(result,26,row.evidence.mesc)&&fieldHas(result,20,row.evidence.size)&&fieldHas(result,10,row.evidence.title);
+        if(Number(result.cells[12])!==row.at.dn||!fieldHas(result,12,row.evidence.size))return false;
+        if(row.kind==='reducing')return Number(result.cells[14])===row.at.branchDn&&
+            fieldHas(result,26,row.evidence.mesc)&&fieldHas(result,14,row.evidence.branch);
+        return result.derived?.suffix?.id===row.evidence.mesc.id&&result.derived?.stem?.id===row.evidence.stem.id;
+    }
     function mescBasis(discovery,family,selection){
         if(!mescFirstFamilies.includes(family))return {supported:false,rows:[],notes:[]};
+        if(family==='reducing'||isBoltFamily(family))return specialMescBasis(discovery,family,selection);
         const rows=[],notes=[];
         for(const m of discovery.matrices[family].filter(x=>x.kind==='wide'&&inScope(family,x.section)&&selection.matrixIds.includes(x.id))){
             const grid=discovery.tables.get(m.id);
@@ -706,11 +783,13 @@ const CapsFamily = (() => {
         let classIssues=[],error=null;
         if(!basis.supported)return {...basis,columns,accepted};
         for(const row of basis.rows)if(row.status==='candidate'){
-            const k=JSON.stringify([row.mesc,row.at.dn]);
+            const k=mescUseKey({...row,family});
             counts.set(k,(counts.get(k)??0)+1);
         }
         if(counts.size)try{
-            const result=map(source,discovery,family,selection,inchesPlaces,settings);
+            const mappingSelection={...selection,...(family==='reducing'?{expandRanges:false}:{}),
+                ...(selection.compactBolt?{compactBolt:{...selection.compactBolt,consolidate:false}}:{})};
+            const result=map(source,discovery,family,mappingSelection,inchesPlaces,settings);
             classIssues=result.issues.filter(x=>x.scope==='class').map(x=>x.reason);
             for(const x of result.issues)if(x.row!=null)issues.set(physicalMescKey(x),x.reason);
             for(const x of result.accepted){
@@ -720,14 +799,13 @@ const CapsFamily = (() => {
         }catch(e){error=e.message;}
         const rows=basis.rows.map(row=>{
             if(row.status!=='candidate')return row;
-            const k=JSON.stringify([row.mesc,row.at.dn]), at=physicalMescKey(row.at);
-            if(counts.get(k)!==1)return {...row,status:'held',reason:'More than one selected Word position has this MESC and DN.'};
-            const options=(resolved.get(at)??[]).filter(x=>String(x.cells[26])===row.mesc&&Number(x.cells[12])===row.at.dn&&
-                x.derived?.suffix?.id===row.evidence.mesc.id&&x.derived?.stem?.id===row.evidence.stem.id&&
-                x.fields?.find(f=>f.index===12)?.sources?.some(s=>s.id===row.evidence.size.id));
+            const k=mescUseKey({...row,family}), at=physicalMescKey(row.at);
+            if(counts.get(k)!==1)return {...row,status:'held',reason:'More than one selected Word position has this MESC and the same component/use and size.'};
+            const options=(resolved.get(at)??[]).filter(x=>sameMescSeed(x,row,family));
             const match=options.length===1?options[0]:null;
-            if(!match||match.fields.some(f=>f.basis==='unresolved'))return {...row,status:'held',
-                reason:issues.get(at)??error??(classIssues.join(' ')||'No uniquely qualified CAPS row from the selected earlier Word tables.')};
+            const missing=match?.fields.find(f=>f.basis==='unresolved');
+            if(!match||missing)return {...row,status:'held',
+                reason:issues.get(at)??error??missing?.rule??(classIssues.join(' ')||'No uniquely qualified CAPS row from the selected earlier Word tables.')};
             accepted.push(match);
             return {...row,status:'ready',fields:match.fields,cells:match.cells,context:match.context};
         });

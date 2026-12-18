@@ -121,7 +121,9 @@
         if(!source)mescView=null;
         else{
             const selection=structuredClone(selections.get(family)??initial(family)), exportPolicy=structuredClone(policy);
-            const inputs={selection,exportPolicy,inchesPlaces:classInchesPlaces};
+            const inputs={selection,exportPolicy,inchesPlaces:classInchesPlaces,
+                ...(family==='reducing'?{runRangeExpansion:'not used in this path'}:{}),
+                ...(CapsFamily.isBoltFamily(family)?{consolidateBoltLabels:false}:{})};
             mescView={source,family,inputs,result:CapsFamily.mescFirst(source,discovery,family,selection,classInchesPlaces,exportPolicy)};
         }
         paintMescFirst();
@@ -135,6 +137,7 @@
         if(!result.supported){status.textContent='This family needs a different MESC table layout. Use the existing family converter for now.';return;}
         const held=result.rows.length-result.accepted.length;
         const partial=held>0||result.notes.length>0;
+        const reducing=family==='reducing',bolt=CapsFamily.isBoltFamily(family);
         const query=mescQuery.value.trim().toLowerCase(),shown=result.rows.filter(r=>!query||
             r.wordCode.toLowerCase().includes(query)||String(r.at.dn)===query||r.description.toLowerCase().includes(query));
         status.textContent=result.rows.length+' populated MESC cells · '+result.accepted.length+' ready · '+held+' held.'+
@@ -147,15 +150,19 @@
         }
         if(shown.length){
             const table=make('table'), headers=make('tr'), body=make('tbody');
-            for(const title of ['MESC in Word','DN','NPS','Description','Earlier Word definition','Result','MESC source']){
+            for(const title of ['MESC in Word',reducing?'Run DN':bolt?'Pipe DN':'DN','NPS',
+                ...(reducing?['Branch DN','Branch NPS']:bolt?['Bolt dimensions and count']:[]),
+                bolt?'Assembly/use':'Description','Earlier Word definition','Result','MESC source']){
                 const h=make('th',title);h.scope='col';headers.append(h);
             }
             const head=make('thead');head.append(headers);table.append(head,body);
             for(const r of shown.slice(0,mescLimit)){
                 const tr=make('tr'), src=make('td','Table '+r.at.table+' / row '+r.at.row+' / col '+r.at.column+' ');
                 wordLink(src,r.evidence.mesc,'Open source');
-                tr.append(make('td',r.wordCode),make('td',r.at.dn??'—'),make('td',r.nps??'—'),
-                    make('td',r.cells?.[9]??r.description),make('td',r.context?'Table '+r.context.table+' / row '+r.context.row:'—'),
+                tr.append(make('td',r.wordCode),make('td',r.runRange?r.runRange.join('–'):r.at.dn??'—'),make('td',r.nps??'—'),
+                    ...(reducing?[make('td',r.at.branchDn??'—'),make('td',r.branchNps??'—')]:bolt?
+                        [make('td',r.kind==='bolt'?(r.boltDiameter||'—')+' in × '+(r.lengthMm||'—')+' mm · '+(r.count||'—')+' bolts':'—')]:[]),
+                    make('td',bolt?r.variant??r.description:r.cells?.[9]??r.description),make('td',r.context?'Table '+r.context.table+' / row '+r.context.row:'—'),
                     make('td',r.status==='ready'?'Ready':r.reason),src);
                 body.append(tr);
             }
