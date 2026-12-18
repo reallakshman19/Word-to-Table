@@ -181,6 +181,26 @@ assert.equal(lapAt(unconfirmed).rows[0].requestedDn,'50');
 assert.equal(lapAt(unconfirmed,{lapInputs:{'lap-1':{mode:'input',dn:'80',reference:'Other drawing'}}}).accepted.length,0);
 assert.equal(lapAt(unconfirmed,{lapInputs:{'lap-1':{mode:'header',dn:'50'}}}).accepted[0].cells[12],50);
 assert.equal(lapAt({...lapGroup,uses:[lapUse,{...lapUse,table:22}]}).accepted.length,0);
+const secondLap={...unconfirmed.uses[0],quantity:'1',table:22,heading:'Instrument connection DN 50 – alternate assembly',
+ headingFact:cell('alternate header DN50').fact,codeFact:cell('0123400001').fact,descriptionFact:cell(lapUse.name).fact};
+const repeatedLap={...unconfirmed,uses:[{...unconfirmed.uses[0],quantity:'1'},secondLap],dnFacts:[lapUse.headingFact,secondLap.headingFact]};
+const groupKey=Caps.lapCatalogueKey(repeatedLap);
+assert.ok(groupKey);
+const approvedLap={mode:'header',dn:'50',catalogueKey:groupKey};
+assert.equal(lapAt(repeatedLap,{lapInputs:{'lap-1':{mode:'header',dn:'50'}}}).accepted.length,0);
+const groupedLap=lapAt(repeatedLap,{lapInputs:{'lap-1':approvedLap}});
+assert.equal(groupedLap.accepted.length,1);
+assert.deepEqual(plain(groupedLap.rows[0].lapUses.map(x=>[x.at.table,x.quantity])),[[21,'1'],[22,'1']]);
+const lapBatch=Caps.mescBatch(source,{...discovery,lapCandidates:[repeatedLap]},{
+ lap:{matrixIds:[],contextIds:[],lapInputs:{'lap-1':approvedLap}}},null);
+assert.equal(lapBatch.exports.filter(x=>x.family==='lap').length,1);
+assert.equal(lapBatch.exports.find(x=>x.family==='lap').lapUses.length,2);
+assert.equal(lapAt({...repeatedLap,uses:[repeatedLap.uses[0],{...secondLap,quantity:'2'}]},
+ {lapInputs:{'lap-1':approvedLap}}).accepted.length,0);
+assert.equal(lapAt({...repeatedLap,uses:[repeatedLap.uses[0],{...secondLap,headerDn:'40'}]},
+ {lapInputs:{'lap-1':approvedLap}}).accepted.length,0);
+console.log('Lap catalogue confirmation preserves two source uses, rejects changed or conflicting evidence, and yields one batch row.');
+
 
 const insUse={table:22,row:4,heading:'Instrument connection DN 40',headingFact:cell('Instrument connection DN 40').fact,
  count:'4',countFact:cell('4').fact,codeFact:cell('0123400002').fact,descriptionFact:cell('Studbolt with nuts').fact,ambiguous:false};

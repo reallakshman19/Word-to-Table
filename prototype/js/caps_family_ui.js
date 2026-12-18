@@ -166,8 +166,10 @@
         const query=mescQuery.value.trim().toLowerCase(),shown=result.rows.filter(r=>!query||
             r.wordCode.toLowerCase().includes(query)||String(r.at.dn)===query||r.description.toLowerCase().includes(query));
         const expanded=result.rows.some(r=>r.expandedRun);
-        const physicalCount=expanded?new Set(result.rows.map(r=>JSON.stringify([r.at.table,r.at.row,r.at.column]))).size:result.rows.length;
-        status.textContent=physicalCount+' populated MESC cells · '+(expanded?result.rows.length+' run/branch rows · ':'')+
+        const grouped=result.rows.some(r=>r.lapUses);
+        const physicalCount=expanded?new Set(result.rows.map(r=>JSON.stringify([r.at.table,r.at.row,r.at.column]))).size:
+            result.rows.reduce((n,r)=>n+(r.lapUses?.length??1),0);
+        status.textContent=physicalCount+' populated MESC cells · '+(expanded?result.rows.length+' run/branch rows · ':grouped?result.rows.length+' catalogue rows · ':'')+
             result.accepted.length+' ready · '+held+' held.'+
             (result.notes.length?' '+result.notes.length+' source-scope issues.':'')+
             ' Showing '+Math.min(mescLimit,shown.length)+' of '+shown.length+'. Search only filters the preview.';
@@ -187,6 +189,10 @@
             for(const r of shown.slice(0,mescLimit)){
                 const tr=make('tr'), src=make('td','Table '+r.at.table+' / row '+r.at.row+' / col '+r.at.column+' ');
                 wordLink(src,r.evidence.mesc,'Open source');
+                if(r.lapUses)for(const u of r.lapUses.slice(1)){
+                    const extra=make('div','Table '+u.at.table+' / row '+u.at.row+' / col '+u.at.column+' ');
+                    wordLink(extra,u.mesc,'Open additional assembly use');src.append(extra);
+                }
                 tr.append(make('td',r.wordCode),make('td',r.runRange&&!r.expandedRun?r.runRange.join('–'):r.at.dn??(r.requestedDn?r.requestedDn+' (unconfirmed)':'—')),make('td',r.nps??'—'),
                     ...(reducing?[make('td',r.at.branchDn??'—'),make('td',r.branchNps??'—')]:bolt?
                         [make('td',r.cells||r.kind==='bolt'?(r.cells?.[22]??r.boltDiameter??'—')+' in × '+
@@ -1189,7 +1195,10 @@
             }
             if(g.sourceDn){box.append(make('p','Flange DN '+g.sourceDn+' explicitly stated in Word.'));parent.append(box);continue;}
             const label=make('label','Size 1 (DN) '), input=make('input'), ref=make('input'), refLabel=make('label','Source reference for a different or missing DN ');
-            const choice=selected.lapInputs?.[g.key];
+            const choice=selected.lapInputs?.[g.key], catalogueKey=CapsFamily.lapCatalogueKey(g);
+            const grouped=make('input'), groupedLabel=make('label');
+            grouped.type='checkbox';grouped.checked=!!catalogueKey&&choice?.catalogueKey===catalogueKey;
+            groupedLabel.append(grouped,document.createTextNode(' Use one MESC-first catalogue row; keep all Word assembly references'));
             input.inputMode='numeric';input.maxLength=5;input.value=choice?.dn??g.suggestedDn??'';
             ref.value=choice?.reference??'';ref.maxLength=240;
             label.append(input);refLabel.append(ref);
@@ -1199,7 +1208,10 @@
                     g.suggestedDn?'Suggested from table header · Confirm DN '+g.suggestedDn+'.':
                         g.headerDns.length>1?'Different header DNs: '+g.headerDns.join(', ')+'. Enter DN and a source reference.':'Enter DN and a source reference.';
             };
-            input.oninput=ref.oninput=()=>{if(selected.lapInputs?.[g.key]){delete selected.lapInputs[g.key];changed();}update();};
+            input.oninput=ref.oninput=grouped.onchange=()=>{
+                if(selected.lapInputs?.[g.key]){delete selected.lapInputs[g.key];changed();}
+                update();
+            };
             confirm.onclick=()=>{
                 const value=input.value.trim(), reference=ref.value.trim();
                 if(!/^[1-9]\d{0,4}$/.test(value)||!Object.hasOwn(CapsFamily.npsByDn,value)){
@@ -1207,10 +1219,13 @@
                 }
                 const header=g.suggestedDn===value&&!g.ownedDns.length&&g.headerDns.length===1;
                 if(!header&&!reference){footer.textContent='Enter a source reference for this DN.';ref.focus();return;}
-                (selected.lapInputs??={})[g.key]={dn:value,mode:header?'header':'input',reference:header?'':reference};
+                (selected.lapInputs??={})[g.key]={dn:value,mode:header?'header':'input',reference:header?'':reference,
+                    ...(header&&catalogueKey&&grouped.checked?{catalogueKey}:{})};
                 update();changed();
             };
-            footer.setAttribute('role','status');update();box.append(label,refLabel,confirm,footer);parent.append(box);
+            footer.setAttribute('role','status');update();box.append(label,refLabel);
+            if(catalogueKey)box.append(groupedLabel);
+            box.append(confirm,footer);parent.append(box);
         }
         parent.append(preview,status);result();
     }

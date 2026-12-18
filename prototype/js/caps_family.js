@@ -612,6 +612,18 @@ const CapsFamily = (() => {
         ];
     }
 
+    // Explicit, source-bound catalogue review, not deduplication of assembly quantities.
+    function lapCatalogueKey(g){
+        const d=g.suggestedDn, uses=g.uses??[];
+        if(uses.length<2||!g.definition||!g.mesc||g.sourceDn||g.ownedDns?.length!==0||
+            g.headerDns?.length!==1||g.headerDns[0]!==d||!Object.hasOwn(npsByDn,d))return null;
+        if(uses.some(u=>u.mesc!==g.mesc||u.dn||u.headerDn!==d||
+            !u.headingFact?.id||!u.codeFact?.id||!u.descriptionFact?.id||!/^[1-9]\d*$/.test(u.quantity)))return null;
+        if(new Set(uses.map(u=>u.codeFact.id)).size!==uses.length||
+            new Set(uses.map(u=>u.headingFact.id)).size!==uses.length)return null;
+        return JSON.stringify([g.mesc,g.definition.short,g.definition.mat,d,
+            uses.map(u=>[u.table,u.row,u.column,u.quantity,u.codeFact.id,u.headingFact.id,u.descriptionFact.id])]);
+    }
     function mapLap(source,discovery,selection,inchesPlaces,policy) {
         const identity=source.classIdentity;
         if(!identity)throw Error('Word does not identify one piping class and revision.');
@@ -745,8 +757,18 @@ const CapsFamily = (() => {
                 }
             }
         }
-        if(family==='lap')for(const g of discovery.lapCandidates??[])for(const u of g.uses??[]){
-            const choice=selection.lapInputs?.[g.key];
+        if(family==='lap')for(const g of discovery.lapCandidates??[]){
+            const choice=selection.lapInputs?.[g.key], key=lapCatalogueKey(g);
+            const grouped=!!key&&choice?.catalogueKey===key&&choice.mode==='header'&&choice.dn===g.suggestedDn;
+            if(grouped){
+                const u=g.uses[0], d=choice.dn;
+                const lapUses=g.uses.map(v=>({at:{table:v.table,row:v.row,column:v.column},quantity:v.quantity,heading:v.heading,
+                    mesc:v.codeFact,size:v.headingFact,description:v.descriptionFact}));
+                add(g.mesc,{...lapUses[0].at,dn:+d},{mesc:u.codeFact,size:u.headingFact},g.name,
+                    {kind:'lap',variant:u.heading,sizeMode:'confirmed-word-heading',nps:npsByDn[d],lapUses});
+                continue;
+            }
+            for(const u of g.uses??[]){
             const own=dn(u.dn)?u.dn:null, heading=dn(u.headerDn)?u.headerDn:null;
             const confirmed=!own&&choice?.mode==='header'&&choice.dn===heading&&g.suggestedDn===heading&&!g.sourceDn;
             const d=own??(confirmed?heading:null), suggestion=d?null:heading;
@@ -757,6 +779,7 @@ const CapsFamily = (() => {
                 !Object.hasOwn(npsByDn,d)?'Word flange DN is not supported by CAPS.':null;
             add(g.mesc??u.code,at,evidence,u.name,{kind:'lap',variant:u.heading,requestedDn:suggestion,
                 sizeMode:own?'word':confirmed?'confirmed-word-heading':null,nps:d?npsByDn[d]??null:null},problem);
+            }
         }
         if(family==='standard')for(const g of discovery.instrumentBolts??[])for(const u of g.uses??[]){
             const choice=selection.instrumentInputs?.[g.key];
@@ -789,8 +812,11 @@ const CapsFamily = (() => {
             Number(result.cells[20])===row.at.dn&&result.cells[10]===row.variant&&
             fieldHas(result,26,row.evidence.mesc)&&fieldHas(result,20,row.evidence.size)&&fieldHas(result,10,row.evidence.title);
         if(Number(result.cells[12])!==row.at.dn||!fieldHas(result,12,row.evidence.size))return false;
-        if(row.kind==='lap')return result.derived?.lapEvidence?.length===1&&
-            result.derived?.flangeDn?.mode===(row.sizeMode==='word'?'word':'header')&&fieldHas(result,26,row.evidence.mesc);
+        if(row.kind==='lap')return result.derived?.lapEvidence?.length===(row.lapUses?.length??1)&&
+            result.derived?.flangeDn?.mode===(row.sizeMode==='word'?'word':'header')&&fieldHas(result,26,row.evidence.mesc)&&
+            (!row.lapUses||row.lapUses.every(u=>fieldHas(result,26,u.mesc)&&fieldHas(result,12,u.size)&&
+                fieldHas(result,9,u.description)&&result.derived.lapEvidence.some(v=>v.table===u.at.table&&
+                    v.row===u.at.row&&v.column===u.at.column&&v.quantity===u.quantity&&v.codeFact?.id===u.mesc.id)));
         if(row.kind==='thermowell')return Number(result.derived?.stemLengthMm)===row.lengthMm&&
             fieldHas(result,26,row.evidence.mesc)&&result.derived?.stemLength?.id===row.evidence.length.id;
         if(row.kind==='reducing')return Number(result.cells[14])===row.at.branchDn&&
@@ -1471,7 +1497,8 @@ const CapsFamily = (() => {
             seed.csvRecord=csvRecord;
             accepted.push(output);
             exports.push({csvRecord,family,mesc:seed.mesc,at:seed.at,evidence:seed.evidence,context:seed.context,fields:seed.fields,
-                ...(seed.expandedRun?{expandedRun:seed.expandedRun,runRange:seed.runRange}:{})});
+                ...(seed.expandedRun?{expandedRun:seed.expandedRun,runRange:seed.runRange}:{}),
+                ...(seed.lapUses?{lapUses:seed.lapUses}:{})});
         }
         const totals={ready:exports.length,held:0,excluded:0,notes:0};
         for(const entry of entries){
@@ -1511,5 +1538,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,exportPolicy,draftExport,valveBundles,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,draftExport,valveBundles,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

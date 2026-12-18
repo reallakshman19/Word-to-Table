@@ -73,3 +73,7 @@ The legacy Pipe family now uses the same typed wall-field rule as Reducing Fitti
 ## B08: Flanges audit and decimal wall thickness
 
 Legacy schedule-driven flanges reuse the typed wall rule already used for Pipe and Reducing Fittings. Weld-neck numeric values retain the Word mm value and derive inches; blind flanges and other schedule-exempt components still leave these fields blank. Split-flange schedules and lap-joint routing are not changed by this conversion fix.
+
+## B09: Reviewed Lap Joint catalogue grouping
+
+Repeated assembly uses remain separate and held in MESC-first until the reviewer confirms the common Word heading DN and explicitly chooses one catalogue row. The approval is bound to the actual group identity and all source cells; conflicting, missing, or changed evidence cannot reuse it. The resulting CSV row retains both assembly/MESC references and individual quantities in the audit without summing or exporting an assembly quantity. No catalogue grouping rule is hardcoded to a particular class or identifier.
