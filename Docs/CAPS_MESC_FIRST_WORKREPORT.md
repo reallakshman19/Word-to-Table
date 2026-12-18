@@ -85,3 +85,10 @@ Legacy scheduled Fittings reuse the existing metric/inch wall rule. Schedule-exe
 ## B11: Miscellaneous gasket schedule applicability
 
 Recognize the documented legacy camprofile gasket description as schedule-exempt. The four wall fields stay empty; no sizes, materials or values are inferred from a reference. The known butt-weld strainer schedule rule and unknown description handling remain unchanged. A same-MESC size disagreement across revisions is reported, not overwritten.
+
+### B12 — Flanged Thermowell identity (13421 Rev N)
+
+- The MESC-first basis formerly held both occurrences when MESC, DN and stem length were identical, even if the selected Word tables explicitly mapped them to different short codes. The general catalogue and specific definitions are separate: TWND/TWNS for 230 mm and TWND/TWNL for 255 mm. They share physical specifications but are distinct receiving CAPS identities.
+- Preserve the exact MESC cell, title/DN and stem length. Split a repeated specification only when every physical candidate has one exact qualified mapping and all have distinct short codes backed by their own Word definition. A title change alone, an input alias, an unresolved/ambiguous mapping or a repeated short code is not sufficient. Other families and the standalone top-down mapper are unchanged.
+- Real 13421 desktop cloud-browser export: 6 ready / 4 held to 10 ready / 0 held. Six existing rows byte-equivalent by CSV-cell comparison; four recovered; all 250 required cells match Rev M; Rev N output retained. CSV SHA-256: `7ff1f78980b8d7d62a14b1a9771c043dc48da8dad86568f0685c6973d4dd5e5c`. Private inputs and downloads are not committed.
+- Local tests cover distinct Word codes, same-code collisions across titles, duplicate rows, missing and conflicting definitions, single-table scope, exact MESC facts and combined output parity.

@@ -903,16 +903,29 @@ const CapsFamily = (() => {
                 list.push(r);resolved.set(k,list);
             }
         }catch(e){error=e.message;}
+        const matches=row=>(resolved.get(physicalMescKey(row.at))??[]).filter(x=>sameMescSeed(x,row,family)&&
+            (family!=='lap'||x.cells[5]===source.classIdentity?.classRevision));
+        const thermowellCodes=new Map();
         for(const row of seeds)if(row.status==='candidate'){
             const k=mescUseKey({...row,family});
             counts.set(k,(counts.get(k)??0)+1);
+            if(family==='thermowell'){
+                const options=matches(row), match=options.length===1?options[0]:null;
+                const short=match?.fields.find(f=>f.index===6), code=match?.cells[6];
+                // A differing title or an entered alias alone cannot split a repeated physical specification.
+                const confirmed=short?.basis==='source'&&code&&short.sources.some(f=>f?.id&&normalize(f.raw)===code);
+                const codes=thermowellCodes.get(k)??new Set();
+                if(confirmed)codes.add(code);
+                thermowellCodes.set(k,codes);
+            }
         }
         const rows=seeds.map(row=>{
             if(row.status!=='candidate')return row;
             const k=mescUseKey({...row,family}), at=physicalMescKey(row.at);
-            if(counts.get(k)!==1)return {...row,status:'held',reason:'More than one selected Word position has this MESC and the same component/use and size.'};
-            const options=(resolved.get(at)??[]).filter(x=>sameMescSeed(x,row,family)&&
-                (family!=='lap'||x.cells[5]===source.classIdentity?.classRevision));
+            if(counts.get(k)!==1&&thermowellCodes.get(k)?.size!==counts.get(k))
+                return {...row,status:'held',reason:'More than one selected Word position has this MESC and the same component/use and size.'+
+                    (family==='thermowell'?' Distinct Word short codes are not established.':'')};
+            const options=matches(row);
             const match=options.length===1?options[0]:null;
             const missing=match?.fields.find(f=>f.basis==='unresolved');
             if(!match||missing)return {...row,status:'held',

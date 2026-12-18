@@ -271,3 +271,40 @@ assert.equal(Caps.miscSchedule('GASKET CAMPROFILE LAT. CL 300'),false);
 assert.equal(Caps.miscSchedule('GASKET CAMPROFILE LAT. CL 150 OTHER'),null);
 assert.equal(Caps.miscSchedule('STRAINER Y-TYPE BW CL 150'),true);
 console.log('Miscellaneous gasket schedule eligibility uses exact Word description.');
+
+const wordTwTypeA='Thermowell flgd DN 40', wordTwTypeB='Thermowell flgd DN 40 L=230 mm';
+const sharedTwCode='0123491151';
+const twMatrix=(id,number,title,length)=>({id,number,kind:'thermowell',section:'Standard',start:1,size:40,length,nps:null,
+ title,titleFact:cell(title).fact});
+const twA=twMatrix('twcatalogue',60,wordTwTypeA,null), twB=twMatrix('twlength',61,wordTwTypeB,230);
+const twFixture={
+ ...discovery,matrices:{...discovery.matrices,thermowell:[twA,twB]},
+ contexts:[{id:'twmapping',number:59,family:'thermowell',section:'Standard'}],
+ tables:new Map([...discovery.tables,
+  [twA.id,[row(wordTwTypeA),row('230',sharedTwCode)]],
+  [twB.id,[row(wordTwTypeB),row('230',sharedTwCode)]],
+  ['twmapping',[row('TW1',wordTwTypeA,'DN 40-40','MAT'),row('TW2',wordTwTypeB,'DN 40-40','MAT')]]])
+};
+const twSelection={matrixIds:[twA.id,twB.id],contextIds:['twmapping']};
+const twRun=(d=twFixture,s=twSelection)=>Caps.mescFirst(source,d,'thermowell',s,null);
+const twOut=twRun();
+assert.deepEqual(plain(twOut.accepted.map(x=>[x.cells[6],x.cells[26],x.derived.stemLengthMm,x.at.table])),
+ [['TW1',sharedTwCode,230,60],['TW2',sharedTwCode,230,61]]);
+for(const r of twOut.rows){
+ assert.ok(r.fields.find(f=>f.index===26).sources.some(f=>f.id===r.evidence.mesc.id));
+ assert.equal(r.fields.find(f=>f.index===6).basis,'source');
+}
+const twVariant=(rowsA,defs)=>{
+ const tables=new Map(twFixture.tables);
+ if(rowsA)tables.set(twA.id,rowsA);
+ if(defs)tables.set('twmapping',defs);
+ return {...twFixture,tables};
+};
+const twRowA=twFixture.tables.get(twA.id);
+assert.equal(twRun(twVariant([...twRowA,row('230',sharedTwCode)])).accepted.length,0);
+assert.equal(twRun(twVariant(null,[row('TW1',wordTwTypeA,'DN 40-40','MAT'),row('TW1',wordTwTypeB,'DN 40-40','MAT')])).accepted.length,0);
+assert.equal(twRun(twVariant(null,[row('TW1',wordTwTypeA,'DN 40-40','MAT')])).accepted.length,0);
+assert.equal(twRun(twVariant(null,[...twFixture.tables.get('twmapping'),row('TW3',wordTwTypeB,'DN 40-40','MAT')])).accepted.length,0);
+assert.equal(twRun(twFixture,{...twSelection,matrixIds:[twA.id]}).accepted.length,1);
+assert.equal(Caps.mescBatch(source,twFixture,{thermowell:twSelection},null).exports.filter(x=>x.family==='thermowell').length,2);
+console.log('Thermowell checks passed: distinct source codes and exact positions; repeated, same-code, missing and ambiguous definitions still held; selection and batch parity.');
