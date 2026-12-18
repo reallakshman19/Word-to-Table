@@ -547,7 +547,7 @@ const CapsFamily = (() => {
         if(/^(?:GASKET SPW CL [0-9]+(?:\/[0-9]+)?|METERRUN CL [0-9]+ (?:LJ|WN RF)\/ WN RF|PLUG HEX\. HEAD NPT|STRAINER Y-TYPE FL CL [0-9]+)$/.test(description))return false;
         return null;
     }
-    function scheduleRule(family,description,dialect){
+    function scheduleRule(family,description,dialect,short){
         if(family==='misc')return dialect===splitMiscDialect?(isSplitMiscDescription(description)?false:null):miscSchedule(description);
         if(family==='pipe')return true;
         // The valve profile has one nominal size and no pipe-schedule fields.
@@ -567,11 +567,24 @@ const CapsFamily = (() => {
         if(family==='reducing'){
             if(dialect===splitBranchDialect)return /^Branch (?:outlet bw|fitting thrd|fiti{1,2}ng plain|fitting plain)$/.test(description)?true:null;
             if(dialect===splitReducingDialect)return Object.values(splitReducingCodes).includes(description)?true:null;
+            if(short==='CIAOB'&&description==='WELD-IN CON. INS. BW')return true;
             if(/^(?:BRANCH (?:FLGD|NIPPLE|OUTLET)|BOSSET|REDUCER|SWAGE)\b/.test(description)||
                 /^TEE RED\..*\bBW$/.test(description))return true;
             if(/^(?:COUPLING|INSERT|TEE) RED\..*\bSW$/.test(description))return false;
         }
         return null;
+    }
+    // Legacy reducing DN tables mix schedule designations (including integers)
+    // with decimal metric wall thickness. Never convert 10, 10S, etc. as mm.
+    function reducingWall(value){
+        const decimal=/^(0|[1-9]\d{0,3})\.(\d{1,6})$/.exec(value??'');
+        if(!decimal)return {mm:value,inches:value,converted:false};
+        const numerator=BigInt(decimal[1]+decimal[2])*10000n;
+        const denominator=254n*10n**BigInt(decimal[2].length);
+        const thousandths=(2n*numerator+denominator)/(2n*denominator);
+        if(thousandths===0n)return null;
+        const digits=thousandths.toString().padStart(4,'0');
+        return {mm:value,inches:digits.slice(0,-3)+'.'+digits.slice(-3),converted:true};
     }
     const inchPrecisions=Object.freeze([0,1,2,3,4,5,6]);
     function corrosionDecision(source, inchesPlaces){
@@ -971,7 +984,7 @@ const CapsFamily = (() => {
             if(matching.length!==1){
                 issue(matching.length?'Multiple component definitions match this section and size.':'No exact component definition in this section for this size.');return;
             }
-            const x=matching[0], description=x.desc, needsSchedule=scheduleRule(family,description,m.dialect);
+            const x=matching[0], description=x.desc, needsSchedule=scheduleRule(family,description,m.dialect,x.short);
             if(needsSchedule===null){issue('Schedule applicability is not mapped for this component description.');return;}
             // The recognized split BW rows use the class DN/Schedule table, not a
             // schedule selected from a later section or a different matrix layout.
@@ -1022,11 +1035,15 @@ const CapsFamily = (() => {
             const key=rowKey(family,x.short,d,branch,mesc);
             if(classIssues.length){if(!draftOnly)blockedByClass.push({at,key,source:codeFact??null});return;}
             const sv=needsSchedule?sch[0].value:null, bv=needsSchedule&&branch!==null&&!draftOnly?bsch[0].value:null;
+            const typedWall=family==='reducing'&&!m.dialect;
+            const rw=typedWall?reducingWall(sv):{mm:sv,inches:sv,converted:false};
+            const bw=typedWall?reducingWall(bv):{mm:bv,inches:bv,converted:false};
+            if(!rw||!bw){issue('Numeric wall thickness must be positive and representable at 0.001 in.');return;}
             const preserveMaterial=family==='valves'||family==='misc'||family==='thermowell';
             const material=preserveMaterial?x.from[3].text:x.mat;
             const output=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
                 x.short,null,null,description,null,group,+d,npsByDn[d],branch===null?null:+branch,
-                branch===null?null:npsByDn[branch],sv,sv,bv,bv,null,null,null,null,null,null,mesc,null,material,null];
+                branch===null?null:npsByDn[branch],rw.mm,rw.inches,bw.mm,bw.inches,null,null,null,null,null,null,mesc,null,material,null];
             const direct=[identity.sources.classId,identity.sources.classRevision,materialCell.headingFact,
                 thermowellInput?null:x.from[0]?.fact,x.from[3]?.fact,thermowellInput?null:(descriptionFact??x.from[1]?.fact),runFact,branchFact,
                 m.kind!=='wide'?codeFact:null,needsSchedule?sch[0].from?.fact:null,
@@ -1047,7 +1064,11 @@ const CapsFamily = (() => {
                 ...[16,17,18,19].filter(i=>output[i]!=null).map(i=>i>=18&&branchScheduleInput?
                     {...field(output,i,'Confirmed branch schedule | Reference: '+branchScheduleInput.reference,[branchNeed.blankCell],'input'),
                         input:branchScheduleInput}:
-                    field(output,i,'Schedule from the selected Word table',[i<18?sch[0].from?.fact:bsch[0].from?.fact],'source')),
+                    ((i<18?rw:bw).converted?
+                        field(output,i,i%2===0?'Metric wall thickness from the selected Word table':
+                            'Convert metric wall thickness ÷ 25.4; round to 0.001 in',
+                            [i<18?sch[0].from?.fact:bsch[0].from?.fact],i%2===0?'source':'derived'):
+                        field(output,i,'Schedule from the selected Word table',[i<18?sch[0].from?.fact:bsch[0].from?.fact],'source'))),
                 ...(draftOnly?[18,19].map(i=>field(output,i,'Schedule missing in source',[branchNeed.blankCell],'unresolved')):[]),
                 field(output,26,m.kind==='wide'?'Join the Word MESC stem and suffix':'Full MESC in Word',
                     [derivation?.stem,codeFact],m.kind==='wide'?'derived':'source'),

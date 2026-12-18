@@ -99,6 +99,22 @@ const checkedBatch=Caps.mescBatch(source,reducing,{reducing:optRange},null);
 assert.equal(checkedBatch.exports.filter(x=>x.mesc===heldCode&&x.expandedRun).length,2);
 assert.equal(checkedBatch.entries.find(x=>x.family==='reducing').rows.filter(x=>x.mesc===heldCode&&x.status==='excluded').length,0);
 console.log('Opt-in range checks passed: Word-only DN set, source links, missing endpoint, duplicate DN, collision and batch parity.');
+const inserts={...reducing,matrices:{...reducing.matrices,reducing:[
+ {...reducing.matrices.reducing[0],components:['CIAOB']} ]},tables:new Map(reducing.tables)};
+inserts.tables.set('pairs',[row('Run','x','Branch','','CIAOB'),row('DN','','DN','',''),
+ row('80','x','15','','7672306881'),row('80','x','25','','7672306882'),row('50','x','15','','7672306883')]);
+inserts.tables.set('rdef',[row('CIAOB','WELD-IN CON. INS. BW','DN 15-80','GRADE-C')]);
+inserts.tables.set('schedule',[row('DN','Schedule'),row('15','10S'),row('25','6.35'),row('50','10'),row('80','8.7')]);
+const insertResult=()=>Caps.mescFirst(source,inserts,'reducing',{...rsel,matrixIds:['pairs']},null);
+const insWall=insertResult();
+assert.deepEqual(plain(insWall.accepted.map(x=>x.cells.slice(16,20))),[
+ ['8.7','0.343','10S','10S'],['8.7','0.343','6.35','0.250'],['10','10','10S','10S']]);
+assert.equal(insWall.accepted[0].fields.find(x=>x.index===17).basis,'derived');
+assert.equal(insWall.accepted[0].fields.find(x=>x.index===17).sources[0].raw,'8.7');
+inserts.tables.set('rdef',[row('CIAOB','WELD-IN CON. INS. SW','DN 15-80','GRADE-C')]);
+assert.equal(insertResult().accepted.length,0);
+console.log('CIAOB checks passed: exact component, distinct mm/in widths, source custody, and unchanged schedule labels.');
+
 
 
 const boltTitleA='Std boltset flange joint',boltTitleB='Std boltset blind joint';
