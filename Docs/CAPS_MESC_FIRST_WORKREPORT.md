@@ -53,3 +53,9 @@ changing the source requires a fresh review rather than reusing a stale result.
 Local checks covered actual record positions, holds, explicit exclusions, and collisions
 across family tabs. The real R5 Chrome suite also checks the combined download and compares
 its SHA-256 against the receipt. No claim of a passing browser run before Actions completes.
+
+## B05: Optional run-range expansion
+
+- The reverse workspace can opt in to the existing reducing mapper’s selected Word DN series. The option starts off for each source and is independent of the original converter. It applies to the reducing family in either the single-family or consolidated view.
+- Each expanded child retains the same physical MESC cell and branch DN, records both range endpoints and the exact schedule DN cell, and must pass the existing component/schedule checks. Missing endpoints, ambiguous DN locations and duplicate receiving identities do not silently export. The batch receipt also records the expanded identities.
+- Verification: Node cases cover missing endpoints, a sparse DN series, duplicated schedule DN, identity collision, and no false exclusions in the consolidated view. Browser replay checks the opt-in and includes source links. An independent private component-and-size key comparison checks coverage without feeding a reference workbook into the mapper.

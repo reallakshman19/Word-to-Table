@@ -663,6 +663,7 @@ const CapsFamily = (() => {
     }
     const mescFirstFamilies=Object.freeze(['pipe','flanges','fittings','valves','misc','reducing','coated','standard','thermowell','lap']);
     const physicalMescKey=at=>JSON.stringify([at?.section??null,at?.table,at?.row,at?.column,at?.dn,at?.branchDn??null]);
+    const rangePositionKey=at=>physicalMescKey({...at,dn:null,branchDn:null});
     // Enumerate the Word MESC position and size before reading any definition.
     function specialMescBasis(discovery,family,selection){
         const rows=[],notes=[];
@@ -726,7 +727,8 @@ const CapsFamily = (() => {
                     const evidence={mesc:cell(row,col)?.fact??null,size:cell(row,loCol)?.fact??null,branch:cell(row,m.branch)?.fact??null,
                         ...(range?{max:cell(row,hiCol)?.fact??null}:{})};
                     add(mesc,at,evidence,component,{kind:'reducing',component,nps:sizes&&!range?npsByDn[lo]??null:null,
-                        branchNps:sizes?npsByDn[branch]??null:null,runRange:range?[+lo,+hi]:null},reason);
+                        branchNps:sizes?npsByDn[branch]??null:null,runRange:range?[+lo,+hi]:null,
+                        ...(valid&&range?{rangePending:true}:{})},reason);
                 }
             }
         }
@@ -779,7 +781,9 @@ const CapsFamily = (() => {
         if(row.kind==='thermowell')return Number(result.derived?.stemLengthMm)===row.lengthMm&&
             fieldHas(result,26,row.evidence.mesc)&&result.derived?.stemLength?.id===row.evidence.length.id;
         if(row.kind==='reducing')return Number(result.cells[14])===row.at.branchDn&&
-            fieldHas(result,26,row.evidence.mesc)&&fieldHas(result,14,row.evidence.branch);
+            fieldHas(result,26,row.evidence.mesc)&&fieldHas(result,14,row.evidence.branch)&&
+            (!row.expandedRun||(result.derived?.runRange?.expanded===true&&
+                fieldHas(result,12,row.evidence.min)&&fieldHas(result,12,row.evidence.max)));
         return result.derived?.suffix?.id===row.evidence.mesc.id&&result.derived?.stem?.id===row.evidence.stem.id;
     }
     function mescBasis(discovery,family,selection){
@@ -822,25 +826,49 @@ const CapsFamily = (() => {
     // Existing family qualification still decides every field and export status.
     function mescFirst(source,discovery,family,selection,inchesPlaces,settings){
         const basis=mescBasis(discovery,family,selection), accepted=[],counts=new Map(),resolved=new Map(),issues=new Map();
-        let classIssues=[],error=null;
+        const expand=family==='reducing'&&selection.mescExpandRanges===true;
+        const isRangeHold=row=>row.rangePending===true;
+        let classIssues=[],error=null,seeds=basis.rows;
         if(!basis.supported)return {...basis,columns,accepted};
-        for(const row of basis.rows)if(row.status==='candidate'){
-            const k=mescUseKey({...row,family});
-            counts.set(k,(counts.get(k)??0)+1);
-        }
-        if(counts.size)try{
-            const mappingSelection={...selection,...(family==='reducing'?{expandRanges:false}:{}),
+        if(seeds.some(row=>row.status==='candidate'||expand&&isRangeHold(row)))try{
+            const mappingSelection={...selection,...(family==='reducing'?{expandRanges:expand}:{}),
                 ...(selection.compactBolt?{compactBolt:{...selection.compactBolt,consolidate:false}}:{})};
             const result=map(source,discovery,family,mappingSelection,inchesPlaces,settings);
             classIssues=result.issues.filter(x=>x.scope==='class').map(x=>x.reason);
-            for(const x of result.issues)if(x.row!=null)issues.set(physicalMescKey(x),x.reason);
-            for(const x of result.accepted){
-                const position=family==='lap'?{...x.at,dn:Number(x.cells[12])}:x.at;
+            for(const x of result.issues)if(x.row!=null){
+                issues.set(physicalMescKey(x),x.reason);
+                if(expand&&x.dn==null)issues.set(rangePositionKey(x),x.reason);
+            }
+            if(expand){
+                const plans=new Map();
+                for(const plan of result.rangePlans){
+                    const k=rangePositionKey(plan.at);
+                    if(!plans.has(k))plans.set(k,[]);
+                    plans.get(k).push(plan);
+                }
+                seeds=seeds.flatMap(row=>{
+                    if(!isRangeHold(row))return [row];
+                    const k=rangePositionKey(row.at), sizes=plans.get(k)??[];
+                    if(!row.mesc||!Object.values(row.evidence).every(f=>f?.id))
+                        return [{...row,reason:'The MESC, range bounds or branch lacks exact Word evidence.'}];
+                    if(!sizes.length)return [{...row,reason:issues.get(k)??'No eligible run sizes in the selected Word DN table.'}];
+                    return sizes.map(({at,dnFact,unique,table})=>({...row,at,nps:npsByDn[at.dn]??null,
+                        evidence:{...row.evidence,min:row.evidence.size,size:dnFact},
+                        expandedRun:{table},rangePending:false,status:unique&&dnFact?.id?'candidate':'held',
+                        reason:unique&&dnFact?.id?null:'Run DN must have one exact source in the selected Word DN table.'}));
+                });
+            }
+            for(const r of result.accepted){
+                const position=family==='lap'?{...r.at,dn:Number(r.cells[12])}:r.at;
                 const k=physicalMescKey(position), list=resolved.get(k)??[];
-                list.push(x);resolved.set(k,list);
+                list.push(r);resolved.set(k,list);
             }
         }catch(e){error=e.message;}
-        const rows=basis.rows.map(row=>{
+        for(const row of seeds)if(row.status==='candidate'){
+            const k=mescUseKey({...row,family});
+            counts.set(k,(counts.get(k)??0)+1);
+        }
+        const rows=seeds.map(row=>{
             if(row.status!=='candidate')return row;
             const k=mescUseKey({...row,family}), at=physicalMescKey(row.at);
             if(counts.get(k)!==1)return {...row,status:'held',reason:'More than one selected Word position has this MESC and the same component/use and size.'};
@@ -868,7 +896,7 @@ const CapsFamily = (() => {
         const classMaterial=normalize(materialCell?.heading);
         const rating=source.classRating?.status==='mapped'?source.classRating:null;
         const corrosion=corrosionDecision(source,inchesPlaces);
-        const issues=[], excluded=[], rows=[], blockedByClass=[], draftRows=[];
+        const issues=[], excluded=[], rows=[], blockedByClass=[], draftRows=[], rangePlans=[];
         const boltProfile=selection.compactBolt??{};
         const classIssues=[
             [!classMaterial,'class-material','Class material description is not available from the class table.'],
@@ -1261,6 +1289,11 @@ const CapsFamily = (() => {
                     for(const run of runs){
                         if(scope?.run!=null&&scope.run!==run){outside(run);continue;}
                         if(+branch>=+run){issue('Branch DN must be smaller than run DN for this reducing profile.');continue;}
+                        if(expand&&selection.mescExpandRanges===true){
+                            const entries=scheduleRows.get(run)??[];
+                            rangePlans.push({at:{...at,dn:+run,branchDn:+branch},dnFact:entries[0]?.dnFact,
+                                unique:entries.length===1,table:scheduleScope?.number??null});
+                        }
                         emit({m,at:{...at,dn:+run,branchDn:+branch},d:run,branch,mesc:code,
                             matching:definitions.filter(x=>x.dialect===m.dialect&&x.short===d&&within(x,run)&&
                                 (!standaloneReducing(m)||m.definitionIds.includes(x.id))&&
@@ -1362,7 +1395,7 @@ const CapsFamily = (() => {
         for(const row of draftRows)draftKeys.set(row.key,(draftKeys.get(row.key)??0)+1);
         const draft=draftRows.filter(row=>!keys.has(row.key)&&draftKeys.get(row.key)===1);
         return {family,columns,accepted,issues,excluded,waitingForClass,corrosion,revision:identity.classRevision,
-            ...(family==='reducing'?{draftRows:draft}:{}),
+            ...(family==='reducing'?{draftRows:draft,rangePlans}:{}),
             ...(family==='thermowell'?{thermowellReview}:{}),
             classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,
             selection:{...selection,inchesPlaces},branchScheduleNeeds:[...branchScheduleNeeds.values()],profile:policyVersion,exportPolicy:policy};
@@ -1378,7 +1411,7 @@ const CapsFamily = (() => {
     // When several physical uses target one identity, retain and hold them.
     function mescBatch(source,discovery,selections,inchesPlaces,settings){
         const entries=[],groups=new Map(),accepted=[],exports=[],conflicts=[];
-        const position=r=>JSON.stringify([physicalMescKey(r.at),r.kind??null,r.wordCode]);
+        const position=r=>JSON.stringify([r.runRange?rangePositionKey(r.at):physicalMescKey(r.at),r.kind??null,r.wordCode]);
         for(const family of mescFirstFamilies){
             const selection=selections[family]??{matrixIds:[],contextIds:[]};
             const result=mescFirst(source,discovery,family,selection,inchesPlaces,settings);
@@ -1416,7 +1449,8 @@ const CapsFamily = (() => {
             const csvRecord=accepted.length+2; // record 1 is the CSV header
             seed.csvRecord=csvRecord;
             accepted.push(output);
-            exports.push({csvRecord,family,mesc:seed.mesc,at:seed.at,evidence:seed.evidence,context:seed.context,fields:seed.fields});
+            exports.push({csvRecord,family,mesc:seed.mesc,at:seed.at,evidence:seed.evidence,context:seed.context,fields:seed.fields,
+                ...(seed.expandedRun?{expandedRun:seed.expandedRun,runRange:seed.runRange}:{})});
         }
         const totals={ready:exports.length,held:0,excluded:0,notes:0};
         for(const entry of entries){

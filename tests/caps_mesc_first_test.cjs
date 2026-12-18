@@ -75,6 +75,31 @@ assert.match(r.rows.find(x=>x.mesc==='7672306000').reason,/schedule/i);
 assert.deepEqual(plain(r.rows.find(x=>x.mesc==='7672306999').runRange),[50,80]);
 assert.match(r.rows.find(x=>x.mesc==='7672306999').reason,/unexpanded/);
 assert.equal(r.accepted.some(x=>x.cells[26]==='7672306999'),false);
+const optRange={...rsel,expandRanges:false,mescExpandRanges:true};
+const ranged=(d=reducing,s=optRange)=>Caps.mescFirst(source,d,'reducing',s,null);
+const heldCode='7672306999';
+const expanded=ranged();
+assert.deepEqual(plain(expanded.rows.filter(x=>x.mesc===heldCode).map(x=>[x.at.dn,x.at.branchDn,x.status])),[
+ [50,15,'ready'],[80,15,'ready']]); // NPS 65 exists, but was not listed in this Word schedule.
+for(const x of expanded.rows.filter(x=>x.mesc===heldCode)){
+ assert.ok(x.expandedRun.table===3);
+ assert.ok(x.fields.find(f=>f.index===12).sources.some(f=>f.id===x.evidence.size.id));
+}
+const noMax={...reducing,tables:new Map(reducing.tables)};
+noMax.tables.set('schedule',reducing.tables.get('schedule').slice(0,-1));
+assert.match(ranged(noMax).rows.find(x=>x.mesc===heldCode).reason,/both run range endpoints/);
+const duplicateDn={...reducing,tables:new Map(reducing.tables)};
+duplicateDn.tables.set('schedule',[...reducing.tables.get('schedule'),row('50','40')]);
+const dupRange=ranged(duplicateDn).rows.filter(x=>x.mesc===heldCode);
+assert.deepEqual(plain(dupRange.map(x=>[x.at.dn,x.status])),[[50,'held'],[80,'ready']]);
+const conflictRange={...reducing,tables:new Map(reducing.tables)};
+conflictRange.tables.set('pairs',[...reducing.tables.get('pairs'),row('50','x','15','','7672306999')]);
+assert.ok(ranged(conflictRange).rows.filter(x=>x.mesc===heldCode&&x.at.dn===50).every(x=>x.status==='held'));
+const checkedBatch=Caps.mescBatch(source,reducing,{reducing:optRange},null);
+assert.equal(checkedBatch.exports.filter(x=>x.mesc===heldCode&&x.expandedRun).length,2);
+assert.equal(checkedBatch.entries.find(x=>x.family==='reducing').rows.filter(x=>x.mesc===heldCode&&x.status==='excluded').length,0);
+console.log('Opt-in range checks passed: Word-only DN set, source links, missing endpoint, duplicate DN, collision and batch parity.');
+
 
 const boltTitleA='Std boltset flange joint',boltTitleB='Std boltset blind joint';
 const bRecord=(id,number,title)=>({id,number,kind:'bolt',section:'Standard',title,titleFact:cell(title).fact,start:1});

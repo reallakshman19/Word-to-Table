@@ -39,6 +39,7 @@
         '<nav id="mesc-first-families" aria-label="MESC-first component families" class="pipeline-stages"></nav> '+
         '<label>Find MESC or DN <input id="mesc-first-query" type="search"></label> '+
         '<button type="button" id="mesc-first-setup">Review source and definition tables</button> '+
+        '<label id="mesc-first-range-option" hidden><input type="checkbox" id="mesc-first-range"> Expand run ranges from the selected Word DN table</label> '+
         '<button type="button" id="mesc-first-batch-run" hidden>Review all families</button>'+
         '<p id="mesc-first-status" role="status"></p><div id="mesc-first-results"></div>'+
         '<button type="button" id="mesc-first-more" hidden>Show more rows</button> '+
@@ -115,12 +116,15 @@
         if(!source){openPage('source');return;}
         activeFamily=mescFamily;openPage('caps');el('family-heading').focus();
     };
+    const mescRange=el('mesc-first-range');
+    mescRange.onchange=()=>renderMescFirst();
     el('mesc-first-batch-run').onclick=()=>{
         if(!source||mescFamily!=='all')return;
         const inputs={selections:Object.fromEntries(CapsFamily.mescFirstFamilies.map(family=>[family,
-            structuredClone(selections.get(family)??initial(family))])),
+            {...structuredClone(selections.get(family)??initial(family)),
+                ...(family==='reducing'?{mescExpandRanges:mescRange.checked}:{})}])),
             exportPolicy:structuredClone(policy),inchesPlaces:classInchesPlaces,
-            runRangeExpansion:'not used in this path',consolidateBoltLabels:false};
+            runRangeExpansion:mescRange.checked?'selected Word DN table':'off',consolidateBoltLabels:false};
         try{
             const result=CapsFamily.mescBatch(source,discovery,inputs.selections,inputs.inchesPlaces,inputs.exportPolicy);
             mescView={source,family:'all',inputs,result};
@@ -134,8 +138,9 @@
         if(!source||family==='all')mescView=null;
         else{
             const selection=structuredClone(selections.get(family)??initial(family)), exportPolicy=structuredClone(policy);
+            if(family==='reducing')selection.mescExpandRanges=mescRange.checked;
             const inputs={selection,exportPolicy,inchesPlaces:classInchesPlaces,
-                ...(family==='reducing'?{runRangeExpansion:'not used in this path'}:{}),
+                ...(family==='reducing'?{runRangeExpansion:mescRange.checked?'selected Word DN table':'off'}:{}),
                 ...(CapsFamily.isBoltFamily(family)?{consolidateBoltLabels:false}:{})};
             mescView={source,family,inputs,result:CapsFamily.mescFirst(source,discovery,family,selection,classInchesPlaces,exportPolicy)};
         }
@@ -147,6 +152,7 @@
         host.replaceChildren();csv.disabled=true;audit.disabled=true;more.hidden=true;
         el('mesc-first-batch-run').hidden=mescFamily!=='all';el('mesc-first-batch-run').disabled=!source;
         el('mesc-first-setup').hidden=mescFamily==='all';
+        el('mesc-first-range-option').hidden=!source||!['reducing','all'].includes(mescFamily);
         if(!view||view.source!==source){
             status.textContent=source&&mescFamily==='all'?'Review all families to check the current selections together.':
                 'Load and convert Word in Step 1 to read its MESC tables.';return;
@@ -159,7 +165,10 @@
         const reducing=family==='reducing',bolt=CapsFamily.isBoltFamily(family),thermowell=family==='thermowell';
         const query=mescQuery.value.trim().toLowerCase(),shown=result.rows.filter(r=>!query||
             r.wordCode.toLowerCase().includes(query)||String(r.at.dn)===query||r.description.toLowerCase().includes(query));
-        status.textContent=result.rows.length+' populated MESC cells · '+result.accepted.length+' ready · '+held+' held.'+
+        const expanded=result.rows.some(r=>r.expandedRun);
+        const physicalCount=expanded?new Set(result.rows.map(r=>JSON.stringify([r.at.table,r.at.row,r.at.column]))).size:result.rows.length;
+        status.textContent=physicalCount+' populated MESC cells · '+(expanded?result.rows.length+' run/branch rows · ':'')+
+            result.accepted.length+' ready · '+held+' held.'+
             (result.notes.length?' '+result.notes.length+' source-scope issues.':'')+
             ' Showing '+Math.min(mescLimit,shown.length)+' of '+shown.length+'. Search only filters the preview.';
         if(result.notes.length){
@@ -178,14 +187,14 @@
             for(const r of shown.slice(0,mescLimit)){
                 const tr=make('tr'), src=make('td','Table '+r.at.table+' / row '+r.at.row+' / col '+r.at.column+' ');
                 wordLink(src,r.evidence.mesc,'Open source');
-                tr.append(make('td',r.wordCode),make('td',r.runRange?r.runRange.join('–'):r.at.dn??(r.requestedDn?r.requestedDn+' (unconfirmed)':'—')),make('td',r.nps??'—'),
+                tr.append(make('td',r.wordCode),make('td',r.runRange&&!r.expandedRun?r.runRange.join('–'):r.at.dn??(r.requestedDn?r.requestedDn+' (unconfirmed)':'—')),make('td',r.nps??'—'),
                     ...(reducing?[make('td',r.at.branchDn??'—'),make('td',r.branchNps??'—')]:bolt?
                         [make('td',r.cells||r.kind==='bolt'?(r.cells?.[22]??r.boltDiameter??'—')+' in × '+
                             (r.cells?.[23]??r.lengthMm??'—')+' mm · '+(r.cells?.[25]??r.count??'—')+' bolts':
                             (r.count?r.count+' bolts · dimensions unconfirmed':'—'))]:
                         thermowell?[make('td',r.lengthMm??'—')]:[]),
                     make('td',bolt?r.variant??r.description:r.cells?.[9]??r.description),make('td',r.context?'Table '+r.context.table+' / row '+r.context.row:'—'),
-                    make('td',r.status==='ready'?'Ready':r.reason),src);
+                    make('td',r.status==='ready'?(r.expandedRun?'Ready · from '+r.runRange.join('–'):'Ready'):r.reason),src);
                 body.append(tr);
             }
             const scroll=make('div');scroll.className='family-scroll';scroll.append(table);host.append(scroll);
@@ -275,6 +284,7 @@
     el('family-next').onclick=()=>openPage('caps');
     function clearSource(){
         ++conversionNonce;++referenceNonce;sourceStages.clear();
+        mescRange.checked=false;
         source=currentRun=discovery=reference=null;pipelineAdmissionError=null;classInchesPlaces=null;classBoltLengths={};policy=CapsFamily.exportPolicy();selections=new Map();results=new Map();outputs=new Map();
         el('family-reference').value='';el('family-reference-status').textContent='';el('family-reference-class').replaceChildren();
         el('family-next').disabled=true;invalidateBatch();renderEditor();renderVerify();
