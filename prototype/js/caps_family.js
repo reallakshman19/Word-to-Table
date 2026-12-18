@@ -1374,6 +1374,59 @@ const CapsFamily = (() => {
         if(isBoltFamily(family))return JSON.stringify(['bolt',...JSON.parse(row.key)]);
         return JSON.stringify(['component',c[6],c[12],c[14]??null,c[26]]);
     }
+    // Use the normal CAPS receiving identity, not a MESC-only key.
+    // When several physical uses target one identity, retain and hold them.
+    function mescBatch(source,discovery,selections,inchesPlaces,settings){
+        const entries=[],groups=new Map(),accepted=[],exports=[],conflicts=[];
+        const position=r=>JSON.stringify([physicalMescKey(r.at),r.kind??null,r.wordCode]);
+        for(const family of mescFirstFamilies){
+            const selection=selections[family]??{matrixIds:[],contextIds:[]};
+            const result=mescFirst(source,discovery,family,selection,inchesPlaces,settings);
+            const full={...selection,matrixIds:discovery.matrices[family].map(m=>m.id),valveDn:null};
+            for(const name of Object.values(sourceScopes))delete full[name+'Scope'];
+            const selected=new Set(result.rows.map(position));
+            // A bad selection is a review issue, not a claim that every
+            // occurrence was intentionally excluded.
+            const invalid=result.notes.some(n=>n.includes('invalid saved'));
+            const outside=invalid?[]:mescBasis(discovery,family,full).rows.filter(r=>!selected.has(position(r)))
+                .map(r=>({...r,status:'excluded',reason:'Outside the selected Word matrix or DN/row scope.'}));
+            const rows=result.rows.map(row=>({...row,family}));
+            const byCells=new Map(rows.filter(r=>r.status==='ready').map(r=>[r.cells,r]));
+            if(byCells.size!==result.accepted.length||result.accepted.some(row=>!byCells.has(row.cells)))
+                throw Error('Qualified CAPS rows no longer match their Word occurrences.');
+            for(const output of result.accepted){
+                const id=JSON.stringify([output.cells[0],output.cells[5],batchIdentity(family,output)]);
+                if(!groups.has(id))groups.set(id,[]);
+                groups.get(id).push({family,output,seed:byCells.get(output.cells)});
+            }
+            entries.push({family,rows:[...rows,...outside.map(row=>({...row,family}))],notes:result.notes});
+        }
+        for(const [identity,group] of groups){
+            if(group.length>1){
+                const same=group.every(r=>JSON.stringify(r.output.cells)===JSON.stringify(group[0].output.cells));
+                const reason=same?'Several Word occurrences target the same CAPS identity; none was silently merged.':
+                    'Different CAPS values target the same identity; every conflicting row was held.';
+                for(const r of group)Object.assign(r.seed,{status:'held',reason});
+                conflicts.push({identity,kind:same?'duplicate':'conflict',sources:group.map(r=>({
+                    family:r.family,mesc:r.seed.mesc,at:r.seed.at,evidence:r.seed.evidence,cells:r.output.cells
+                }))});
+                continue;
+            }
+            const {family,output,seed}=group[0];
+            const csvRecord=accepted.length+2; // record 1 is the CSV header
+            seed.csvRecord=csvRecord;
+            accepted.push(output);
+            exports.push({csvRecord,family,mesc:seed.mesc,at:seed.at,evidence:seed.evidence,context:seed.context,fields:seed.fields});
+        }
+        const totals={ready:exports.length,held:0,excluded:0,notes:0};
+        for(const entry of entries){
+            entry.counts={ready:0,held:0,excluded:0};
+            for(const row of entry.rows)entry.counts[row.status]++;
+            totals.held+=entry.counts.held;totals.excluded+=entry.counts.excluded;totals.notes+=entry.notes.length;
+        }
+        return {columns,accepted,exports,entries,totals,conflicts,partial:totals.held>0||totals.notes>0};
+    }
+
     function consolidate(entries){
         const groups=new Map(), accepted=[], duplicates=[], conflicts=[];
         for(const {family,result} of entries){
@@ -1403,5 +1456,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {families,columns,discover,map,mescFirst,mescBasis,mescFirstFamilies,exportPolicy,draftExport,valveBundles,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,exportPolicy,draftExport,valveBundles,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

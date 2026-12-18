@@ -146,3 +146,35 @@ assert.equal(insAt(insGroup,opt).accepted[0].cells[25],4);
 assert.equal(insAt(insGroup,{...opt,dn:'50'}).accepted.length,0);
 assert.equal(insAt({...insGroup,uses:[insUse,{...insUse,table:23}]},opt).accepted.length,0);
 console.log('Remaining families passed: thermowell length keys; exact or confirmed lap size; singleton confirmed instrument count; conflicts held.');
+
+const comboMatrix={id:'flange',number:43,section:'Standard',kind:'wide',dns:['15']};
+const combo={...discovery,
+ matrices:{...discovery.matrices,flanges:[comboMatrix]},
+ contexts:[...discovery.contexts,{id:'flangedef',number:8,family:'flanges',section:'Standard'}],
+ tables:new Map([...discovery.tables,
+  ['flange',[row('Flanges','Nominal Diameter (DN)'),row('Description','MESC','15'),row('BLIND FLANGE CL 150 RF','123456','1234')]],
+  ['flangedef',[row('BLFL','BLIND FLANGE CL 150 RF','DN 15-15','GRADE-B')]]
+ ])};
+const options={pipe:selection,flanges:{matrixIds:['flange'],contextIds:['flangedef']}};
+const batch=Caps.mescBatch(source,combo,options,null,Caps.exportPolicy());
+assert.deepEqual(plain(batch.totals),{ready:2,held:1,excluded:0,notes:0});
+assert.equal(batch.partial,true);
+assert.deepEqual(plain(batch.exports.map(e=>[e.csvRecord,e.family,e.mesc])),[
+ [2,'pipe','0001230001'],[3,'flanges','1234561234']]);
+assert.equal(batch.exports[0].at.table,4);
+assert.equal(batch.entries.find(e=>e.family==='pipe').rows.find(r=>r.status==='held').csvRecord,undefined);
+assert.deepEqual(plain(batch.accepted.map(e=>e.cells[26])),['0001230001','1234561234']);
+const outOfScope=Caps.mescBatch(source,combo,{...options,pipe:{...selection,matrixIds:[]}},null,Caps.exportPolicy());
+assert.deepEqual(plain(outOfScope.totals),{ready:1,held:0,excluded:2,notes:0});
+assert.equal(outOfScope.partial,false);
+assert.ok(outOfScope.entries.find(e=>e.family==='pipe').rows.every(r=>r.status==='excluded'&&r.csvRecord===undefined));
+const collision={...combo,tables:new Map(combo.tables)};
+collision.tables.set('flange',[...combo.tables.get('flange').slice(0,2),row('BLIND FLANGE CL 150 RF','000123','0001')]);
+collision.tables.set('flangedef',[row('PE','BLIND FLANGE CL 150 RF','DN 15-15','GRADE-B')]);
+const blocked=Caps.mescBatch(source,collision,options,null,Caps.exportPolicy());
+assert.equal(blocked.accepted.length,0);
+assert.equal(blocked.conflicts.length,1);
+assert.deepEqual(plain(blocked.conflicts[0].sources.map(s=>s.family)),['pipe','flanges']);
+assert.equal(blocked.totals.held,3);
+assert.equal(blocked.exports.length,0);
+console.log('Consolidated MESC-first passed: exact CSV positions, held and excluded rows, and conflicting cross-family identity.');

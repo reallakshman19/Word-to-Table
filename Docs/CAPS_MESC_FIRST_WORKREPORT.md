@@ -31,3 +31,25 @@ This is a separate entry point under **Docx to CAPS conversion → MESC-first (p
 1. Add cross-family consolidated review/export with explicit held, excluded and conflict counts. Compare 11502 and R5 separately against independent frozen workbook evidence; never fill from comparison.
 2. Add bounded reducing-range expansion only if its existing explicit, source-backed qualification can be respected here; continue holding unqualified ranges.
 3. Reopen a versioned conversion receipt and verify scope, source revision and download hashes stay associated with the same job.
+
+## B04: one consolidated CAPS download
+
+The All families tab reviews the current Word file, class and revision, family selections,
+explicit settings and field evidence together. No workbook data is used for population.
+The summary shows qualified rows, holds, deliberate exclusions and source-scope issues per
+family. Searching changes the on-screen review, not the download.
+
+Consolidation uses the existing type-aware CAPS receiving identity plus class and revision.
+Different legitimate boltset uses stay separate. If multiple physical occurrences target the
+same output identity, every candidate remains visible; none is silently merged or emitted.
+Explicitly excluded occurrences remain audit-only. The partial label means source issues or
+held rows, not merely that the operator selected a smaller scope.
+
+The audit connects each planned CSV record (record 1 is the header) to its Word cell,
+matched definition and field-level evidence. The receipt is unbound before download; after
+download it records the exact CSV file name, row count and SHA-256. Reopening the view or
+changing the source requires a fresh review rather than reusing a stale result.
+
+Local checks covered actual record positions, holds, explicit exclusions, and collisions
+across family tabs. The real R5 Chrome suite also checks the combined download and compares
+its SHA-256 against the receipt. No claim of a passing browser run before Actions completes.
