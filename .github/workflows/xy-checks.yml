@@ -47,7 +47,11 @@ jobs:
       - run: node tests/caps_find_browser.cjs
         env:
           XY_SITE_ROOT: .pages-site
+      - run: node tests/caps_mesc_first_test.cjs
       - run: node tests/caps_family_browser.cjs
+        env:
+          XY_SITE_ROOT: .pages-site
+      - run: node tests/caps_mesc_first_browser.cjs
         env:
           XY_SITE_ROOT: .pages-site
       - run: node tests/caps_split_pipe_browser.cjs

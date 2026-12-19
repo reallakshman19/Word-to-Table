@@ -1,0 +1,124 @@
+# CAPS: MESC-first parallel path
+
+The Word MESC table decides which component occurrences exist. First read the nonblank MESC position and its Word DN header; then match the exact position, identifier and size to the qualified result from the earlier selected family definition/schedule tables. Values remain traceable to their Word fields. A blank or not-applicable MESC does not create a CAPS row and a missing schedule is not invented. MESC stays text, including leading zeros.
+
+This is a separate entry point under **Docx to CAPS conversion → MESC-first (parallel)**. Load and convert the Word document once, then select a family. It uses the existing selections, class inputs and normal export policy without modifying them. The original family converter remains usable. Search only filters preview; export always states whether the selected family is partial. The audit binds Word/HTML hashes, the settings used, the row/field sources and the downloaded CSV digest. Reference XLSX never supplies mapping values here.
+
+## B01 scope and evidence
+
+- Wide Word matrices: Pipe, Flanges, Fittings, Valves, and Miscellaneous. Keep a physical occurrence key (family, table, row, column and DN), not a one-row-per-MESC key. If two selected positions have the same MESC/DN, keep both in review and export neither until an unambiguous rule is supported. Retain unsupported alphanumeric valve identifiers as held rows.
+- No loose fallback across definition sections and no inferred data from the workbook. Only previously qualified rows with matching stem, suffix and DN evidence can be exported via the existing 30-column serializer.
+- Original R5 XML: 13 Pipe and 56 Flange MESC positions. Table 15 row 2 col 3 has `7430030181` at DN15; blank Pipe DN20 has no MESC row. Separate exact-input test covers a populated MESC with a blank required schedule: size remains available for review, but no ordinary export row is created. Local logic tests cover ambiguity, duplicates, source scopes, leading zeros and preserved CSV fields; a Chrome regression of the real R5 route is included.
+- This change has not been merged, deployed or accepted on the owner's Windows Chrome.
+
+## B02: Reducing fittings and boltset uses
+
+- Reducing: MESC plus the component, run DN and branch DN, linked back to the physical cell. A fixed pair may export only with the existing qualified schedule and other fields. A true run range remains a held inventory entry in this lane, even if expansion was enabled in the original converter; the original reviewed expansion workflow is unchanged.
+- Coated and Standard Boltsets: MESC plus the exact Word assembly title and Pipe DN, linked to the count and physical dimensions. No default nominal inch length and no collapsing different assembly titles with the same MESC and Pipe DN. Grouped instrument-assembly items are visible but held for their separate existing review. No conversion of the Pipe DN to Size 1.
+- Actual R5 controls: Table 21 `7630662351` is run DN80 × branch DN50; Table 24 `7680310381` states a run range DN80–200 with branch DN15; Tables 26, 27 and 35 share `8138662741` at Pipe DN50 but have different assembly titles. The full Word pipeline in a local DOM harness matched the original qualified CAPS row cells for the first five families (208 ready out of 217 occurrences). This is not Windows Chrome acceptance.
+- First Chrome run loaded and converted R5, then stopped because the test skipped the real Pipe source setup screen before attempting precision entry. The browser test now follows the correct UI and separately checks the R5 reducer and repeated boltset uses. Updated CI must be checked before claiming the browser journey passed.
+
+## B03: Thermowells, instrument boltsets and lap-joint flanges
+
+- Thermowell candidates use the Word MESC, nominal DN, and exact stem length. A different length cannot borrow another short code. Existing explicit short-code review rules still apply.
+- Instrument boltsets use the original assembly occurrence, pipe DN, quantity and literal MESC. The reverse lane accepts only a single unambiguous assembly with the existing referenced instrument confirmation, the matching Word heading DN, and traceable count. Matching dimensions from another use are not automatically copied. If the existing mapper groups multiple assembly uses, the reverse lane retains each source occurrence and holds the group instead of exporting it as one.
+- Lap-joint flanges use the original assembly occurrence and an explicit flange DN on its row or the exact Word heading DN after the existing explicit heading confirmation. Unconfirmed or unrelated sizes, repeated uses that lacked separate approved mappings, and mismatched class revisions are not exported.
+- R5 original XML: Table 23 has six DN50 thermowell MESC rows, including `7683378211` at 230 mm and `7683378231` at 305 mm (no length-specific short code in Table 12). Tables 39 and 40 each contain instrument boltset `8138662761` and lap-joint flange `7662202181`; both original occurrences remain identifiable rather than collapsing into one export row.
+- Focused logic tests cover exact and held cases of all three additions. GitHub-hosted Chrome already passed the earlier B02 R5 reducer, boltset and Pipe download path. This batch adds browser checks for the thermowell and duplicate assembly controls. That rerun is not acceptance on the owner's Windows Chrome.
+
+## Next batches
+
+1. Add cross-family consolidated review/export with explicit held, excluded and conflict counts. Compare 11502 and R5 separately against independent frozen workbook evidence; never fill from comparison.
+2. Add bounded reducing-range expansion only if its existing explicit, source-backed qualification can be respected here; continue holding unqualified ranges.
+3. Reopen a versioned conversion receipt and verify scope, source revision and download hashes stay associated with the same job.
+
+## B04: one consolidated CAPS download
+
+The All families tab reviews the current Word file, class and revision, family selections,
+explicit settings and field evidence together. No workbook data is used for population.
+The summary shows qualified rows, holds, deliberate exclusions and source-scope issues per
+family. Searching changes the on-screen review, not the download.
+
+Consolidation uses the existing type-aware CAPS receiving identity plus class and revision.
+Different legitimate boltset uses stay separate. If multiple physical occurrences target the
+same output identity, every candidate remains visible; none is silently merged or emitted.
+Explicitly excluded occurrences remain audit-only. The partial label means source issues or
+held rows, not merely that the operator selected a smaller scope.
+
+The audit connects each planned CSV record (record 1 is the header) to its Word cell,
+matched definition and field-level evidence. The receipt is unbound before download; after
+download it records the exact CSV file name, row count and SHA-256. Reopening the view or
+changing the source requires a fresh review rather than reusing a stale result.
+
+Local checks covered actual record positions, holds, explicit exclusions, and collisions
+across family tabs. The real R5 Chrome suite also checks the combined download and compares
+its SHA-256 against the receipt. No claim of a passing browser run before Actions completes.
+
+## B05: Optional run-range expansion
+
+- The reverse workspace can opt in to the existing reducing mapper’s selected Word DN series. The option starts off for each source and is independent of the original converter. It applies to the reducing family in either the single-family or consolidated view.
+- Each expanded child retains the same physical MESC cell and branch DN, records both range endpoints and the exact schedule DN cell, and must pass the existing component/schedule checks. Missing endpoints, ambiguous DN locations and duplicate receiving identities do not silently export. The batch receipt also records the expanded identities.
+- Verification: Node cases cover missing endpoints, a sparse DN series, duplicated schedule DN, identity collision, and no false exclusions in the consolidated view. Browser replay checks the opt-in and includes source links. An independent private component-and-size key comparison checks coverage without feeding a reference workbook into the mapper.
+
+## B06: Weld-in insert and reducing wall thickness
+
+- Recognize the exact legacy CIAOB / WELD-IN CON. INS. BW definition. Each explicit run/branch MESC still needs a unique Word definition and unique Word schedule entries; no sizes or schedules come from a workbook.
+- In the legacy reducing schedule dialect, a positive decimal thickness is retained in mm and converted to inches at 0.001 in resolution using exact decimal rounding. Integer and suffixed schedule designations remain identical in both columns. The audit points to the Word cell and distinguishes derived inches from a copied source value. Other schedule dialects and families are unchanged.
+- Regression tests distinguish 8.7 mm → 0.343 in, 6.35 mm → 0.250 in, and the unchanged labels 10 and 10S. A nonmatching description cannot inherit the CIAOB rule. The private browser check replays both off/on modes and compares contextual identities to a separate reference; a rounded historical reference is not substituted for the current Word value.
+
+## B07: Pipe audit and decimal wall thickness
+
+The legacy Pipe family now uses the same typed wall-field rule as Reducing Fittings. Plain decimal Word wall thickness is retained in mm and independently converted for the inch field; a schedule designation remains unchanged. The split-pipe dialect and all other families are unchanged. Private browser verification compares actual Pipe downloads before/after, with revision and optional header-marked columns reported separately.
+
+## B08: Flanges audit and decimal wall thickness
+
+Legacy schedule-driven flanges reuse the typed wall rule already used for Pipe and Reducing Fittings. Weld-neck numeric values retain the Word mm value and derive inches; blind flanges and other schedule-exempt components still leave these fields blank. Split-flange schedules and lap-joint routing are not changed by this conversion fix.
+
+## B09: Reviewed Lap Joint catalogue grouping
+
+Repeated assembly uses remain separate and held in MESC-first until the reviewer confirms the common Word heading DN and explicitly chooses one catalogue row. The approval is bound to the actual group identity and all source cells; conflicting, missing, or changed evidence cannot reuse it. The resulting CSV row retains both assembly/MESC references and individual quantities in the audit without summing or exporting an assembly quantity. No catalogue grouping rule is hardcoded to a particular class or identifier.
+
+## B10: Fittings audit and decimal wall thickness
+
+Legacy scheduled Fittings reuse the existing metric/inch wall rule. Schedule-exempt socket-weld rows stay blank and the split-fitting dialect is unchanged. The regression distinguishes schedule-required butt-weld rows from exempt socket-weld rows. The private browser benchmark verifies all fitting identities and compares required fields separately from optional metadata and revision.
+
+## B11: Miscellaneous gasket schedule applicability
+
+Recognize the documented legacy camprofile gasket description as schedule-exempt. The four wall fields stay empty; no sizes, materials or values are inferred from a reference. The known butt-weld strainer schedule rule and unknown description handling remain unchanged. A same-MESC size disagreement across revisions is reported, not overwritten.
+
+### B12 — Flanged Thermowell identity (13421 Rev N)
+
+- The MESC-first basis formerly held both occurrences when MESC, DN and stem length were identical, even if the selected Word tables explicitly mapped them to different short codes. The general catalogue and specific definitions are separate: TWND/TWNS for 230 mm and TWND/TWNL for 255 mm. They share physical specifications but are distinct receiving CAPS identities.
+- Preserve the exact MESC cell, title/DN and stem length. Split a repeated specification only when every physical candidate has one exact qualified mapping and all have distinct short codes backed by their own Word definition. A title change alone, an input alias, an unresolved/ambiguous mapping or a repeated short code is not sufficient. Other families and the standalone top-down mapper are unchanged.
+- Real 13421 desktop cloud-browser export: 6 ready / 4 held to 10 ready / 0 held. Six existing rows byte-equivalent by CSV-cell comparison; four recovered; all 250 required cells match Rev M; Rev N output retained. CSV SHA-256: `7ff1f78980b8d7d62a14b1a9771c043dc48da8dad86568f0685c6973d4dd5e5c`. Private inputs and downloads are not committed.
+- Local tests cover distinct Word codes, same-code collisions across titles, duplicate rows, missing and conflicting definitions, single-table scope, exact MESC facts and combined output parity.
+
+### B13 — MESC-first one-screen export
+
+- After Word conversion, the primary Continue button opens MESC-first. Advanced exposes the existing classic HTML → CAPS workflow; the classic batch has its own explicit label and still uses its existing executor.
+- The loaded class and revision, Word allowance, explicit inch precision, and run-range opt-in are displayed above the preview. Ready/held totals and the CSV/audit actions sit before the row table. Inch precision remains class-wide, opt-in and reset on a new Word source. Expanding from Word DN remains opt-in. Changing either invalidates an existing consolidated preview.
+- No layout or engineering semantics changed in the CSV writer or mapper. The 91502 Rev M browser flow selected two decimals on MESC-first, showed 3 mm → 0.12 in, produced 405 ready / 0 held, and returned byte-identical CSV SHA-256 `4be5a85a153419db97fae22d916c7222d5b60bbabdafb9f5284655f1e4f1f914`. Unsetting precision blocks export as before; opening a new source resets both choices. R5 browser regression covers the new entry point, explicit precision, Advanced routing and combined audit. Private Word files are not committed.
+### B14 - Socket-welded plug bossets
+
+The original Word tables were preserved but the mapper excluded the Alternative Miscellaneous section. The draft recognizes the exact socket-welded material/piping heading pair and the plug-bosset component definition in that source scope. It joins six-digit stems and four-digit suffixes from the same row, takes DN from the matrix, carries the Word short name and material, and leaves inapplicable schedule fields empty. It does not use the workbook to fill fields or admit other alternative components. Invalid IDs and missing or conflicting definitions stay held.
+
+Installed Windows Chrome, original 91502 Rev M Word and workbook: 37 to 42 exportable rows; 42 exact identities and 1,092 matching required cells. The five new rows retain table, DN, stem and suffix references. All 37 previous CSV rows are unchanged. CSV SHA-256: c98a2cac6953e07669545954cdbbb684f424a14fb894b195254d5ecffaea24fc. Private source files and exports are not committed.
+
+### B15 - Classic scope and consolidated instrument evidence
+
+Classic family, preview, batch and audit paths exclude MESC-first CSV masters. The
+Classic built-in nominal checkbox and manual decisions still apply. Activating or
+removing a reverse-workflow master no longer invalidates Classic results.
+
+The consolidated receipt binds every source use of an approved grouped instrument
+boltset to one CSV record. Source positions represented by the grouping are not
+reported as excluded. The master provenance and per-use quantities are retained;
+genuinely unselected source rows and reference-only records still do not export.
+
+Installed Windows Chrome verified Classic before and after activating the three
+reverse masters, retained the reverse results on return, and confirmed saved masters
+stay inactive when a Word source is opened in a fresh session. The private combined
+download matched all 24,024 required cells on 924 of 930 reference rows. Six
+instrument references lacked qualifying Word evidence and were not exported.
+Unit coverage exercises the grouped receipt and genuinely excluded control rows.
+Private source documents, lookup CSVs and outputs were not committed.

@@ -1,0 +1,426 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs'), path=require('node:path'), vm=require('node:vm');
+const dir=path.join(__dirname,'../prototype/js'), sandbox=vm.createContext({});
+for(const f of ['xy_caps_engine.js','xy_caps_config.js','caps_class_profile.js','caps_family.js'])
+ vm.runInContext(fs.readFileSync(path.join(dir,f),'utf8'),sandbox,{filename:f});
+const Caps=vm.runInContext('CapsFamily',sandbox);
+const plain=x=>JSON.parse(JSON.stringify(x));
+let serial=0;
+const cell=(text,extra={})=>({text,heading:text,fact:{id:'w'+(++serial),raw:text},...extra});
+const row=(...xs)=>xs.map(x=>cell(x));
+const mat={id:'matrix',number:4,section:'Standard',kind:'wide',dns:['15','20','25','40']};
+const source={classIdentity:{classId:'12345',classRevision:'A',tableId:'class',
+ sources:{classId:cell('12345').fact,classRevision:cell('A').fact}},
+ classRating:{status:'mapped',rating:150,source:cell('150').fact},
+ classAllowance:{status:'mapped',mm:'0',source:cell('0').fact},ledger:new Map()};
+const discovery={matrices:Object.fromEntries(Object.keys(Caps.families).map(k=>[k,k==='pipe'?[mat]:[]])),
+ tables:new Map([
+ ['class',[row('Carbon steel')]],
+ ['matrix',[row('Pipes','Nominal Diameter (DN)'),row('Description','MESC','15','20','25','40'),row('PIPE SML BE','000123','0001','0002','','-')]],
+ ['definition',[row('PE','PIPE SML BE','DN 15-40','GRADE-A')]],
+ ['schedule',[row('DN','Schedule'),row('15','80'),row('20','')]]
+ ]),contexts:[{id:'definition',number:2,family:'pipe',section:'Standard'}],
+ schedules:[{id:'schedule',number:3,start:1}],discoveryIssues:[]};
+const selection={matrixIds:['matrix'],contextIds:['definition'],scheduleId:'schedule'};
+const go=(s=selection,d=discovery)=>Caps.mescFirst(source,d,'pipe',s,null,Caps.exportPolicy());
+const baseline=go();
+assert.deepEqual(plain(baseline.rows.map(x=>[x.mesc,x.at.dn,x.status])),[
+ ['0001230001',15,'ready'],['0001230002',20,'held']]);
+assert.equal(baseline.accepted[0].cells[16],'80');
+assert.equal(baseline.accepted[0].cells[26],'0001230001');
+assert.equal(baseline.accepted[0].cells[28],'GRADE-A');
+assert.match(baseline.rows[1].reason,/schedule/i);
+const pipeWall={...discovery,tables:new Map(discovery.tables)};
+pipeWall.tables.set('schedule',[row('DN','Schedule'),row('15','8.7'),row('20','10S')]);
+const pipeWallCheck=go(selection,pipeWall);
+assert.deepEqual(plain(pipeWallCheck.accepted.map(r=>r.cells.slice(16,20))),[
+ ['8.7','0.343',null,null],['10S','10S',null,null]]);
+assert.equal(pipeWallCheck.accepted[0].fields.find(f=>f.index===17).basis,'derived');
+
+assert.deepEqual(plain(baseline.accepted.map(r=>r.cells)),
+ plain(Caps.map(source,discovery,'pipe',selection,null,Caps.exportPolicy()).accepted.map(r=>r.cells)));
+assert.deepEqual(plain(go({...selection,contextIds:[]}).rows.map(r=>r.status)),['held','held']);
+assert.deepEqual(plain(go({...selection,pipeScope:{matrix:{first:3,last:3,dns:['20']}}}).rows.map(r=>r.at.dn)),[20]);
+assert.equal(go({...selection,pipeScope:{matrix:{first:1,last:3,dns:['20']}}}).notes.length,1);
+assert.equal(Caps.mescFirst(source,discovery,'lap',selection,null).rows.length,0);
+const duplicate={...discovery,tables:new Map(discovery.tables)};
+duplicate.tables.set('matrix',[...discovery.tables.get('matrix'),row('PIPE SML BE','000123','0001','','','')]);
+const dup=go(selection,duplicate);
+assert.equal(dup.accepted.length,0);
+assert.match(dup.rows[0].reason,/More than one/);
+const unlinked={...discovery,tables:new Map(discovery.tables)};
+const matrix=discovery.tables.get('matrix').map(r=>r.slice());
+matrix[1][2]={text:'15'};unlinked.tables.set('matrix',matrix);
+assert.match(go(selection,unlinked).rows[0].reason,/Word location/);
+const foreign={...discovery,contexts:discovery.contexts.map(x=>({...x,section:'Different section'}))};
+assert.equal(go(selection,foreign).accepted.length,0);
+const unmatched={...discovery,tables:new Map(discovery.tables)};
+unmatched.tables.set('definition',[row('PE','PIPE SML BE','DN 15-40','GRADE-A'),row('P2','PIPE SML BE','DN 15-40','GRADE-B')]);
+assert.match(go(selection,unmatched).rows[0].reason,/Multiple/);
+assert.equal(go({...selection,matrixIds:[]}).rows.length,0);
+console.log('MESC-first checks passed: exact source positions, leading zeros, size, scopes, ambiguous definitions, duplicates, blanks and export parity.');
+
+const reducing={
+ ...discovery,matrices:{...discovery.matrices,reducing:[
+  {id:'pairs',number:8,section:'Standard',kind:'pair',run:0,branch:2,first:4,components:['TERB'],start:2},
+  {id:'ranges',number:9,section:'Standard',kind:'range',branch:0,min:1,max:3,first:5,components:['TERB'],start:2}
+ ]},
+ contexts:[{id:'rdef',number:3,family:'reducing',section:'Standard'}],
+ tables:new Map([...discovery.tables,
+  ['pairs',[row('Run','x','Branch','','TERB'),row('DN','','DN','',''),row('50','x','15','','7672306821'),
+   row('50','x','25','','7672306821'),row('80','x','15','','7672306821'),row('80','x','20','','7672306000')]],
+  ['ranges',[row('Branch','Run min.','-','Run max.','','TERB'),row('DN','DN','','DN','',''),row('15','50','-','80','','7672306999')]],
+  ['rdef',[row('TERB','TEE RED. BW','DN 15-80','GRADE-R')]],
+  ['schedule',[row('DN','Schedule'),row('15','80'),row('20',''),row('25','80'),row('50','40'),row('80','40')]]
+ ])
+};
+const rsel={matrixIds:['pairs','ranges'],contextIds:['rdef'],scheduleId:'schedule',expandRanges:true};
+const r=Caps.mescFirst(source,reducing,'reducing',rsel,null,Caps.exportPolicy());
+assert.deepEqual(plain(r.accepted.map(x=>[x.cells[12],x.cells[14],x.cells[26]])),[
+ [50,15,'7672306821'],[50,25,'7672306821'],[80,15,'7672306821']]);
+assert.match(r.rows.find(x=>x.mesc==='7672306000').reason,/schedule/i);
+assert.deepEqual(plain(r.rows.find(x=>x.mesc==='7672306999').runRange),[50,80]);
+assert.match(r.rows.find(x=>x.mesc==='7672306999').reason,/unexpanded/);
+assert.equal(r.accepted.some(x=>x.cells[26]==='7672306999'),false);
+const optRange={...rsel,expandRanges:false,mescExpandRanges:true};
+const ranged=(d=reducing,s=optRange)=>Caps.mescFirst(source,d,'reducing',s,null);
+const heldCode='7672306999';
+const expanded=ranged();
+assert.deepEqual(plain(expanded.rows.filter(x=>x.mesc===heldCode).map(x=>[x.at.dn,x.at.branchDn,x.status])),[
+ [50,15,'ready'],[80,15,'ready']]); // NPS 65 exists, but was not listed in this Word schedule.
+for(const x of expanded.rows.filter(x=>x.mesc===heldCode)){
+ assert.ok(x.expandedRun.table===3);
+ assert.ok(x.fields.find(f=>f.index===12).sources.some(f=>f.id===x.evidence.size.id));
+}
+const noMax={...reducing,tables:new Map(reducing.tables)};
+noMax.tables.set('schedule',reducing.tables.get('schedule').slice(0,-1));
+assert.match(ranged(noMax).rows.find(x=>x.mesc===heldCode).reason,/both run range endpoints/);
+const duplicateDn={...reducing,tables:new Map(reducing.tables)};
+duplicateDn.tables.set('schedule',[...reducing.tables.get('schedule'),row('50','40')]);
+const dupRange=ranged(duplicateDn).rows.filter(x=>x.mesc===heldCode);
+assert.deepEqual(plain(dupRange.map(x=>[x.at.dn,x.status])),[[50,'held'],[80,'ready']]);
+const conflictRange={...reducing,tables:new Map(reducing.tables)};
+conflictRange.tables.set('pairs',[...reducing.tables.get('pairs'),row('50','x','15','','7672306999')]);
+assert.ok(ranged(conflictRange).rows.filter(x=>x.mesc===heldCode&&x.at.dn===50).every(x=>x.status==='held'));
+const checkedBatch=Caps.mescBatch(source,reducing,{reducing:optRange},null);
+assert.equal(checkedBatch.exports.filter(x=>x.mesc===heldCode&&x.expandedRun).length,2);
+assert.equal(checkedBatch.entries.find(x=>x.family==='reducing').rows.filter(x=>x.mesc===heldCode&&x.status==='excluded').length,0);
+console.log('Opt-in range checks passed: Word-only DN set, source links, missing endpoint, duplicate DN, collision and batch parity.');
+const inserts={...reducing,matrices:{...reducing.matrices,reducing:[
+ {...reducing.matrices.reducing[0],components:['CIAOB']} ]},tables:new Map(reducing.tables)};
+inserts.tables.set('pairs',[row('Run','x','Branch','','CIAOB'),row('DN','','DN','',''),
+ row('80','x','15','','7672306881'),row('80','x','25','','7672306882'),row('50','x','15','','7672306883')]);
+inserts.tables.set('rdef',[row('CIAOB','WELD-IN CON. INS. BW','DN 15-80','GRADE-C')]);
+inserts.tables.set('schedule',[row('DN','Schedule'),row('15','10S'),row('25','6.35'),row('50','10'),row('80','8.7')]);
+const insertResult=()=>Caps.mescFirst(source,inserts,'reducing',{...rsel,matrixIds:['pairs']},null);
+const insWall=insertResult();
+assert.deepEqual(plain(insWall.accepted.map(x=>x.cells.slice(16,20))),[
+ ['8.7','0.343','10S','10S'],['8.7','0.343','6.35','0.250'],['10','10','10S','10S']]);
+assert.equal(insWall.accepted[0].fields.find(x=>x.index===17).basis,'derived');
+assert.equal(insWall.accepted[0].fields.find(x=>x.index===17).sources[0].raw,'8.7');
+inserts.tables.set('rdef',[row('CIAOB','WELD-IN CON. INS. SW','DN 15-80','GRADE-C')]);
+assert.equal(insertResult().accepted.length,0);
+console.log('CIAOB checks passed: exact component, distinct mm/in widths, source custody, and unchanged schedule labels.');
+
+
+
+const boltTitleA='Std boltset flange joint',boltTitleB='Std boltset blind joint';
+const bRecord=(id,number,title)=>({id,number,kind:'bolt',section:'Standard',title,titleFact:cell(title).fact,start:1});
+const bolts={
+ ...discovery,matrices:{...discovery.matrices,standard:[bRecord('b1',10,boltTitleA),bRecord('b2',11,boltTitleB)]},
+ contexts:[{id:'stud',number:7,family:'standard',section:'Standard'}],instrumentBolts:[],
+ tables:new Map([...discovery.tables,
+  ['b1',[row(boltTitleA),row('40','4','½','x','70','8140270271')]],
+  ['b2',[row(boltTitleB),row('40','4','½','x','80','8140270271')]],
+  ['stud',[row('STUD','Studbolt with nuts','-','GRADE-B')]]
+ ])
+};
+const bs={matrixIds:['b1','b2'],contextIds:['stud'],studboltCode:'STUD',boltCodes:{[boltTitleA]:'BSF1',[boltTitleB]:'BSS1'},boltLengths:{70:'3',80:'3¼'}};
+const b=Caps.mescFirst(source,bolts,'standard',bs,null,Caps.exportPolicy());
+assert.deepEqual(plain(b.accepted.map(x=>[x.cells[7],x.cells[12],x.cells[20],x.cells[23],x.cells[26]])),[
+ ['BSF1',null,40,70,'8140270271'],['BSS1',null,40,80,'8140270271']]);
+const missing=Caps.mescFirst(source,bolts,'standard',{...bs,boltLengths:{70:'3'}},null,Caps.exportPolicy());
+assert.equal(missing.rows.length,2);
+assert.equal(missing.accepted.length,1);
+assert.match(missing.rows[1].reason,/nominal inch length not supplied/i);
+const scopedBolt=Caps.mescFirst(source,bolts,'standard',{...bs,matrixIds:['b2']},null,Caps.exportPolicy());
+assert.deepEqual(plain(scopedBolt.accepted.map(x=>x.cells[7])),['BSS1']);
+console.log('Special-family checks passed: run/branch pairs, held ranges and blank branch schedules, distinct boltset uses with shared MESC and Pipe DN.');
+
+const thermoMatrix={id:'thermo',number:20,section:'Standard',kind:'thermowell',start:2,size:50,length:null,nps:null,
+ title:'Thermowell flgd DN 50',titleFact:cell('Thermowell flgd DN 50').fact,
+ dialect:'compact-thermowell/v1',definitionIds:['twdef']};
+const thermo={
+ ...discovery,matrices:{...discovery.matrices,thermowell:[thermoMatrix]},
+ contexts:[{id:'twdef',number:6,family:'thermowell',section:'Standard',dialect:'compact-thermowell/v1'}],
+ tables:new Map([...discovery.tables,
+  ['thermo',[row('Thermowell flgd DN 50'),row('Length (mm)','MESC number'),
+   row('140','0123456789'),row('180','0123456789'),row('200','0123456790')]],
+  ['twdef',[row('TW40','Thermowell flgd DN 50 L=140 mm','DN 50','SS316'),
+   row('TW80','Thermowell flgd DN 50 L=180 mm','DN 50','SS316')]]
+ ])
+};
+const therm=Caps.mescFirst(source,thermo,'thermowell',{matrixIds:['thermo'],contextIds:['twdef']},null,Caps.exportPolicy());
+assert.deepEqual(plain(therm.rows.map(x=>[x.wordCode,x.at.dn,x.lengthMm,x.status])),[
+ ['0123456789',50,140,'ready'],['0123456789',50,180,'ready'],['0123456790',50,200,'held']]);
+assert.deepEqual(plain(therm.accepted.map(x=>x.cells[6])),['TW40','TW80']);
+
+const lapUse={table:21,row:4,column:3,name:'Lap Joint Flange',mesc:'0123400001',code:'0123400001',
+ heading:'Instrument connection DN 50',headerDn:'50',headingFact:cell('Instrument connection DN 50').fact,
+ dn:'40',dnFact:cell('40').fact,codeFact:cell('0123400001').fact,descriptionFact:cell('Lap Joint Flange').fact};
+const lapDef={table:7,row:1,name:lapUse.name,short:'LJF',mat:'GRADE-L',shortFact:cell('LJF').fact,materialFact:cell('GRADE-L').fact};
+const lapGroup={key:'lap-1',mesc:lapUse.mesc,name:lapUse.name,uses:[lapUse],definition:lapDef,defs:[lapDef],
+ sourceDn:'40',ownedDns:['40'],headerDns:['50'],suggestedDn:'40',dnFacts:[lapUse.dnFact]};
+const lapAt=(g,opts={})=>Caps.mescFirst(source,{...discovery,lapCandidates:[g]},'lap',opts,null,Caps.exportPolicy());
+const ownLap=lapAt(lapGroup);
+assert.equal(ownLap.accepted[0].cells[12],40);
+assert.equal(ownLap.rows[0].requestedDn,null);
+assert.equal(lapAt(lapGroup,{lapRevision:'Z'}).accepted.length,0);
+const unconfirmed={...lapGroup,uses:[{...lapUse,dn:null,dnFact:null}],sourceDn:null,ownedDns:[],suggestedDn:'50',dnFacts:[lapUse.headingFact]};
+assert.equal(lapAt(unconfirmed).rows[0].requestedDn,'50');
+assert.equal(lapAt(unconfirmed,{lapInputs:{'lap-1':{mode:'input',dn:'80',reference:'Other drawing'}}}).accepted.length,0);
+assert.equal(lapAt(unconfirmed,{lapInputs:{'lap-1':{mode:'header',dn:'50'}}}).accepted[0].cells[12],50);
+assert.equal(lapAt({...lapGroup,uses:[lapUse,{...lapUse,table:22}]}).accepted.length,0);
+const secondLap={...unconfirmed.uses[0],quantity:'1',table:22,heading:'Instrument connection DN 50 – alternate assembly',
+ headingFact:cell('alternate header DN50').fact,codeFact:cell('0123400001').fact,descriptionFact:cell(lapUse.name).fact};
+const repeatedLap={...unconfirmed,uses:[{...unconfirmed.uses[0],quantity:'1'},secondLap],dnFacts:[lapUse.headingFact,secondLap.headingFact]};
+const groupKey=Caps.lapCatalogueKey(repeatedLap);
+assert.ok(groupKey);
+const approvedLap={mode:'header',dn:'50',catalogueKey:groupKey};
+assert.equal(lapAt(repeatedLap,{lapInputs:{'lap-1':{mode:'header',dn:'50'}}}).accepted.length,0);
+const groupedLap=lapAt(repeatedLap,{lapInputs:{'lap-1':approvedLap}});
+assert.equal(groupedLap.accepted.length,1);
+assert.deepEqual(plain(groupedLap.rows[0].lapUses.map(x=>[x.at.table,x.quantity])),[[21,'1'],[22,'1']]);
+const lapBatch=Caps.mescBatch(source,{...discovery,lapCandidates:[repeatedLap]},{
+ lap:{matrixIds:[],contextIds:[],lapInputs:{'lap-1':approvedLap}}},null);
+assert.equal(lapBatch.exports.filter(x=>x.family==='lap').length,1);
+assert.equal(lapBatch.exports.find(x=>x.family==='lap').lapUses.length,2);
+assert.equal(lapAt({...repeatedLap,uses:[repeatedLap.uses[0],{...secondLap,quantity:'2'}]},
+ {lapInputs:{'lap-1':approvedLap}}).accepted.length,0);
+assert.equal(lapAt({...repeatedLap,uses:[repeatedLap.uses[0],{...secondLap,headerDn:'40'}]},
+ {lapInputs:{'lap-1':approvedLap}}).accepted.length,0);
+console.log('Lap catalogue confirmation preserves two source uses, rejects changed or conflicting evidence, and yields one batch row.');
+
+
+const insUse={table:22,row:4,heading:'Instrument connection DN 40',headingFact:cell('Instrument connection DN 40').fact,
+ count:'4',countFact:cell('4').fact,codeFact:cell('0123400002').fact,descriptionFact:cell('Studbolt with nuts').fact,ambiguous:false};
+const insGroup={key:'inst-1',dn:'40',mesc:'0123400002',count:'4',matches:[],uses:[insUse]};
+const opt={confirmed:true,reference:'Word assembly check',code:'IBS',dn:'40',diameter:'½',mm:'70',definition:'stud:0'};
+const insAt=(g,choice)=>Caps.mescFirst(source,{...bolts,instrumentBolts:[g]},'standard',{
+ ...bs,matrixIds:[],instrumentInputs:{'inst-1':choice}
+},null,Caps.exportPolicy());
+assert.equal(insAt(insGroup).rows[0].status,'held');
+assert.equal(insAt(insGroup,opt).accepted[0].cells[25],4);
+assert.equal(insAt(insGroup,{...opt,dn:'50'}).accepted.length,0);
+assert.equal(insAt({...insGroup,uses:[insUse,{...insUse,table:23}]},opt).accepted.length,0);
+console.log('Remaining families passed: thermowell length keys; exact or confirmed lap size; singleton confirmed instrument count; conflicts held.');
+
+const comboMatrix={id:'flange',number:43,section:'Standard',kind:'wide',dns:['15']};
+const combo={...discovery,
+ matrices:{...discovery.matrices,flanges:[comboMatrix]},
+ contexts:[...discovery.contexts,{id:'flangedef',number:8,family:'flanges',section:'Standard'}],
+ tables:new Map([...discovery.tables,
+  ['flange',[row('Flanges','Nominal Diameter (DN)'),row('Description','MESC','15'),row('BLIND FLANGE CL 150 RF','123456','1234')]],
+  ['flangedef',[row('BLFL','BLIND FLANGE CL 150 RF','DN 15-15','GRADE-B')]]
+ ])};
+const options={pipe:selection,flanges:{matrixIds:['flange'],contextIds:['flangedef']}};
+const batch=Caps.mescBatch(source,combo,options,null,Caps.exportPolicy());
+const flangeWall={...combo,tables:new Map(combo.tables)};
+flangeWall.tables.set('flange',[...combo.tables.get('flange'),row('WN FLANGE CL 150 RF','123456','1235')]);
+flangeWall.tables.set('flangedef',[...combo.tables.get('flangedef'),row('WNFL','WN FLANGE CL 150 RF','DN 15-15','GRADE-C')]);
+flangeWall.tables.set('schedule',[row('DN','Schedule'),row('15','8.7')]);
+const flWall=Caps.mescFirst(source,flangeWall,'flanges',{matrixIds:['flange'],contextIds:['flangedef'],scheduleId:'schedule'},null);
+assert.deepEqual(plain(flWall.accepted.map(r=>[r.cells[6],...r.cells.slice(16,20)])),[
+ ['BLFL',null,null,null,null],['WNFL','8.7','0.343',null,null]]);
+const fittingWall={...discovery,
+ matrices:{...discovery.matrices,fittings:[{...comboMatrix,id:'fit'}]},
+ contexts:[{id:'fitdef',number:44,family:'fittings',section:'Standard'}],
+ tables:new Map([...discovery.tables, ['fit',[row('Fittings','Nominal Diameter (DN)'),row('Description','MESC','15'),
+   row('ELBOW 90 BW','123456','1236'),row('ELBOW 90 SW','123456','1237')]],
+   ['fitdef',[row('E90BW','ELBOW 90 BW','DN 15-15','G'),row('E90SW','ELBOW 90 SW','DN 15-15','G')]],
+   ['schedule',[row('DN','Schedule'),row('15','8.7')]]])};
+const fitW=Caps.mescFirst(source,fittingWall,'fittings',{matrixIds:['fit'],contextIds:['fitdef'],scheduleId:'schedule'},null);
+assert.deepEqual(plain(fitW.accepted.map(r=>[r.cells[6],...r.cells.slice(16,20)])),[
+ ['E90BW','8.7','0.343',null,null],['E90SW',null,null,null,null]]);
+
+
+assert.deepEqual(plain(batch.totals),{ready:2,held:1,excluded:0,notes:0});
+assert.equal(batch.partial,true);
+assert.deepEqual(plain(batch.exports.map(e=>[e.csvRecord,e.family,e.mesc])),[
+ [2,'pipe','0001230001'],[3,'flanges','1234561234']]);
+assert.equal(batch.exports[0].at.table,4);
+assert.equal(batch.entries.find(e=>e.family==='pipe').rows.find(r=>r.status==='held').csvRecord,undefined);
+assert.deepEqual(plain(batch.accepted.map(e=>e.cells[26])),['0001230001','1234561234']);
+const outOfScope=Caps.mescBatch(source,combo,{...options,pipe:{...selection,matrixIds:[]}},null,Caps.exportPolicy());
+assert.deepEqual(plain(outOfScope.totals),{ready:1,held:0,excluded:2,notes:0});
+assert.equal(outOfScope.partial,false);
+assert.ok(outOfScope.entries.find(e=>e.family==='pipe').rows.every(r=>r.status==='excluded'&&r.csvRecord===undefined));
+const collision={...combo,tables:new Map(combo.tables)};
+collision.tables.set('flange',[...combo.tables.get('flange').slice(0,2),row('BLIND FLANGE CL 150 RF','000123','0001')]);
+collision.tables.set('flangedef',[row('PE','BLIND FLANGE CL 150 RF','DN 15-15','GRADE-B')]);
+const blocked=Caps.mescBatch(source,collision,options,null,Caps.exportPolicy());
+assert.equal(blocked.accepted.length,0);
+assert.equal(blocked.conflicts.length,1);
+assert.deepEqual(plain(blocked.conflicts[0].sources.map(s=>s.family)),['pipe','flanges']);
+assert.equal(blocked.totals.held,3);
+assert.equal(blocked.exports.length,0);
+console.log('Consolidated MESC-first passed: exact CSV positions, held and excluded rows, and conflicting cross-family identity.');
+
+assert.equal(Caps.miscSchedule('GASKET CAMPROFILE LAT. CL 150'),false);
+assert.equal(Caps.miscSchedule('GASKET CAMPROFILE LAT. CL 300'),false);
+assert.equal(Caps.miscSchedule('GASKET CAMPROFILE LAT. CL 150 OTHER'),null);
+assert.equal(Caps.miscSchedule('STRAINER Y-TYPE BW CL 150'),true);
+console.log('Miscellaneous gasket schedule eligibility uses exact Word description.');
+
+const wordTwTypeA='Thermowell flgd DN 40', wordTwTypeB='Thermowell flgd DN 40 L=230 mm';
+const sharedTwCode='0123491151';
+const twMatrix=(id,number,title,length)=>({id,number,kind:'thermowell',section:'Standard',start:1,size:40,length,nps:null,
+ title,titleFact:cell(title).fact});
+const twA=twMatrix('twcatalogue',60,wordTwTypeA,null), twB=twMatrix('twlength',61,wordTwTypeB,230);
+const twFixture={
+ ...discovery,matrices:{...discovery.matrices,thermowell:[twA,twB]},
+ contexts:[{id:'twmapping',number:59,family:'thermowell',section:'Standard'}],
+ tables:new Map([...discovery.tables,
+  [twA.id,[row(wordTwTypeA),row('230',sharedTwCode)]],
+  [twB.id,[row(wordTwTypeB),row('230',sharedTwCode)]],
+  ['twmapping',[row('TW1',wordTwTypeA,'DN 40-40','MAT'),row('TW2',wordTwTypeB,'DN 40-40','MAT')]]])
+};
+const twSelection={matrixIds:[twA.id,twB.id],contextIds:['twmapping']};
+const twRun=(d=twFixture,s=twSelection)=>Caps.mescFirst(source,d,'thermowell',s,null);
+const twOut=twRun();
+assert.deepEqual(plain(twOut.accepted.map(x=>[x.cells[6],x.cells[26],x.derived.stemLengthMm,x.at.table])),
+ [['TW1',sharedTwCode,230,60],['TW2',sharedTwCode,230,61]]);
+for(const r of twOut.rows){
+ assert.ok(r.fields.find(f=>f.index===26).sources.some(f=>f.id===r.evidence.mesc.id));
+ assert.equal(r.fields.find(f=>f.index===6).basis,'source');
+}
+const twVariant=(rowsA,defs)=>{
+ const tables=new Map(twFixture.tables);
+ if(rowsA)tables.set(twA.id,rowsA);
+ if(defs)tables.set('twmapping',defs);
+ return {...twFixture,tables};
+};
+const twRowA=twFixture.tables.get(twA.id);
+assert.equal(twRun(twVariant([...twRowA,row('230',sharedTwCode)])).accepted.length,0);
+assert.equal(twRun(twVariant(null,[row('TW1',wordTwTypeA,'DN 40-40','MAT'),row('TW1',wordTwTypeB,'DN 40-40','MAT')])).accepted.length,0);
+assert.equal(twRun(twVariant(null,[row('TW1',wordTwTypeA,'DN 40-40','MAT')])).accepted.length,0);
+assert.equal(twRun(twVariant(null,[...twFixture.tables.get('twmapping'),row('TW3',wordTwTypeB,'DN 40-40','MAT')])).accepted.length,0);
+assert.equal(twRun(twFixture,{...twSelection,matrixIds:[twA.id]}).accepted.length,1);
+assert.equal(Caps.mescBatch(source,twFixture,{thermowell:twSelection},null).exports.filter(x=>x.family==='thermowell').length,2);
+console.log('Thermowell checks passed: distinct source codes and exact positions; repeated, same-code, missing and ambiguous definitions still held; selection and batch parity.');
+
+/* Match explicitly paired Word sections, not a class number or fixed table positions. */
+vm.runInContext('const CapsExplicit={inspect:(_source, table)=>table.fixtureRows};',sandbox);
+function socketFixture({suffix='0001',duplicate=false,material=true,interrupted=false,wrongMatrixHeading=false,mixed=false}={}){
+ const layout=[
+    [row('ALTERNATIVE COMPONENT MATERIAL DESCRIPTION (SOCKET WELDED)')],
+    [row('Reducing Fittings')],
+    [row('Miscellaneous')],
+    [row('BPAOW','PLUG BOSSET SW X THRD','DN 15-20',material?'GRADE-X':''),
+     ...(duplicate?[row('BPAOW','PLUG BOSSET SW X THRD','DN 15-20','GRADE-Y')]:[])],
+    ...(interrupted?[[row('PIPING COMPONENTS')]]:[]),
+    [row(wrongMatrixHeading?'ALTERNATIVE PIPING COMPONENTS (OTHER)':'ALTERNATIVE PIPING COMPONENTS (SOCKET WELDED)')],
+    [row('Miscellaneous','Nominal Diameter (DN)'),row('Item Description','MESC','15','20'),
+     row('PLUG BOSSET SW X THRD','012345',suffix,'-'),
+     ...(mixed?[row('UNSUPPORTED MISC ITEM','012346','0002','-')]:[])]
+ ];
+ const s={...source,tables:layout.map((fixtureRows,i)=>({id:'socket-'+i,number:i+11,part:'word/document.xml',
+     fixtureRows,table:{parentElement:{}}}))};
+ const d=Caps.discover(s);
+ d.tables.set('class',[row('Carbon steel')]);
+ const sel={matrixIds:d.matrices.misc.map(m=>m.id),contextIds:d.contexts.filter(c=>c.family==='misc').map(c=>c.id)};
+ return Caps.mescFirst(s,d,'misc',sel,null);
+}
+const socket=socketFixture({mixed:true});
+assert.equal(socket.rows.length,1);
+assert.equal(socket.accepted.length,1);
+assert.deepEqual(plain(socket.accepted.map(r=>[r.cells[6],r.cells[12],r.cells[16],r.cells[26],r.cells[28],r.at.section])),
+ [['BPAOW',15,null,'0123450001','GRADE-X','Alternative']]);
+assert.ok(socket.rows[0].evidence.stem.id&&socket.rows[0].evidence.mesc.id&&socket.rows[0].evidence.size.id);
+assert.equal(socketFixture({suffix:'001'}).rows[0].status,'held');
+assert.equal(socketFixture({duplicate:true}).rows[0].status,'held');
+assert.equal(socketFixture({material:false}).rows[0].status,'held');
+assert.equal(socketFixture({interrupted:true}).rows.length,0);
+assert.equal(socketFixture({wrongMatrixHeading:true}).rows.length,0);
+console.log('Socket-welded Miscellaneous: seven source scope and mapping controls passed.');
+
+{
+ const csv=Caps.nominalMasterColumns.join(',')+'\r\n'+
+    '12345,A,standard,Std boltset flange,600,0000000001,20,2 1/2,500,19 3/4,"example, row 2"\r\n';
+ const master=Caps.parseNominalMaster('\uFEFF'+csv);
+ const policy=Caps.exportPolicy({nominalLookup:true,nominalMaster:master});
+ const scope={classId:'12345',revision:'A',family:'standard',title:'Std boltset flange',
+    pipe:'600',mesc:'0000000001',count:'20',diameter:'2 1/2'};
+ const exact=Caps.resolveNominal('500',policy,null,scope);
+ assert.equal(exact.value,'19\u00be');
+ assert.equal(exact.reference,'example, row 2');
+ assert.equal(exact.importRecord,2);
+ for(const change of [{revision:'B'},{family:'coated'},{pipe:'500'},{mesc:'0000000002'}])
+    assert.equal(Caps.resolveNominal('500',policy,null,{...scope,...change}).value,null);
+ for(const [mm,change] of [['510',{}],['500',{count:'21'}],['500',{diameter:'2 1/4'}]]){
+    const result=Caps.resolveNominal(mm,policy,null,{...scope,...change});
+    assert.equal(result.value,null);
+    assert.match(result.rule,/conflict/i);
+ }
+ assert.equal(Caps.resolveNominal('500',Caps.exportPolicy({...policy,nominalDecisions:{500:{mode:'blank'}}}),null,scope).value,null);
+ assert.equal(Caps.resolveNominal('500',Caps.exportPolicy(),null,scope).value,null);
+ assert.throws(()=>Caps.parseNominalMaster(csv+csv.split('\r\n')[1]+'\r\n'),/duplicate/i);
+ assert.throws(()=>Caps.parseNominalMaster(csv.replace('19 3/4','19.685')),/invalid identity/i);
+ assert.throws(()=>Caps.parseNominalMaster(csv.replace('"example, row 2"','"unclosed')),/unclosed/i);
+ console.log('Nominal master verifies exact identity, source trace, Word dimension conflicts, duplicate rejection and no fallback.');
+}
+
+{
+ const header=Caps.variantMasterColumns.join(',');
+ const row='12345,A,standard,Std boltset flange,STBT,ABCD,"reference, row 2"';
+ const coated='12345,A,coated,Coated boltset std flange,STB1,ABCD,reference';
+ const master=Caps.parseVariantMaster([header,row,coated].join('\n'));
+ const policy=Caps.exportPolicy({variantMaster:master});
+ const id={classId:'12345',classRevision:'A'};
+ const resolve=(title,word='',code='',family='standard',identity=id)=>Caps.resolveBoltVariant(policy,identity,family,title,word,code);
+ assert.equal(resolve('Std boltset flange').wordCode,'STBT');
+ assert.equal(resolve(' Std  boltset flange ').variantCode,'ABCD');
+ assert.equal(resolve('Std boltset flange').reference,'reference, row 2');
+ assert.equal(resolve('Coated boltset std flange','','','coated').wordCode,'STB1');
+ assert.match(resolve('Std boltset flange','STBX','ABCD').error,/manual/i);
+ assert.match(resolve('Std boltset flange','STBT','MISMATCH').error,/manual/i);
+ assert.match(resolve('Std boltset flange','','','standard',{...id,classRevision:'B'}).error,/no exact/i);
+ assert.throws(()=>Caps.parseVariantMaster([header,row,row].join('\n')),/duplicate/i);
+ assert.throws(()=>Caps.parseVariantMaster([header,row,row.replace('boltset flange','boltset orifice')].join('\n')),/assigned to two/i);
+ assert.throws(()=>Caps.parseVariantMaster([header,row.replace('Std boltset flange','Std bolt set flange Joint with gasket')].join('\n')),/invalid ordinary/i);
+ assert.equal(Caps.resolveBoltVariant(Caps.exportPolicy(),id,'standard','Std boltset flange','STBT','MANUAL').variantCode,'MANUAL');
+ console.log('Variant master verifies exact assembly and revision, family separation, sources, conflicts, duplicate codes and unchanged manual setup.');
+}
+
+{
+ const second={...insUse,table:23,heading:'Instrument connection DN 40 Fig HS',
+    headingFact:cell('Instrument connection DN 40 Fig HS').fact,countFact:cell('4').fact,
+    codeFact:cell('0123400002').fact,descriptionFact:cell('Studbolt with nuts').fact};
+ const dim={table:10,row:4,diameter:'\u00be',mm:'70',diameterFact:cell('\u00be').fact,mmFact:cell('70').fact};
+ const g={...insGroup,uses:[insUse,second],suggestion:dim,matches:[dim]};
+ const head=Caps.instrumentMasterColumns.join(',');
+ const exact='12345,A,standard,40,0123400002,STUD,IBS,4,3/4,70,3,GRADE-B,approved,Instrument connection DN 40|Instrument connection DN 40 Fig HS,workbook row 8';
+ const inactive=exact.replace(',approved,',',reference-only,').replace('0123400002','0123400003');
+ const go=(group,line=exact)=>Caps.mescFirst(source,{...bolts,instrumentBolts:[group]},'standard',
+    {...bs,matrixIds:[]},null,Caps.exportPolicy({instrumentMaster:Caps.parseInstrumentMaster([head,line,inactive].join('\n'))}));
+ const r=go(g);
+ assert.equal(r.accepted.length,1);
+ assert.equal(r.rows.length,1);
+ assert.deepEqual(plain(r.accepted[0].cells.slice(22,27)),['\u00be',70,'3',4,'0123400002']);
+ assert.deepEqual(plain(r.rows[0].instrumentUses.map(v=>[v.table,v.row,v.count])),[[22,4,'4'],[23,4,'4']]);
+ assert.equal(r.rows[0].catalogueSource.reference,'workbook row 8');
+ const batch=Caps.mescBatch(source,{...bolts,instrumentBolts:[g]},{standard:{...bs,matrixIds:[]}},null,
+    Caps.exportPolicy({instrumentMaster:Caps.parseInstrumentMaster([head,exact,inactive].join('\n'))}));
+ const standard=batch.entries.find(e=>e.family==='standard');
+ assert.deepEqual(plain(standard.rows.filter(x=>x.status==='excluded').map(x=>x.at.table)),[10,11]);
+ assert.equal(batch.exports.length,1);
+ assert.deepEqual(plain(batch.exports[0].instrumentUses.map(v=>[v.table,v.row,v.count])),[[22,4,'4'],[23,4,'4']]);
+ assert.deepEqual(plain(batch.exports[0].catalogueSource),plain(r.rows[0].catalogueSource));
+ assert.equal(go({...g,uses:[insUse]}).accepted.length,0);
+ assert.equal(go({...g,count:null}).accepted.length,0);
+ assert.equal(go({...g,suggestion:{...dim,mm:'80'}}).accepted.length,0);
+ assert.equal(go(g,exact.replace(',approved,',',reference-only,')).accepted.length,0);
+ assert.throws(()=>Caps.parseInstrumentMaster([head,exact.replace(',standard,',',coated,')].join('\n')),/approved row needs exact Standard/);
+ assert.throws(()=>Caps.parseInstrumentMaster([head,exact,exact].join('\n')),/duplicate/i);
+ console.log('Instrument catalogue uses one approved row, keeps both Word uses, and blocks reference-only, source and dimensional conflicts.');
+}

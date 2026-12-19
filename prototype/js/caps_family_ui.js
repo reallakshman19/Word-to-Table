@@ -8,15 +8,17 @@
         '<button type="button" id="family-mode">Open advanced mapping</button></header>'+
         '<div id="family-workflow"><nav class="conversion-steps" aria-label="Family conversion steps">'+
         '<button type="button" data-family-page="source">1. DOCX → HTML</button>'+
-        '<button type="button" data-family-page="caps">2. HTML → CAPS</button>'+
-        '<button type="button" data-family-page="verify">3. Audit</button></nav>'+
+        '<button type="button" data-family-page="mesc">MESC-first (parallel)</button>'+
+        '<button type="button" data-family-page="verify">3. Audit</button>'+
+        '<details id="family-advanced"><summary>Advanced</summary>'+
+        '<button type="button" data-family-page="caps">Classic HTML → CAPS</button></details></nav>'+
         '<section id="family-source" aria-label="DOCX to HTML"><h3>Review the source</h3>'+
         '<button type="button" id="family-open">Choose Word file</button> '+
         '<button type="button" id="family-convert">Convert to structured HTML</button> '+
-        '<button type="button" id="family-next" disabled>Continue to HTML → CAPS</button>'+
+        '<button type="button" id="family-next" disabled>Continue to MESC-first</button>'+
         '<p id="family-source-status" role="status"></p><div id="family-audit"></div></section>'+
         '<section id="family-caps" aria-label="HTML to CAPS" hidden>'+
-        '<div id="family-export-policy"></div><div class="family-batch"><button type="button" id="family-batch-run" disabled><span aria-hidden="true">&#9654; </span>Run all CAPS subtabs</button>'+
+        '<div id="family-export-policy"></div><div class="family-batch"><button type="button" id="family-batch-run" disabled><span aria-hidden="true">&#9654; </span>Run classic batch</button>'+
         '<p id="family-batch-status" role="status">Convert a Word document in Step 1 first.</p>'+
         '<div id="family-batch-results"></div></div>'+
         '<div class="family-grid"><nav aria-label="Component families" class="family-links">'+
@@ -33,6 +35,23 @@
         '<button type="button" data-caps-family="standard">2.6.2 Standard boltsets</button></details>'+
         '<button type="button" data-caps-family="lap">2.7 Lap Joint Flanges</button></nav>'+
         '<div><h3 id="family-heading" tabindex="-1"></h3><div id="family-editor"></div></div></div></section>'+
+        '<section id="family-mesc" aria-label="MESC-first conversion" hidden><h3>MESC-first conversion</h3>'+
+        '<p>Choose a family, confirm the Word-based export settings, then review and download qualified rows.</p>'+
+        '<nav id="mesc-first-families" aria-label="MESC-first component families" class="pipeline-stages"></nav>'+
+        '<section class="mesc-run-settings" id="mesc-run-settings" aria-labelledby="mesc-settings-heading" hidden>'+
+        '<div class="mesc-settings-head"><h4 id="mesc-settings-heading">Export settings</h4><span id="mesc-source-identity"></span></div>'+
+        '<div class="mesc-settings-fields"><div><label for="mesc-first-precision">CAPS inch precision (corrosion allowance)</label>'+
+        '<select id="mesc-first-precision" aria-describedby="mesc-precision-status"></select>'+
+        '<p id="mesc-precision-status"></p></div>'+
+        '<label id="mesc-first-range-option" hidden><input type="checkbox" id="mesc-first-range"> Expand run ranges from the selected Word DN table</label></div></section>'+
+        '<div id="mesc-nominal-master" hidden></div><div id="mesc-variant-master" hidden></div><div id="mesc-instrument-master" hidden></div>'+
+        '<div class="mesc-preview-controls"><label>Find MESC or DN <input id="mesc-first-query" type="search"></label>'+
+        '<button type="button" id="mesc-first-setup">Review source and definition tables</button>'+
+        '<button type="button" id="mesc-first-batch-run" hidden>Review all families</button></div>'+
+        '<div class="mesc-export-bar"><p id="mesc-first-status" role="status"></p><div class="mesc-export-actions">'+
+        '<button type="button" id="mesc-first-export" disabled>Download MESC-first CAPS CSV</button>'+
+        '<button type="button" id="mesc-first-audit" disabled>Download MESC-first audit</button></div></div>'+
+        '<div id="mesc-first-results"></div><button type="button" id="mesc-first-more" hidden>Show more rows</button></section>'+
         '<section id="family-verify" aria-label="Audit DOCX to CAPS" hidden><h3>Audit DOCX to CAPS</h3>'+
         '<p id="pipeline-context" role="status"></p>'+
         '<nav aria-label="Audit stages" class="pipeline-stages">'+
@@ -69,6 +88,7 @@
     const auditHome=document.createComment('Source audit home');
     const audit=el('conversion-source-slot');
     audit.before(auditHome);
+
     function showLegacy(on){
         legacy.hidden=!on;el('family-workflow').hidden=on;
         el('family-mode').textContent=on?'Open family conversion':'Open advanced mapping';
@@ -82,29 +102,342 @@
     let activeFamily='pipe', selections=new Map(), results=new Map(), outputs=new Map();
     let classInchesPlaces=null,classBoltLengths={}, batchEpoch=0, batch=null, previousBatch=null, branchReview=null;
     let policy=CapsFamily.exportPolicy(), refreshThermowellWorkbook=()=>{};
+    // Imported masters apply only to the explicit MESC-first workflow.
+    function classicExportPolicy(){
+        const {nominalMaster,variantMaster,instrumentMaster,...classic}=policy;
+        return CapsFamily.exportPolicy(structuredClone(classic));
+    }
     let pipelineStage='word',pipelineOffset=0,pipelineCache=null,pipelineVersion=0,pipelineAdmissionError=null;
     const make=(tag,text)=>{
         const n=document.createElement(tag);if(text!=null)n.textContent=text;
         return n;
     };
+    let mescView=null,mescLimit=75;
+    let mescFamily='pipe';
+    const mescTabs=el('mesc-first-families'),mescQuery=el('mesc-first-query');
+    for(const [family,details] of [...Object.entries(CapsFamily.families),['all',{title:'All families'}]]){
+        const tab=make('button',details.title);
+        tab.type='button';tab.dataset.mescFamily=family;
+        tab.setAttribute('aria-pressed',String(family===mescFamily));
+        tab.onclick=()=>{mescFamily=family;mescQuery.value='';renderMescFirst();};
+        mescTabs.append(tab);
+    }
+    mescQuery.oninput=()=>{mescLimit=75;paintMescFirst();};
+    el('mesc-first-more').onclick=()=>{mescLimit+=75;paintMescFirst();};
+    el('mesc-first-setup').onclick=()=>{
+        if(!source){openPage('source');return;}
+        activeFamily=mescFamily;openPage('caps');el('family-heading').focus();
+    };
+    const mescRange=el('mesc-first-range'), mescPrecision=el('mesc-first-precision');
+    let precisionSource=null;
+    function syncMescSettings(){
+        el('mesc-run-settings').hidden=!source;
+        mescPrecision.disabled=!source;
+        if(!source){
+            precisionSource=null;mescPrecision.replaceChildren();
+            el('mesc-source-identity').textContent='';el('mesc-precision-status').textContent='';
+            mescPrecision.removeAttribute('aria-invalid');return;
+        }
+        if(precisionSource!==source){
+            precisionSource=source;
+            const opt=(value,label)=>{const n=make('option',label);n.value=value;return n;};
+            mescPrecision.replaceChildren(opt('','Exact only (no rounding)'),...CapsFamily.inchPrecisions.map(x=>{
+                const d=CapsFamily.corrosionDecision(source,x);
+                return opt(String(x),x+' decimal '+(x===1?'place':'places')+
+                    (d.status==='resolved'?' ('+d.outputInches.toFixed(x)+' in)':''));
+            }));
+        }
+        mescPrecision.value=classInchesPlaces??'';
+        const {classId,classRevision}=source.classIdentity??{};
+        el('mesc-source-identity').textContent=classId?'Class '+classId+' · Rev '+classRevision:'Class or revision not established';
+        const d=CapsFamily.corrosionDecision(source,classInchesPlaces), needs=d.status==='precision-required';
+        mescPrecision.setAttribute('aria-invalid',String(needs));
+        const status=el('mesc-precision-status');
+        status.textContent=(needs?'Word: '+d.sourceMm+' mm. Select inch precision to export.':
+            d.status==='resolved'?'Word: '+d.sourceMm+' mm → CAPS: '+(classInchesPlaces===null?d.outputInches:
+                d.outputInches.toFixed(classInchesPlaces))+' in ('+(classInchesPlaces===null?'exact':classInchesPlaces+' decimals')+').':
+            'Word does not state one corrosion allowance.')+' Applies to all families in this loaded class.';
+    }
+    mescPrecision.onchange=()=>{
+        const next=mescPrecision.value===''?null:+mescPrecision.value;
+        if(next===classInchesPlaces)return;
+        classInchesPlaces=next;results.clear();outputs.clear();previousBatch=null;branchReview=null;
+        invalidateBatch();renderVerify();renderMescFirst();
+    };
+    mescRange.onchange=()=>renderMescFirst();
+    el('mesc-first-batch-run').onclick=()=>{
+        if(!source||mescFamily!=='all')return;
+        const inputs={selections:Object.fromEntries(CapsFamily.mescFirstFamilies.map(family=>[family,
+            {...structuredClone(selections.get(family)??initial(family)),
+                ...(family==='reducing'?{mescExpandRanges:mescRange.checked}:{})}])),
+            exportPolicy:structuredClone(policy),inchesPlaces:classInchesPlaces,
+            runRangeExpansion:mescRange.checked?'selected Word DN table':'off',consolidateBoltLabels:false};
+        try{
+            const result=CapsFamily.mescBatch(source,discovery,inputs.selections,inputs.inchesPlaces,inputs.exportPolicy);
+            mescView={source,family:'all',inputs,result};
+            mescLimit=75;paintMescFirst();
+        }catch(error){mescView=null;paintMescFirst();el('mesc-first-status').textContent=error.message;}
+    };
+    function renderMescFirst(){
+        const family=mescFamily;
+        for(const tab of mescTabs.querySelectorAll('button'))tab.setAttribute('aria-pressed',String(tab.dataset.mescFamily===family));
+        mescLimit=75;
+        if(!source||family==='all')mescView=null;
+        else{
+            const selection=structuredClone(selections.get(family)??initial(family)), exportPolicy=structuredClone(policy);
+            if(family==='reducing')selection.mescExpandRanges=mescRange.checked;
+            const inputs={selection,exportPolicy,inchesPlaces:classInchesPlaces,
+                ...(family==='reducing'?{runRangeExpansion:mescRange.checked?'selected Word DN table':'off'}:{}),
+                ...(CapsFamily.isBoltFamily(family)?{consolidateBoltLabels:false}:{})};
+            mescView={source,family,inputs,result:CapsFamily.mescFirst(source,discovery,family,selection,classInchesPlaces,exportPolicy)};
+        }
+        paintMescFirst();
+    }
+
+    const masterViews=[
+        {id:'mesc-nominal-master',policyKey:'nominalMaster',label:'nominal bolt lengths',store:'caps-nominal-length-master/v1',
+            inputLabel:'Nominal bolt length master CSV',template:'caps-nominal-bolt-length-master-template.csv',
+            explain:'Import a CSV with original bolt dimensions and a reference for each nominal inch value. Only column Y is filled.',
+            parse:CapsFamily.parseNominalMaster,columns:CapsFamily.nominalMasterColumns,
+            headers:['Assembly','Pipe DN','MESC','Word mm','Nominal in','Source'],
+            preview:e=>[e.title,e.pipe,e.mesc,e.mm,e.value,e.reference]},
+        {id:'mesc-variant-master',policyKey:'variantMaster',label:'bolt variant codes',store:'caps-bolt-variant-master/v1',
+            inputLabel:'Bolt variant code master CSV',template:'caps-bolt-variant-master-template.csv',
+            explain:'Import a CSV for ordinary Standard and Coated assemblies. The Word code must exist in the source. The CAPS variant fills column H only.',
+            parse:CapsFamily.parseVariantMaster,columns:CapsFamily.variantMasterColumns,
+            headers:['Assembly','Family','Word code','CAPS code','Source'],
+            preview:e=>[e.title,e.family,e.wordCode,e.variantCode,e.reference]},
+        {id:'mesc-instrument-master',policyKey:'instrumentMaster',label:'instrument boltsets',store:'caps-instrument-bolt-master/v1',
+            inputLabel:'Instrument boltset master CSV',template:'caps-instrument-bolt-master-template.csv',filterFamily:true,
+            explain:'Approved rows require matching Word uses. Reference-only rows remain visible but never export.',
+            parse:CapsFamily.parseInstrumentMaster,columns:CapsFamily.instrumentMasterColumns,
+            headers:['Family','Pipe DN','MESC','CAPS code','Disposition','Source'],
+            preview:e=>[e.family,e.pipe,e.mesc,e.variantCode,e.disposition,e.reference]}
+    ];
+    function renderMasterLookup(config,forceOpen=false){
+        const host=el(config.id),wasOpen=forceOpen||host.querySelector('details')?.open;
+        host.replaceChildren();
+        host.hidden=!source||!['standard','coated','all'].includes(mescFamily);
+        if(host.hidden)return;
+        const details=make('details'), summary=make('summary','Master lookup: '+config.label+
+            (policy[config.policyKey]?' (active for this Word file)':''));details.open=!!wasOpen;details.append(summary);
+        details.append(make('p',config.explain+' Stored locally in this browser; activate it separately for each Word file.'));
+        const template=make('a','Download CSV template');
+        template.download=config.template;
+        template.href='data:text/csv;charset=utf-8,'+encodeURIComponent(config.columns.join(',')+'\r\n');
+        const input=make('input');input.type='file';input.accept='.csv,text/csv';input.setAttribute('aria-label',config.inputLabel);
+        const label=make('label','Preview CSV ');label.append(input);
+        const apply=make('button','Save master and use for this Word file');
+        const use=make('button','Use saved master for this Word file');
+        const off=make('button','Turn off for this Word file');
+        for(const b of [apply,use,off])b.type='button';
+        const status=make('p');status.setAttribute('role','status');
+        const preview=make('div');let candidate=null,saved=null,nonce=0;
+        const visible=rows=>config.filterFamily&&mescFamily!=='all'?rows.filter(([,e])=>e.family===mescFamily):rows;
+        const classRows=entries=>Object.entries(entries).filter(([,e])=>e.classId===String(source.classIdentity?.classId)&&
+            e.revision===source.classIdentity?.classRevision);
+        try{
+            const raw=localStorage.getItem(config.store);
+            if(raw)saved=config.parse(raw);
+        }catch{status.textContent='The saved lookup could not be read. Import a valid replacement CSV.';}
+        apply.disabled=true;use.disabled=!saved||!classRows(saved).length||!!policy[config.policyKey];off.disabled=!policy[config.policyKey];
+        if(config.filterFamily&&(policy[config.policyKey]||saved)){
+            const listed=visible(Object.entries(policy[config.policyKey]??Object.fromEntries(classRows(saved))));
+            const table=make('table'),head=make('tr'); for(const h of config.headers)head.append(make('th',h)); table.append(head);
+            for(const [,e] of listed.slice(0,12)){const row=make('tr');for(const v of config.preview(e))row.append(make('td',v));table.append(row);}
+            if(listed.length)details.append(table);
+        }
+        if(!status.textContent)status.textContent=policy[config.policyKey]?
+            Object.keys(policy[config.policyKey]).length+' master rows active for this class/revision.':
+            saved?classRows(saved).length+' saved rows for this class/revision; not active.':'No master CSV active.';
+        const change=(entries)=>{
+            policy[config.policyKey]=entries?Object.fromEntries(classRows(entries)):null;
+            renderMescFirst();
+            el(config.id).querySelector('details').open=true;
+        };
+        input.onchange=async()=>{
+            const token=++nonce;candidate=null;apply.disabled=true;preview.replaceChildren();
+            const file=input.files[0];if(!file){status.textContent='No new CSV selected.';return;}
+            try{
+                if(file.size>1500000)throw Error('Choose a UTF-8 CSV under 1.5 MB.');
+                const csv=await file.text(),entries=config.parse(csv);
+                if(token!==nonce||!host.contains(input))return;
+                const scoped=classRows(entries);
+                candidate={csv,entries};apply.disabled=!scoped.length;
+                status.textContent=Object.keys(entries).length+' valid rows; '+scoped.length+' for this class/revision. Preview only. Saving replaces the previous browser master.';
+                const displayed=visible(scoped);
+                if(displayed.length){
+                    const table=make('table'),head=make('tr');
+                    for(const h of config.headers)head.append(make('th',h));
+                    table.append(head);
+                    for(const [,e] of displayed.slice(0,12)){
+                        const row=make('tr');for(const v of config.preview(e))row.append(make('td',v));
+                        table.append(row);
+                    }
+                    preview.append(table);if(displayed.length>12)preview.append(make('p','Showing the first 12 of '+displayed.length+' rows for this class/revision.'));
+                }
+            }catch(error){if(token===nonce)status.textContent=error.message+' No saved or active lookup changed.';}
+        };
+        apply.onclick=()=>{
+            if(!candidate||!classRows(candidate.entries).length)return;
+            try{localStorage.setItem(config.store,candidate.csv);}
+            catch{status.textContent='Unable to save the master in this browser. The active lookup was not changed.';return;}
+            change(candidate.entries);
+        };
+        use.onclick=()=>{if(saved&&classRows(saved).length)change(saved);};
+        off.onclick=()=>change(null);
+        details.append(template,label,apply,use,off,status,preview);host.append(details);
+    }
+    function paintMescFirst(){
+        const status=el('mesc-first-status'), host=el('mesc-first-results'), csv=el('mesc-first-export'), audit=el('mesc-first-audit');
+        const more=el('mesc-first-more'), view=mescView;
+        syncMescSettings();for(const config of masterViews)renderMasterLookup(config);
+        host.replaceChildren();csv.disabled=true;audit.disabled=true;more.hidden=true;
+        el('mesc-first-batch-run').hidden=mescFamily!=='all';el('mesc-first-batch-run').disabled=!source;
+        el('mesc-first-setup').hidden=!source||mescFamily==='all';
+        el('mesc-first-range-option').hidden=!source||!['reducing','all'].includes(mescFamily);
+        if(!view||view.source!==source){
+            status.textContent=source&&mescFamily==='all'?'Review all families to check the current selections together.':
+                'Load and convert Word in Step 1 to read its MESC tables.';return;
+        }
+        if(view.family==='all'){paintMescBatch(view,host,status,more);return;}
+        const {result,family}=view;
+        if(!result.supported){status.textContent='This family needs a different MESC table layout. Use the existing family converter for now.';return;}
+        const held=result.rows.length-result.accepted.length;
+        const partial=held>0||result.notes.length>0;
+        const reducing=family==='reducing',bolt=CapsFamily.isBoltFamily(family),thermowell=family==='thermowell';
+        const query=mescQuery.value.trim().toLowerCase(),shown=result.rows.filter(r=>!query||
+            r.wordCode.toLowerCase().includes(query)||String(r.at.dn)===query||r.description.toLowerCase().includes(query));
+        const expanded=result.rows.some(r=>r.expandedRun);
+        const grouped=result.rows.some(r=>r.lapUses);
+        const physicalCount=expanded?new Set(result.rows.map(r=>JSON.stringify([r.at.table,r.at.row,r.at.column]))).size:
+            result.rows.reduce((n,r)=>n+(r.lapUses?.length??1),0);
+        status.replaceChildren(make('strong',result.accepted.length+' ready · '+held+' held'),
+            ' · '+physicalCount+' populated MESC cells'+(expanded?' · '+result.rows.length+' run/branch rows':grouped?' · '+result.rows.length+' catalogue rows':'')+
+            '.'+(result.notes.length?' '+result.notes.length+' source-scope issues.':'')+
+            ' Showing '+Math.min(mescLimit,shown.length)+' of '+shown.length+'. Search only filters the preview.');
+        if(result.notes.length){
+            const notices=make('details'),list=make('ul');notices.append(make('summary','Source-scope issues'),list);
+            for(const note of result.notes)list.append(make('li',note));
+            host.append(notices);
+        }
+        if(shown.length){
+            const table=make('table'), headers=make('tr'), body=make('tbody');
+            for(const title of ['MESC in Word',reducing?'Run DN':bolt?'Pipe DN':'DN','NPS',
+                ...(reducing?['Branch DN','Branch NPS']:bolt?['Bolt dimensions and count']:thermowell?['Stem length (mm)']:[]),
+                bolt?'Assembly/use':'Description','Earlier Word definition','Result','MESC source']){
+                const h=make('th',title);h.scope='col';headers.append(h);
+            }
+            const head=make('thead');head.append(headers);table.append(head,body);
+            for(const r of shown.slice(0,mescLimit)){
+                const tr=make('tr'), src=make('td','Table '+r.at.table+' / row '+r.at.row+' / col '+r.at.column+' ');
+                wordLink(src,r.evidence.mesc,'Open source');
+                if(r.lapUses)for(const u of r.lapUses.slice(1)){
+                    const extra=make('div','Table '+u.at.table+' / row '+u.at.row+' / col '+u.at.column+' ');
+                    wordLink(extra,u.mesc,'Open additional assembly use');src.append(extra);
+                }
+                tr.append(make('td',r.wordCode),make('td',r.runRange&&!r.expandedRun?r.runRange.join('–'):r.at.dn??(r.requestedDn?r.requestedDn+' (unconfirmed)':'—')),make('td',r.nps??'—'),
+                    ...(reducing?[make('td',r.at.branchDn??'—'),make('td',r.branchNps??'—')]:bolt?
+                        [make('td',r.cells||r.kind==='bolt'?(r.cells?.[22]??r.boltDiameter??'—')+' in × '+
+                            (r.cells?.[23]??r.lengthMm??'—')+' mm · '+(r.cells?.[25]??r.count??'—')+' bolts':
+                            (r.count?r.count+' bolts · dimensions unconfirmed':'—'))]:
+                        thermowell?[make('td',r.lengthMm??'—')]:[]),
+                    make('td',bolt?r.variant??r.description:r.cells?.[9]??r.description),make('td',r.context?'Table '+r.context.table+' / row '+r.context.row:'—'),
+                    make('td',r.status==='ready'?(r.expandedRun?'Ready · from '+r.runRange.join('–'):'Ready'):r.reason),src);
+                body.append(tr);
+            }
+            const scroll=make('div');scroll.className='family-scroll';scroll.append(table);host.append(scroll);
+        }
+        more.hidden=shown.length<=mescLimit;
+        setMescDownloads(view,partial,held,status);
+    }
+    function paintMescBatch(view,host,status,more){
+        const {result}=view, {ready,held,excluded,notes}=result.totals;
+        const table=make('table'),head=make('thead'),tr=make('tr'),body=make('tbody');
+        for(const title of ['Family','Ready','Held','Outside scope','Source issues']){
+            const h=make('th',title);h.scope='col';tr.append(h);
+        }
+        head.append(tr);table.append(head,body);
+        for(const entry of result.entries){
+            const row=make('tr'),name=make('button',CapsFamily.families[entry.family].title),first=make('td');
+            name.type='button';name.onclick=()=>{
+                mescFamily=entry.family;mescQuery.value='';renderMescFirst();
+            };
+            first.append(name);row.append(first,make('td',entry.counts.ready),make('td',entry.counts.held),
+                make('td',entry.counts.excluded),make('td',entry.notes.length));body.append(row);
+        }
+        const scroll=make('div');scroll.className='family-scroll';scroll.append(table);host.append(scroll);
+        const q=mescQuery.value.trim().toLowerCase(), details=make('details');details.open=true;
+        const relevant=result.entries.flatMap(entry=>q?entry.rows:entry.rows.filter(r=>r.status!=='ready'))
+            .filter(r=>!q||r.wordCode.toLowerCase().includes(q)||String(r.at.dn)===q||String(r.at.branchDn)===q||
+                r.description.toLowerCase().includes(q)||CapsFamily.families[r.family].title.toLowerCase().includes(q));
+        details.append(make('summary',q?'Matching occurrences':'Held and out-of-scope occurrences'));
+        const issues=make('ol');details.append(issues);host.append(details);
+        for(const entry of result.entries)for(const note of entry.notes)
+            issues.append(make('li',CapsFamily.families[entry.family].title+': '+note));
+        for(const row of relevant.slice(0,mescLimit)){
+            const item=make('li',CapsFamily.families[row.family].title+' · '+row.wordCode+' · Word table '+row.at.table+
+                ', row '+row.at.row+', column '+row.at.column+' · '+
+                (row.status==='ready'?'Ready in CSV record '+row.csvRecord:row.reason)+' ');
+            wordLink(item,row.evidence.mesc,'Open source');issues.append(item);
+        }
+        status.textContent=ready+' ready · '+held+' held · '+excluded+' outside selected scope'+
+            (notes?' · '+notes+' source issues':'')+'. Showing '+Math.min(mescLimit,relevant.length)+' of '+relevant.length+
+            ' review entries. Search does not change the download.';
+        more.hidden=relevant.length<=mescLimit;
+        setMescDownloads(view,result.partial,held,status);
+    }
+    function setMescDownloads(view,partial,held,status){
+        const {result,family}=view,all=family==='all';
+        const csv=el('mesc-first-export'),audit=el('mesc-first-audit');
+        csv.textContent='Download '+(partial?'partial ':'')+(all?'consolidated ':'')+'MESC-first CAPS CSV';
+        csv.disabled=!result.accepted.length;
+        const current=()=>mescView===view&&source===view.source&&!el('family-mesc').hidden;
+        const stem=[source.classIdentity?.classId,source.classIdentity?.classRevision,
+            all?'consolidated':family,'MESC-first'].filter(Boolean).join('-');
+        csv.onclick=async()=>{
+            if(!current()||!result.accepted.length)return;
+            try{
+                const data=CapsTypedExport.csv({columns:result.columns,accepted:result.accepted}),sha256=await XYInventory.hash(data);
+                if(!current())return;
+                const name=stem+(partial?'-partial':'')+'.csv';
+                download(name,data,'text/csv;charset=utf-8');
+                view.downloaded={name,sha256,rows:result.accepted.length,partial};
+                status.textContent='Downloaded '+result.accepted.length+' qualified rows. '+held+' held rows were not exported.';
+            }catch(error){if(current())status.textContent=error.message;}
+        };
+        audit.disabled=false;
+        audit.textContent=all?'Download consolidated MESC-first audit':'Download MESC-first audit';
+        audit.onclick=()=>{
+            if(!current())return;
+            const evidence=all?{totals:result.totals,families:result.entries,conflicts:result.conflicts,csvRecords:result.exports}:
+                {rows:result.rows,notes:result.notes};
+            download(stem+'-audit.json',JSON.stringify({schema:all?'caps-mesc-first-batch/v1':'caps-mesc-first/v1',
+                family,wordSha:source.revision,htmlSha:source.htmlSha256,inputs:view.inputs,...evidence,
+                download:view.downloaded??null},null,2),'application/json');
+        };
+    }
     function openPage(page){
-        for(const id of ['source','caps','verify'])el('family-'+id).hidden=id!==page;
+        for(const id of ['source','caps','verify','mesc'])el('family-'+id).hidden=id!==page;
         for(const b of root.querySelectorAll('[data-family-page]')){
             if(b.dataset.familyPage===page)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
         }
-        if(page==='caps')renderEditor();
+        if(page==='caps'){el('family-advanced').open=true;renderEditor();}
         if(page==='verify')renderVerify();
+        if(page==='mesc')renderMescFirst();
     }
     for(const b of root.querySelectorAll('[data-family-page]'))b.onclick=()=>openPage(b.dataset.familyPage);
     for(const b of root.querySelectorAll('[data-caps-family]'))b.onclick=()=>{activeFamily=b.dataset.capsFamily;renderEditor();el('family-heading').focus();};
     openPage('source');
     el('family-open').onclick=()=>el('fileInput').click();
-    el('family-next').onclick=()=>openPage('caps');
+    el('family-next').onclick=()=>{openPage('mesc');el('mesc-first-precision').focus();};
     function clearSource(){
         ++conversionNonce;++referenceNonce;sourceStages.clear();
+        mescRange.checked=false;
         source=currentRun=discovery=reference=null;pipelineAdmissionError=null;classInchesPlaces=null;classBoltLengths={};policy=CapsFamily.exportPolicy();selections=new Map();results=new Map();outputs=new Map();
         el('family-reference').value='';el('family-reference-status').textContent='';el('family-reference-class').replaceChildren();
         el('family-next').disabled=true;invalidateBatch();renderEditor();renderVerify();
+        if(!el('family-mesc').hidden)renderMescFirst();
         el('family-source-status').textContent=WordPreservationUI.selected()?.name||'Choose a DOCX to begin.';
     }
     document.addEventListener('word-preservation-invalidated',clearSource);
@@ -156,7 +489,7 @@
         const details=make('details'), summary=make('summary');
         const updateLabel=()=>summary.textContent='CAPS export policy · '+policy.version+' · '+(policy.nominalLookup?
             'nominal bolt lookup enabled':'nominal bolt lookup off');
-        updateLabel();details.append(summary,make('p','Applies to each family CSV and the combined CSV. Word-sourced values are not overwritten.'));
+        updateLabel();details.append(summary,make('p','Applies to Classic family and combined exports. Imported CSV masters apply only in MESC-first. Word-sourced values are not overwritten.'));
         const changed=()=>{
             updateLabel();results.clear();outputs.clear();previousBatch=null;branchReview=null;
             invalidateBatch();renderEditor(false);renderVerify();
@@ -602,8 +935,8 @@
                     detail.replaceChildren(make('p','A piping class, a selected matrix, and a Word DN schedule table are required for this preview.'));
                     return;
                 }
-                const baseline=CapsFamily.map(source,discovery,family,{...selected,expandRanges:false},classInchesPlaces,policy);
-                const expanded=CapsFamily.map(source,discovery,family,{...selected,expandRanges:true},classInchesPlaces,policy);
+                const baseline=CapsFamily.map(source,discovery,family,{...selected,expandRanges:false},classInchesPlaces,classicExportPolicy());
+                const expanded=CapsFamily.map(source,discovery,family,{...selected,expandRanges:true},classInchesPlaces,classicExportPolicy());
                 const before=new Set(baseline.accepted.map(r=>r.key)), after=new Set(expanded.accepted.map(r=>r.key));
                 const added=expanded.accepted.filter(r=>!before.has(r.key)), removed=baseline.accepted.filter(r=>!after.has(r.key));
                 const ranges=baseline.issues.filter(r=>r.reason.startsWith('Run range needs explicit expansion')).length;
@@ -681,7 +1014,7 @@
         pl.append(precision);precisionPanel.append(pl,precisionStatus);parent.append(precisionPanel);
         updatePrecisionStatus();
         const guidance={
-            misc:'Standard only. Legacy rated orifice flange sets and butt-weld Y-strainers use the schedule at their exact DN. The split-header orifice flange sets and gaskets have no schedule in this layout. Gaskets, meter runs, threaded hex plugs and flanged Y-strainers leave schedule blank. Alternative Miscellaneous is not exported.',
+            misc:'Standard only for existing components; exact Word-backed socket-welded plug bossets are also included. Legacy rated orifice flange sets and butt-weld Y-strainers use the schedule at their exact DN. The split-header orifice flange sets and gaskets have no schedule in this layout. Gaskets, meter runs, threaded hex plugs and flanged Y-strainers leave schedule blank. Other Alternative Miscellaneous is not exported.',
             pipe:'Each pipe uses the selected schedule at its exact DN.',
             flanges:'Weld-neck and socket-weld flanges in a standard matrix use its selected schedule. The split Flanges layout does not specify wall schedule, so it stays blank; the Pipe schedule is not inherited.',
             fittings:'Butt-weld fittings use the schedule. Socket-weld fittings leave it blank.',
@@ -846,7 +1179,7 @@
         function runReview(){
             clearReview();msg.textContent='';
             try{
-                const result=CapsFamily.map(source,discovery,family,structuredClone(selected),classInchesPlaces,structuredClone(policy));
+                const result=CapsFamily.map(source,discovery,family,structuredClone(selected),classInchesPlaces,classicExportPolicy());
                 results.set(family,result);renderReview(result);renderVerify();
             }catch(error){msg.textContent=error.message;}
         }
@@ -953,7 +1286,7 @@
         function result(){
             results.delete('lap');preview.replaceChildren();status.textContent='';
             try{
-                const r=CapsFamily.map(source,discovery,'lap',structuredClone(selected),classInchesPlaces,structuredClone(policy));
+                const r=CapsFamily.map(source,discovery,'lap',structuredClone(selected),classInchesPlaces,classicExportPolicy());
                 results.set('lap',r);
                 preview.append(make('h4','CAPS preview: '+r.accepted.length+' exportable · '+(r.issues.length+r.waitingForClass.length)+' to review'));
                 if(source.classIdentity?.classRevision!==r.revision)
@@ -1005,7 +1338,10 @@
             }
             if(g.sourceDn){box.append(make('p','Flange DN '+g.sourceDn+' explicitly stated in Word.'));parent.append(box);continue;}
             const label=make('label','Size 1 (DN) '), input=make('input'), ref=make('input'), refLabel=make('label','Source reference for a different or missing DN ');
-            const choice=selected.lapInputs?.[g.key];
+            const choice=selected.lapInputs?.[g.key], catalogueKey=CapsFamily.lapCatalogueKey(g);
+            const grouped=make('input'), groupedLabel=make('label');
+            grouped.type='checkbox';grouped.checked=!!catalogueKey&&choice?.catalogueKey===catalogueKey;
+            groupedLabel.append(grouped,document.createTextNode(' Use one MESC-first catalogue row; keep all Word assembly references'));
             input.inputMode='numeric';input.maxLength=5;input.value=choice?.dn??g.suggestedDn??'';
             ref.value=choice?.reference??'';ref.maxLength=240;
             label.append(input);refLabel.append(ref);
@@ -1015,7 +1351,10 @@
                     g.suggestedDn?'Suggested from table header · Confirm DN '+g.suggestedDn+'.':
                         g.headerDns.length>1?'Different header DNs: '+g.headerDns.join(', ')+'. Enter DN and a source reference.':'Enter DN and a source reference.';
             };
-            input.oninput=ref.oninput=()=>{if(selected.lapInputs?.[g.key]){delete selected.lapInputs[g.key];changed();}update();};
+            input.oninput=ref.oninput=grouped.onchange=()=>{
+                if(selected.lapInputs?.[g.key]){delete selected.lapInputs[g.key];changed();}
+                update();
+            };
             confirm.onclick=()=>{
                 const value=input.value.trim(), reference=ref.value.trim();
                 if(!/^[1-9]\d{0,4}$/.test(value)||!Object.hasOwn(CapsFamily.npsByDn,value)){
@@ -1023,10 +1362,13 @@
                 }
                 const header=g.suggestedDn===value&&!g.ownedDns.length&&g.headerDns.length===1;
                 if(!header&&!reference){footer.textContent='Enter a source reference for this DN.';ref.focus();return;}
-                (selected.lapInputs??={})[g.key]={dn:value,mode:header?'header':'input',reference:header?'':reference};
+                (selected.lapInputs??={})[g.key]={dn:value,mode:header?'header':'input',reference:header?'':reference,
+                    ...(header&&catalogueKey&&grouped.checked?{catalogueKey}:{})};
                 update();changed();
             };
-            footer.setAttribute('role','status');update();box.append(label,refLabel,confirm,footer);parent.append(box);
+            footer.setAttribute('role','status');update();box.append(label,refLabel);
+            if(catalogueKey)box.append(groupedLabel);
+            box.append(confirm,footer);parent.append(box);
         }
         parent.append(preview,status);result();
     }
@@ -1198,7 +1540,7 @@
                 }[code]??reason),kind==='Corrosion precision'?{...item,affected:r.waitingForClass.length,familyTitle:e.title}:item);
             }
             if(CapsFamily.isBoltFamily(e.family))for(const row of r.accepted.filter(x=>x.cells[24]==null))
-                add('Needs input',e,'Nominal bolt lengths',{...row.at,reason:'Column Y is blank; Word diameter and mm length are retained.',source:row.derived?.boltLengthIn?.millimetres});
+                add('Needs input',e,'Nominal bolt lengths',{...row.at,reason:(row.derived?.boltLengthIn?.rule??'Column Y is blank')+'; Word diameter and mm length are retained.',source:row.derived?.boltLengthIn?.millimetres});
             for(const x of r.excluded)add('Excluded or unlisted',e,x.code==='no-mesc-listed'?'No MESC listed':'Other excluded source cells',x);
         }
         for(const x of run.combined.conflicts)for(const source of x.sources)
@@ -1346,7 +1688,7 @@
     batchRun.onclick=async()=>{
         if(!source||batchRun.disabled)return;
         const epoch=++batchEpoch, currentSource=source, currentDiscovery=discovery, inches=classInchesPlaces;
-        const currentPolicy=structuredClone(policy);
+        const currentPolicy=classicExportPolicy();
         const prior=previousBatch?.source===currentSource&&previousBatch.inches===inches?previousBatch.entries:new Map();
         const nextCache=new Map();
         let rechecked=0,reused=0;
@@ -1554,7 +1896,7 @@
         };
         const tableLink=(item,id,number,role,row=0,col=0)=>
             wordLink(item,factAt(id,row,col),'Open Word Table '+number+' '+role);
-        card.replaceChildren(make('h4','Word sources'),make('p','Standard Miscellaneous only. Alternative stays out of this export.'));
+        card.replaceChildren(make('h4','Word sources'),make('p','Standard Miscellaneous plus supported socket-welded plug bossets with exact Word evidence.'));
         const list=make('ul');card.append(list);
         for(const m of matrices){
             const item=make('li','MESC matrix: Table '+m.number+' | DN header: Table '+(m.headerTable??m.number)+'. ');
@@ -1567,7 +1909,7 @@
             for(const d of applicable)tableLink(item,d.id,d.number,'definitions');
             list.append(item);
         }
-        if(!matrices.length)list.append(make('li','No Standard Miscellaneous matrix selected.'));
+        if(!matrices.length)list.append(make('li','No eligible Miscellaneous matrix selected.'));
         const requiresSchedule=matrices.some(m=>!m.dialect&&discovery.tables.get(m.id).slice(m.start??2).some(row=>
             CapsFamily.miscSchedule(row[0]?.text)===true&&row.slice(2).some(c=>c.text?.trim()&&c.text.trim()!=='-')));
         const schedule=schedulesFor('misc').find(s=>s.id===selected.scheduleId);
@@ -1625,10 +1967,10 @@
             m=>m.dialect==='split-branch-ranges/v1'))return;
         const selected=selections.get('reducing')??initial('reducing');
         // List all available resolutions, without changing the user's range expansion setting.
-        const signature=JSON.stringify([selected,classInchesPlaces,policy]);
+        const signature=JSON.stringify([selected,classInchesPlaces,classicExportPolicy()]);
         if(branchReview?.source!==source||branchReview.signature!==signature)
             branchReview={source,signature,groups:CapsFamily.map(source,discovery,'reducing',
-                {...selected,expandRanges:true},classInchesPlaces,policy).branchScheduleNeeds};
+                {...selected,expandRanges:true},classInchesPlaces,classicExportPolicy()).branchScheduleNeeds};
         const groups=[...branchReview.groups];
         if(!groups.length)return;
         const form=make('form');form.id='branch-schedule-form';
@@ -1924,7 +2266,7 @@
     el('family-download-receipt').onclick=()=>{
         if(!source||!results.size)return;
         const receipt={schema:'caps-family-trace/v1',wordSha:source.revision,htmlSha:source.htmlSha256,
-            exportPolicy:structuredClone(policy),referenceSha:reference?.sha256??null,referenceProfile:reference?.profile??null,families:Object.fromEntries(results),outputs:Object.fromEntries(outputs),
+            exportPolicy:classicExportPolicy(),referenceSha:reference?.sha256??null,referenceProfile:reference?.profile??null,families:Object.fromEntries(results),outputs:Object.fromEntries(outputs),
             comparison:comparison(),crossFamilyDuplicateKeys:renderVerify()};
         download('CAPS-family-audit.json',JSON.stringify(receipt,null,2),'application/json');
     };
