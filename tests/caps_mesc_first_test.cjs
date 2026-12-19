@@ -391,3 +391,29 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.equal(Caps.resolveBoltVariant(Caps.exportPolicy(),id,'standard','Std boltset flange','STBT','MANUAL').variantCode,'MANUAL');
  console.log('Variant master verifies exact assembly and revision, family separation, sources, conflicts, duplicate codes and unchanged manual setup.');
 }
+
+{
+ const second={...insUse,table:23,heading:'Instrument connection DN 40 Fig HS',
+    headingFact:cell('Instrument connection DN 40 Fig HS').fact,countFact:cell('4').fact,
+    codeFact:cell('0123400002').fact,descriptionFact:cell('Studbolt with nuts').fact};
+ const dim={table:10,row:4,diameter:'\u00be',mm:'70',diameterFact:cell('\u00be').fact,mmFact:cell('70').fact};
+ const g={...insGroup,uses:[insUse,second],suggestion:dim,matches:[dim]};
+ const head=Caps.instrumentMasterColumns.join(',');
+ const exact='12345,A,standard,40,0123400002,STUD,IBS,4,3/4,70,3,GRADE-B,approved,Instrument connection DN 40|Instrument connection DN 40 Fig HS,workbook row 8';
+ const inactive=exact.replace(',approved,',',reference-only,').replace('0123400002','0123400003');
+ const go=(group,line=exact)=>Caps.mescFirst(source,{...bolts,instrumentBolts:[group]},'standard',
+    {...bs,matrixIds:[]},null,Caps.exportPolicy({instrumentMaster:Caps.parseInstrumentMaster([head,line,inactive].join('\n'))}));
+ const r=go(g);
+ assert.equal(r.accepted.length,1);
+ assert.equal(r.rows.length,1);
+ assert.deepEqual(plain(r.accepted[0].cells.slice(22,27)),['\u00be',70,'3',4,'0123400002']);
+ assert.deepEqual(plain(r.rows[0].instrumentUses.map(v=>[v.table,v.row,v.count])),[[22,4,'4'],[23,4,'4']]);
+ assert.equal(r.rows[0].catalogueSource.reference,'workbook row 8');
+ assert.equal(go({...g,uses:[insUse]}).accepted.length,0);
+ assert.equal(go({...g,count:null}).accepted.length,0);
+ assert.equal(go({...g,suggestion:{...dim,mm:'80'}}).accepted.length,0);
+ assert.equal(go(g,exact.replace(',approved,',',reference-only,')).accepted.length,0);
+ assert.throws(()=>Caps.parseInstrumentMaster([head,exact.replace(',standard,',',coated,')].join('\n')),/approved row needs exact Standard/);
+ assert.throws(()=>Caps.parseInstrumentMaster([head,exact,exact].join('\n')),/duplicate/i);
+ console.log('Instrument catalogue uses one approved row, keeps both Word uses, and blocks reference-only, source and dimensional conflicts.');
+}

@@ -152,10 +152,60 @@ const CapsFamily = (() => {
             ...((manualWord&&manualWord!==wordCode||manualVariant&&manualVariant!==variantCode)?
                 {error:'Manual bolt codes conflict with the active variant master; clear the manual values or turn off the master.'}:{})};
     }
+
+    const instrumentMasterColumns=Object.freeze(['class_number','revision','family','pipe_dn','mesc','word_studbolt_code',
+        'caps_variant_code','bolt_count','bolt_diameter_in','bolt_length_mm','nominal_length_in',
+        'material_description','disposition','source_assemblies','source_reference']);
+    const instrumentMasterKey=(classId,revision,family,pipe,mesc)=>JSON.stringify([String(classId),revision,family,String(pipe),mesc]);
+    function parseInstrumentMaster(csv){
+        const {header,records}=readMasterCsv(csv,instrumentMasterColumns), entries={};
+        records.forEach((r,i)=>{
+            const rowNumber=i+2,fail=reason=>{throw Error('CSV record '+rowNumber+': '+reason);};
+            if(r.length!==header.length)fail('Wrong number of fields.');
+            const [classId,revision,family,pipe,mesc,wordCode,variantCode,count,dia,mm,inch,material,disposition,rawUses,reference]=
+                instrumentMasterColumns.map(h=>r[header.indexOf(h)].trim());
+            const diameter=boltInch(dia),value=explicitInches(inch);
+            const assemblies=rawUses?rawUses.split('|').map(normalize):[];
+            if(!/^[0-9]{1,12}$/.test(classId)||!/^[A-Z0-9.-]{1,16}$/.test(revision)||!isBoltFamily(family)||
+                !dn(pipe)||!Object.hasOwn(npsByDn,pipe)||!dn(count)||!dn(mm)||!/^\d{10}$/.test(mesc)||
+                !boltCode(wordCode)||!boltCode(variantCode)||!diameter||!value||!material||material.length>240||
+                !reference||reference.length>240||/[\r\n]/.test(reference)||!['approved','reference-only'].includes(disposition)||
+                assemblies.some(h=>!h||h.length>160)||new Set(assemblies).size!==assemblies.length)
+                fail('Invalid instrument identity, dimensions, disposition, or source reference.');
+            if(disposition==='approved'&&(family!=='standard'||!assemblies.length))fail(
+                'An approved row needs exact Standard Word assembly headings. Coated instrument references remain reference-only.');
+            const key=instrumentMasterKey(classId,revision,family,pipe,mesc);
+            if(Object.hasOwn(entries,key))fail('Duplicate instrument catalogue key.');
+            entries[key]={classId,revision,family,pipe,mesc,wordCode,variantCode,count,diameter,mm,value,material,
+                disposition,assemblies,reference,rowNumber};
+        });
+        return entries;
+    }
+    function instrumentCatalogue(discovery,selection,identity,master){
+        const decisions={};
+        if(!identity||!master)return decisions;
+        const definitions=instrumentDefinitions(discovery,selection);
+        for(const g of discovery.instrumentBolts??[]){
+            const key=instrumentMasterKey(identity.classId,identity.classRevision,'standard',g.dn,g.mesc);
+            const r=Object.hasOwn(master,key)?master[key]:null;
+            if(!r||r.disposition!=='approved')continue;
+            const uses=g.uses.map(x=>normalize(x.heading)).sort(), claimed=[...r.assemblies].sort();
+            const material=definitions.filter(x=>x.short===r.wordCode&&normalize(x.mat)===normalize(r.material));
+            const error=g.count!==r.count||g.uses.some(x=>x.ambiguous||!x.headingFact?.id||!x.countFact?.id||!x.codeFact?.id)||
+                JSON.stringify(uses)!==JSON.stringify(claimed)?
+                'Instrument master does not match the exact Word assemblies and per-use count.':
+                !g.suggestion||g.suggestion.diameter!==r.diameter||g.suggestion.mm!==r.mm?
+                'Instrument master dimensions do not match consistent Word MESC evidence.':
+                material.length!==1?'Instrument master material does not match one exact selected Word definition.':null;
+            decisions[g.key]=error?{error}:{confirmed:true,dn:r.pipe,diameter:r.diameter,mm:r.mm,definition:material[0].id,
+                code:r.variantCode,reference:r.reference,nominal:r.value,masterRecord:r.rowNumber,masterKey:key};
+        }
+        return decisions;
+    }
     const policyVersion='caps-family-30/v1';
     function exportPolicy(input){
         return {version:policyVersion,includeGroup:input?.includeGroup!==false,
-            nominalLookup:input?.nominalLookup===true,nominalDecisions:input?.nominalDecisions??{}, nominalMaster:input?.nominalMaster??null,variantMaster:input?.variantMaster??null};
+            nominalLookup:input?.nominalLookup===true,nominalDecisions:input?.nominalDecisions??{}, nominalMaster:input?.nominalMaster??null,variantMaster:input?.variantMaster??null,instrumentMaster:input?.instrumentMaster??null};
     }
     function resolveNominal(mm,policy,explicit,scope){
         const decision=Object.hasOwn(policy.nominalDecisions,mm)?policy.nominalDecisions[mm]:null;
@@ -914,16 +964,21 @@ const CapsFamily = (() => {
                 sizeMode:own?'word':confirmed?'confirmed-word-heading':null,nps:d?npsByDn[d]??null:null},problem);
             }
         }
-        if(family==='standard')for(const g of discovery.instrumentBolts??[])for(const u of g.uses??[]){
+        if(family==='standard')for(const g of discovery.instrumentBolts??[]){
+            const catalogue=selection.instrumentCatalogue?.[g.key];
+            const uses=catalogue?.confirmed?g.uses.slice(0,1):g.uses;
+            for(const u of uses){
             const choice=selection.instrumentInputs?.[g.key];
             const d=dn(g.dn)?g.dn:null;
-            const reason=g.uses.length!==1||u.ambiguous?'Multiple or ambiguous instrument assembly uses; review them separately.':
+            const reason=catalogue?.error??(!catalogue?.confirmed&&(g.uses.length!==1||u.ambiguous)?'Multiple or ambiguous instrument assembly uses; review them separately.':
                 !d||!Object.hasOwn(npsByDn,d)?'The instrument heading DN is not supported by CAPS.':
-                !choice?.confirmed?'Confirm the instrument assembly dimensions and material in the existing Standard Boltsets controls.':
-                choice.dn!==d?'The confirmed pipe DN differs from this Word assembly heading.':null;
+                !catalogue?.confirmed&&!choice?.confirmed?'Confirm the instrument assembly dimensions and material in Standard Boltsets.':
+                (catalogue??choice)?.dn!==d?'The confirmed pipe DN differs from this Word assembly heading.':null);
             add(g.mesc,{table:u.table,row:u.row,column:3,dn:d?+d:null},
                 {mesc:u.codeFact??null,size:u.headingFact??null,count:u.countFact??null},u.heading,
-                {kind:'instrument-bolt',variant:u.heading,nps:d?npsByDn[d]??null:null,count:u.count},reason);
+                {kind:'instrument-bolt',variant:catalogue?.confirmed?instrumentTitle:u.heading,nps:d?npsByDn[d]??null:null,count:u.count,
+                    ...(catalogue?.confirmed?{instrumentUses:g.uses,catalogueSource:{reference:catalogue.reference,record:catalogue.masterRecord,key:catalogue.masterKey}}:{})},reason);
+            }
         }
         return {supported:true,rows,notes};
     }
@@ -938,7 +993,9 @@ const CapsFamily = (() => {
     function sameMescSeed(result,row,family){
         if(String(result.cells[26])!==row.mesc)return false;
         if(row.kind==='instrument-bolt')return result.derived?.instrument===true&&
-            result.derived.assemblyUses?.length===1&&Number(result.cells[20])===row.at.dn&&
+            result.derived.assemblyUses?.length===(row.instrumentUses?.length??1)&&
+            (!row.instrumentUses||row.instrumentUses.every(u=>fieldHas(result,26,u.codeFact)&&
+                fieldHas(result,20,u.headingFact)&&fieldHas(result,25,u.countFact)))&&Number(result.cells[20])===row.at.dn&&
             Number(result.cells[25])===Number(row.count)&&fieldHas(result,26,row.evidence.mesc)&&
             fieldHas(result,20,row.evidence.size)&&fieldHas(result,25,row.evidence.count);
         if(row.kind==='bolt')return result.key===boltKey(family,row.variant,row.at.dn,row.mesc)&&
@@ -998,6 +1055,8 @@ const CapsFamily = (() => {
     // A resolved row can fill only the same physical Word cell, MESC and size.
     // Existing family qualification still decides every field and export status.
     function mescFirst(source,discovery,family,selection,inchesPlaces,settings){
+        if(family==='standard'&&settings?.instrumentMaster)selection={...selection,
+            instrumentCatalogue:instrumentCatalogue(discovery,selection,source.classIdentity,settings.instrumentMaster)};
         const basis=mescBasis(discovery,family,selection), accepted=[],counts=new Map(),resolved=new Map(),issues=new Map();
         const expand=family==='reducing'&&selection.mescExpandRanges===true;
         const isRangeHold=row=>row.rangePending===true;
@@ -1520,7 +1579,8 @@ const CapsFamily = (() => {
             for(const g of discovery.instrumentBolts){
                 const u=g.uses[0],at={table:u.table,row:u.row,column:3,dn:Number(g.dn)};
                 const useFacts=g.uses.flatMap(x=>[x.headingFact,x.countFact,x.codeFact]).filter(f=>f?.id);
-                const picked=instrumentDecision(g,selection.instrumentInputs?.[g.key],definitions);
+                const catalogue=selection.instrumentCatalogue?.[g.key];
+                const picked=catalogue?.error?catalogue:instrumentDecision(g,catalogue??selection.instrumentInputs?.[g.key],definitions);
                 if(picked.error){issues.push({...at,code:'instrument-boltset-input',mesc:g.mesc,
                     reason:picked.error,source:u.codeFact,notExported:useFacts});continue;}
                 const {size,mm,diameter,code,ref,definition:x,declared}=picked;
@@ -1530,17 +1590,19 @@ const CapsFamily = (() => {
                     reason:'Enter a distinct CAPS code for the instrument boltset variant.',source:u.codeFact,notExported:useFacts});continue;}
                 const key=boltKey(family,instrumentTitle,size,g.mesc);
                 if(classIssues.length){blockedByClass.push({at,key,source:u.codeFact});continue;}
-                const nominal=resolveNominal(mm,policy,(selection.boltLengths??{})[mm]);
+                const nominal=catalogue?.confirmed?{value:catalogue.nominal,rule:'Instrument CSV master nominal bolt length',reference:ref}:
+                    resolveNominal(mm,policy,(selection.boltLengths??{})[mm]);
                 const cells=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
                     x.short,code,null,u.descriptionFact.raw,instrumentTitle,group,null,null,null,null,null,null,null,null,
                     +size,npsByDn[size],diameter,+mm,nominal.value,+g.count,g.mesc,null,x.mat,null];
                 const materialFacts=x.facts.filter(f=>f?.id);
                 const dimensions=declared?g.matches:[];
                 const dnFacts=size===g.dn?g.uses.map(v=>v.headingFact):[];
-                const sharedField=(index,rule,facts)=>({...field(cells,index,rule,facts,'input'),reference:ref});
+                const sharedField=(index,rule,facts)=>({...field(cells,index,rule,facts,'input'),reference:ref,
+                    ...(catalogue?.confirmed?{importRecord:catalogue.masterRecord,masterKey:catalogue.masterKey}:{})});
                 const fields=[...commonFields(cells,identity,materialCell.headingFact,rating,corrosion),
                     field(cells,6,'Selected exact Word studbolt definition',[x.facts[0]],'source'),
-                    sharedField(7,'Explicit CAPS instrument variant code',[]),
+                    sharedField(7,catalogue?.confirmed?'Instrument CSV master CAPS variant code':'Explicit CAPS instrument variant code',[]),
                     field(cells,9,'Word assembly item description',g.uses.map(v=>v.descriptionFact),'source'),
                     field(cells,10,'Instrument lap flange boltset variant',g.uses.map(v=>v.headingFact),'rule'),
                     sharedField(20,dnFacts.length?'Confirmed instrument connection DN':'Referenced pipe DN',dnFacts),
@@ -1697,5 +1759,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,resolveBoltVariant,draftExport,valveBundles,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,draftExport,valveBundles,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

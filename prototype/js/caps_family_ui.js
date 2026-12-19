@@ -44,7 +44,7 @@
         '<select id="mesc-first-precision" aria-describedby="mesc-precision-status"></select>'+
         '<p id="mesc-precision-status"></p></div>'+
         '<label id="mesc-first-range-option" hidden><input type="checkbox" id="mesc-first-range"> Expand run ranges from the selected Word DN table</label></div></section>'+
-        '<div id="mesc-nominal-master" hidden></div><div id="mesc-variant-master" hidden></div>'+
+        '<div id="mesc-nominal-master" hidden></div><div id="mesc-variant-master" hidden></div><div id="mesc-instrument-master" hidden></div>'+
         '<div class="mesc-preview-controls"><label>Find MESC or DN <input id="mesc-first-query" type="search"></label>'+
         '<button type="button" id="mesc-first-setup">Review source and definition tables</button>'+
         '<button type="button" id="mesc-first-batch-run" hidden>Review all families</button></div>'+
@@ -201,7 +201,13 @@
             explain:'Import a CSV for ordinary Standard and Coated assemblies. The Word code must exist in the source. The CAPS variant fills column H only.',
             parse:CapsFamily.parseVariantMaster,columns:CapsFamily.variantMasterColumns,
             headers:['Assembly','Family','Word code','CAPS code','Source'],
-            preview:e=>[e.title,e.family,e.wordCode,e.variantCode,e.reference]}
+            preview:e=>[e.title,e.family,e.wordCode,e.variantCode,e.reference]},
+        {id:'mesc-instrument-master',policyKey:'instrumentMaster',label:'instrument boltsets',store:'caps-instrument-bolt-master/v1',
+            inputLabel:'Instrument boltset master CSV',template:'caps-instrument-bolt-master-template.csv',filterFamily:true,
+            explain:'Approved rows require matching Word uses. Reference-only rows remain visible but never export.',
+            parse:CapsFamily.parseInstrumentMaster,columns:CapsFamily.instrumentMasterColumns,
+            headers:['Family','Pipe DN','MESC','CAPS code','Disposition','Source'],
+            preview:e=>[e.family,e.pipe,e.mesc,e.variantCode,e.disposition,e.reference]}
     ];
     function renderMasterLookup(config,forceOpen=false){
         const host=el(config.id),wasOpen=forceOpen||host.querySelector('details')?.open;
@@ -222,6 +228,7 @@
         for(const b of [apply,use,off])b.type='button';
         const status=make('p');status.setAttribute('role','status');
         const preview=make('div');let candidate=null,saved=null,nonce=0;
+        const visible=rows=>config.filterFamily&&mescFamily!=='all'?rows.filter(([,e])=>e.family===mescFamily):rows;
         const classRows=entries=>Object.entries(entries).filter(([,e])=>e.classId===String(source.classIdentity?.classId)&&
             e.revision===source.classIdentity?.classRevision);
         try{
@@ -229,6 +236,12 @@
             if(raw)saved=config.parse(raw);
         }catch{status.textContent='The saved lookup could not be read. Import a valid replacement CSV.';}
         apply.disabled=true;use.disabled=!saved||!classRows(saved).length||!!policy[config.policyKey];off.disabled=!policy[config.policyKey];
+        if(config.filterFamily&&(policy[config.policyKey]||saved)){
+            const listed=visible(Object.entries(policy[config.policyKey]??Object.fromEntries(classRows(saved))));
+            const table=make('table'),head=make('tr'); for(const h of config.headers)head.append(make('th',h)); table.append(head);
+            for(const [,e] of listed.slice(0,12)){const row=make('tr');for(const v of config.preview(e))row.append(make('td',v));table.append(row);}
+            if(listed.length)details.append(table);
+        }
         if(!status.textContent)status.textContent=policy[config.policyKey]?
             Object.keys(policy[config.policyKey]).length+' master rows active for this class/revision.':
             saved?classRows(saved).length+' saved rows for this class/revision; not active.':'No master CSV active.';
@@ -248,15 +261,16 @@
                 const scoped=classRows(entries);
                 candidate={csv,entries};apply.disabled=!scoped.length;
                 status.textContent=Object.keys(entries).length+' valid rows; '+scoped.length+' for this class/revision. Preview only. Saving replaces the previous browser master.';
-                if(scoped.length){
+                const displayed=visible(scoped);
+                if(displayed.length){
                     const table=make('table'),head=make('tr');
                     for(const h of config.headers)head.append(make('th',h));
                     table.append(head);
-                    for(const [,e] of scoped.slice(0,12)){
+                    for(const [,e] of displayed.slice(0,12)){
                         const row=make('tr');for(const v of config.preview(e))row.append(make('td',v));
                         table.append(row);
                     }
-                    preview.append(table);if(scoped.length>12)preview.append(make('p','Showing the first 12 of '+scoped.length+' rows for this class/revision.'));
+                    preview.append(table);if(displayed.length>12)preview.append(make('p','Showing the first 12 of '+displayed.length+' rows for this class/revision.'));
                 }
             }catch(error){if(token===nonce)status.textContent=error.message+' No saved or active lookup changed.';}
         };
