@@ -44,7 +44,7 @@
         '<select id="mesc-first-precision" aria-describedby="mesc-precision-status"></select>'+
         '<p id="mesc-precision-status"></p></div>'+
         '<label id="mesc-first-range-option" hidden><input type="checkbox" id="mesc-first-range"> Expand run ranges from the selected Word DN table</label></div></section>'+
-        '<div id="mesc-nominal-master" hidden></div>'+
+        '<div id="mesc-nominal-master" hidden></div><div id="mesc-variant-master" hidden></div>'+
         '<div class="mesc-preview-controls"><label>Find MESC or DN <input id="mesc-first-query" type="search"></label>'+
         '<button type="button" id="mesc-first-setup">Review source and definition tables</button>'+
         '<button type="button" id="mesc-first-batch-run" hidden>Review all families</button></div>'+
@@ -189,18 +189,32 @@
         paintMescFirst();
     }
 
-    const nominalMasterStore='caps-nominal-length-master/v1';
-    function renderNominalMaster(){
-        const host=el('mesc-nominal-master');host.replaceChildren();
+    const masterViews=[
+        {id:'mesc-nominal-master',policyKey:'nominalMaster',label:'nominal bolt lengths',store:'caps-nominal-length-master/v1',
+            inputLabel:'Nominal bolt length master CSV',template:'caps-nominal-bolt-length-master-template.csv',
+            explain:'Import a CSV with original bolt dimensions and a reference for each nominal inch value. Only column Y is filled.',
+            parse:CapsFamily.parseNominalMaster,columns:CapsFamily.nominalMasterColumns,
+            headers:['Assembly','Pipe DN','MESC','Word mm','Nominal in','Source'],
+            preview:e=>[e.title,e.pipe,e.mesc,e.mm,e.value,e.reference]},
+        {id:'mesc-variant-master',policyKey:'variantMaster',label:'bolt variant codes',store:'caps-bolt-variant-master/v1',
+            inputLabel:'Bolt variant code master CSV',template:'caps-bolt-variant-master-template.csv',
+            explain:'Import a CSV for ordinary Standard and Coated assemblies. The Word code must exist in the source. The CAPS variant fills column H only.',
+            parse:CapsFamily.parseVariantMaster,columns:CapsFamily.variantMasterColumns,
+            headers:['Assembly','Family','Word code','CAPS code','Source'],
+            preview:e=>[e.title,e.family,e.wordCode,e.variantCode,e.reference]}
+    ];
+    function renderMasterLookup(config,forceOpen=false){
+        const host=el(config.id),wasOpen=forceOpen||host.querySelector('details')?.open;
+        host.replaceChildren();
         host.hidden=!source||!['standard','coated','all'].includes(mescFamily);
         if(host.hidden)return;
-        const details=make('details'), summary=make('summary','Master lookup: nominal bolt lengths'+
-            (policy.nominalMaster?' (active for this Word file)':''));details.append(summary);
-        details.append(make('p','Import a CSV with original bolt dimensions and a reference for each nominal inch value. Only column Y is filled. Stored locally in this browser; activate it separately for each Word file.'));
+        const details=make('details'), summary=make('summary','Master lookup: '+config.label+
+            (policy[config.policyKey]?' (active for this Word file)':''));details.open=!!wasOpen;details.append(summary);
+        details.append(make('p',config.explain+' Stored locally in this browser; activate it separately for each Word file.'));
         const template=make('a','Download CSV template');
-        template.download='caps-nominal-bolt-length-master-template.csv';
-        template.href='data:text/csv;charset=utf-8,'+encodeURIComponent(CapsFamily.nominalMasterColumns.join(',')+'\r\n');
-        const input=make('input');input.type='file';input.accept='.csv,text/csv';input.setAttribute('aria-label','Nominal bolt length master CSV');
+        template.download=config.template;
+        template.href='data:text/csv;charset=utf-8,'+encodeURIComponent(config.columns.join(',')+'\r\n');
+        const input=make('input');input.type='file';input.accept='.csv,text/csv';input.setAttribute('aria-label',config.inputLabel);
         const label=make('label','Preview CSV ');label.append(input);
         const apply=make('button','Save master and use for this Word file');
         const use=make('button','Use saved master for this Word file');
@@ -211,35 +225,35 @@
         const classRows=entries=>Object.entries(entries).filter(([,e])=>e.classId===String(source.classIdentity?.classId)&&
             e.revision===source.classIdentity?.classRevision);
         try{
-            const raw=localStorage.getItem(nominalMasterStore);
-            if(raw)saved=CapsFamily.parseNominalMaster(raw);
+            const raw=localStorage.getItem(config.store);
+            if(raw)saved=config.parse(raw);
         }catch{status.textContent='The saved lookup could not be read. Import a valid replacement CSV.';}
-        apply.disabled=true;use.disabled=!saved||!classRows(saved).length||!!policy.nominalMaster;off.disabled=!policy.nominalMaster;
-        if(!status.textContent)status.textContent=policy.nominalMaster?
-            Object.keys(policy.nominalMaster).length+' master rows active for this class/revision.':
+        apply.disabled=true;use.disabled=!saved||!classRows(saved).length||!!policy[config.policyKey];off.disabled=!policy[config.policyKey];
+        if(!status.textContent)status.textContent=policy[config.policyKey]?
+            Object.keys(policy[config.policyKey]).length+' master rows active for this class/revision.':
             saved?classRows(saved).length+' saved rows for this class/revision; not active.':'No master CSV active.';
         const change=(entries)=>{
-            policy.nominalMaster=entries?Object.fromEntries(classRows(entries)):null;
+            policy[config.policyKey]=entries?Object.fromEntries(classRows(entries)):null;
             results.clear();outputs.clear();previousBatch=null;branchReview=null;
             invalidateBatch();renderEditor(false);renderVerify();renderMescFirst(mescFamily);
-            el('mesc-nominal-master').querySelector('details').open=true;
+            el(config.id).querySelector('details').open=true;
         };
         input.onchange=async()=>{
             const token=++nonce;candidate=null;apply.disabled=true;preview.replaceChildren();
             const file=input.files[0];if(!file){status.textContent='No new CSV selected.';return;}
             try{
                 if(file.size>1500000)throw Error('Choose a UTF-8 CSV under 1.5 MB.');
-                const csv=await file.text(),entries=CapsFamily.parseNominalMaster(csv);
+                const csv=await file.text(),entries=config.parse(csv);
                 if(token!==nonce||!host.contains(input))return;
                 const scoped=classRows(entries);
                 candidate={csv,entries};apply.disabled=!scoped.length;
                 status.textContent=Object.keys(entries).length+' valid rows; '+scoped.length+' for this class/revision. Preview only. Saving replaces the previous browser master.';
                 if(scoped.length){
                     const table=make('table'),head=make('tr');
-                    for(const h of ['Assembly','Pipe DN','MESC','Word mm','Nominal in','Source'])head.append(make('th',h));
+                    for(const h of config.headers)head.append(make('th',h));
                     table.append(head);
                     for(const [,e] of scoped.slice(0,12)){
-                        const row=make('tr');for(const v of [e.title,e.pipe,e.mesc,e.mm,e.value,e.reference])row.append(make('td',v));
+                        const row=make('tr');for(const v of config.preview(e))row.append(make('td',v));
                         table.append(row);
                     }
                     preview.append(table);if(scoped.length>12)preview.append(make('p','Showing the first 12 of '+scoped.length+' rows for this class/revision.'));
@@ -248,7 +262,7 @@
         };
         apply.onclick=()=>{
             if(!candidate||!classRows(candidate.entries).length)return;
-            try{localStorage.setItem(nominalMasterStore,candidate.csv);}
+            try{localStorage.setItem(config.store,candidate.csv);}
             catch{status.textContent='Unable to save the master in this browser. The active lookup was not changed.';return;}
             change(candidate.entries);
         };
@@ -259,7 +273,7 @@
     function paintMescFirst(){
         const status=el('mesc-first-status'), host=el('mesc-first-results'), csv=el('mesc-first-export'), audit=el('mesc-first-audit');
         const more=el('mesc-first-more'), view=mescView;
-        syncMescSettings();renderNominalMaster();
+        syncMescSettings();for(const config of masterViews)renderMasterLookup(config);
         host.replaceChildren();csv.disabled=true;audit.disabled=true;more.hidden=true;
         el('mesc-first-batch-run').hidden=mescFamily!=='all';el('mesc-first-batch-run').disabled=!source;
         el('mesc-first-setup').hidden=!source||mescFamily==='all';

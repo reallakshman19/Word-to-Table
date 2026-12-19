@@ -369,3 +369,25 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.throws(()=>Caps.parseNominalMaster(csv.replace('"example, row 2"','"unclosed')),/unclosed/i);
  console.log('Nominal master verifies exact identity, source trace, Word dimension conflicts, duplicate rejection and no fallback.');
 }
+
+{
+ const header=Caps.variantMasterColumns.join(',');
+ const row='12345,A,standard,Std boltset flange,STBT,ABCD,"reference, row 2"';
+ const coated='12345,A,coated,Coated boltset std flange,STB1,ABCD,reference';
+ const master=Caps.parseVariantMaster([header,row,coated].join('\n'));
+ const policy=Caps.exportPolicy({variantMaster:master});
+ const id={classId:'12345',classRevision:'A'};
+ const resolve=(title,word='',code='',family='standard',identity=id)=>Caps.resolveBoltVariant(policy,identity,family,title,word,code);
+ assert.equal(resolve('Std boltset flange').wordCode,'STBT');
+ assert.equal(resolve(' Std  boltset flange ').variantCode,'ABCD');
+ assert.equal(resolve('Std boltset flange').reference,'reference, row 2');
+ assert.equal(resolve('Coated boltset std flange','','','coated').wordCode,'STB1');
+ assert.match(resolve('Std boltset flange','STBX','ABCD').error,/manual/i);
+ assert.match(resolve('Std boltset flange','STBT','MISMATCH').error,/manual/i);
+ assert.match(resolve('Std boltset flange','','','standard',{...id,classRevision:'B'}).error,/no exact/i);
+ assert.throws(()=>Caps.parseVariantMaster([header,row,row].join('\n')),/duplicate/i);
+ assert.throws(()=>Caps.parseVariantMaster([header,row,row.replace('boltset flange','boltset orifice')].join('\n')),/assigned to two/i);
+ assert.throws(()=>Caps.parseVariantMaster([header,row.replace('Std boltset flange','Std bolt set flange Joint with gasket')].join('\n')),/invalid ordinary/i);
+ assert.equal(Caps.resolveBoltVariant(Caps.exportPolicy(),id,'standard','Std boltset flange','STBT','MANUAL').variantCode,'MANUAL');
+ console.log('Variant master verifies exact assembly and revision, family separation, sources, conflicts, duplicate codes and unchanged manual setup.');
+}
