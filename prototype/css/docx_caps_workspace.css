@@ -144,3 +144,13 @@
     padding:.4rem .5rem;border-radius:5px;background:var(--bg-elevated);color:var(--text);box-sizing:border-box}
 #tab-docx-caps #mesc-first-results table{width:100%;min-width:54rem}
 #tab-docx-caps #mesc-first-results th,#tab-docx-caps #mesc-first-results td{text-align:start;white-space:normal}
+
+#tab-docx-caps #mesc-table-preview{width:min(72rem,calc(100vw - 1.5rem));max-width:none;max-height:90vh;box-sizing:border-box;
+    padding:1rem;border:1px solid var(--border);border-radius:10px;color:var(--text);background:var(--bg-surface)}
+#tab-docx-caps #mesc-table-preview::backdrop{background:rgba(0,0,0,.6)}
+#tab-docx-caps #mesc-table-preview header,#tab-docx-caps #mesc-table-preview footer{
+    display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+#tab-docx-caps #mesc-table-title{margin:0}
+#tab-docx-caps #mesc-table-scroll{max-height:58vh;overflow:auto;border:1px solid var(--border);margin-bottom:.65rem}
+#tab-docx-caps #mesc-table-scroll table{width:max-content;border-spacing:0}
+#tab-docx-caps #mesc-table-scroll th{position:sticky;top:0;z-index:1}
