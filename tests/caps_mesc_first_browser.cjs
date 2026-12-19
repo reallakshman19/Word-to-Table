@@ -27,6 +27,9 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.equal(await mescPrecision.inputValue(),'');
   assert.equal(await mescPrecision.getAttribute('aria-invalid'),'true');
   assert.equal(await page.locator('#mesc-first-export').isDisabled(),true);
+  const preview=page.getByRole('button',{name:'Table preview',exact:true});
+  const modal=page.getByRole('dialog');
+  assert.ok(await preview.isDisabled());
   await mescPrecision.selectOption('4');
   assert.equal(await mescPrecision.getAttribute('aria-invalid'),'false');
   assert.match(await page.locator('#mesc-precision-status').innerText(),/Word: .* mm → CAPS: .* in/);
@@ -42,6 +45,18 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.equal(a.rows.find(x=>x.mesc==='7430030181').cells?.[16],'80');
   const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#mesc-first-export').click()]);
   const csv=fs.readFileSync(await download.path(),'utf8');
+  await page.locator('#mesc-first-query').fill('no matching MESC');
+  await preview.click();
+  assert.ok(await modal.isVisible());
+  const matrix=await modal.locator('tr').evaluateAll(rows=>rows.map(row=>Array.from(row.cells,c=>c.textContent)));
+  // Record values from the actual downloaded fixture, including quoted fields and blank cells.
+  const parse=line=>Array.from(line.matchAll(/(?:"((?:[^"]|"")*)"|([^,]*))(?:,|$)/g)).slice(0,30)
+    .map(m=>m[1]!==undefined?m[1].replace(/""/g,'"'):m[2]);
+  assert.deepEqual(matrix,csv.replace(/^\uFEFF/,'').trimEnd().split('\r\n').map(parse));
+  await page.keyboard.press('Escape');
+  assert.ok(!await modal.isVisible());
+  assert.ok(await preview.evaluate(b=>b===document.activeElement));
+  await page.locator('#mesc-first-query').fill('');
   assert.match(csv,/7430030181/);assert.match(download.suggestedFilename(),/MESC-first.*\.csv$/);
   await page.locator('[data-mesc-family=reducing]').click();
   assert.match(await page.locator('#mesc-first-results').innerText(),/Run DN[\s\S]*Branch DN/);
@@ -68,6 +83,20 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.equal(thermo.rows.length,6);
   assert.equal(thermo.rows.find(r=>r.mesc==='7683378211').lengthMm,230);
   assert.equal(thermo.rows.find(r=>r.mesc==='7683378231').status,'held');
+  await page.setViewportSize({width:390,height:844});
+  await preview.click();
+  const readyThermo=thermo.rows.filter(r=>r.status==='ready');
+  assert.ok(readyThermo.length>0);
+  assert.equal(await modal.locator('tbody tr').count(),readyThermo.length);
+  assert.doesNotMatch(await modal.innerText(),/7683378231/);
+  const layout=await modal.locator('#mesc-table-scroll').evaluate(e=>({
+    body:e.clientWidth, table:e.scrollWidth, dialog:e.closest('dialog').getBoundingClientRect().width,
+    viewport:document.documentElement.clientWidth
+  }));
+  assert.ok(layout.dialog<=layout.viewport&&layout.table>layout.body);
+  await modal.getByRole('button',{name:'Close',exact:true}).click();
+  await page.setViewportSize({width:1280,height:900});
+
   await page.locator('[data-mesc-family=lap]').click();
   const [lapDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#mesc-first-audit').click()]);
   const lap=JSON.parse(fs.readFileSync(await lapDownload.path(),'utf8'));
@@ -78,6 +107,13 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await page.locator('[data-mesc-family=all]').click();
   assert.equal(await page.locator('#mesc-first-export').isDisabled(),true);
   await page.getByRole('button',{name:'Review all families',exact:true}).click();
+  await preview.click();
+  assert.equal(await modal.locator('tbody tr').count(),50);
+  assert.match(await modal.getByRole('status').innerText(),/Rows 1.50 of /);
+  await modal.getByRole('button',{name:'Next',exact:true}).click();
+  assert.match(await modal.getByRole('status').innerText(),/Rows 51.100 of /);
+  assert.match(await modal.locator('#mesc-table-note').innerText(),/Partial export/);
+  await modal.getByRole('button',{name:'Close',exact:true}).click();
   const [preflight]=await Promise.all([page.waitForEvent('download'),page.locator('#mesc-first-audit').click()]);
   const checked=JSON.parse(fs.readFileSync(await preflight.path(),'utf8'));
   assert.equal(checked.schema,'caps-mesc-first-batch/v1');

@@ -219,11 +219,15 @@ const CapsTypedExport = (() => {
         if(!run.accepted.length)throw Error('No rows satisfy the selected export policy; use the exception report.');
         return [run.columns,...run.accepted.map(x=>x.cells)];
     }
-    function csv(run){
+    function csvMatrix(run){
         const rows=matrix(run);
         // Do not alter data with apostrophe prefixes or emit spreadsheet formulas.
         if(rows.some(r=>r.some(x=>typeof x==='string'&&/^\s*[=+\-@]/u.test(x))))
             throw Error('CSV includes text that spreadsheet apps may interpret as formulas. XLSX retains it as literal text.');
+        return rows;
+    }
+    function csv(run){
+        const rows=csvMatrix(run);
         const field=v=>v===null?'':typeof v==='number'?String(v):'"'+v.replace(/"/g,'""')+'"';
         return '\uFEFF'+rows.map(r=>r.map(field).join(',')).join('\r\n')+'\r\n';
     }
@@ -254,5 +258,5 @@ const CapsTypedExport = (() => {
             }).join('')+'</row>').join('')+'</sheetData></worksheet>');
         return zip.generateAsync({type:'uint8array',compression:'DEFLATE'});
     }
-    return {validatePolicy,prepare,csv,xlsx,wordTransferEvidence,linkOriginalWord};
+    return {validatePolicy,prepare,csv,csvMatrix,xlsx,wordTransferEvidence,linkOriginalWord};
 })();
