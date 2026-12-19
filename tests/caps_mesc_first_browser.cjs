@@ -36,6 +36,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   const pipe=page.locator('#mesc-first-results').getByRole('row').filter({hasText:'7430030181'});
   await pipe.first().waitFor();
   assert.equal(await pipe.count(),1);
+  assert.match(await page.locator('#mesc-first-status').innerText(),/Search filters this source list only/);
+  assert.equal(await pipe.getByRole('button',{name:'Open source',exact:true}).count(),1);
   assert.equal(await pipe.getByRole('cell').nth(1).innerText(),'15');
   assert.match(await pipe.getByRole('cell').nth(6).innerText(),/Table 15 \/ row 2 \/ col 3/);
   const [audit]=await Promise.all([page.waitForEvent('download'),page.locator('#mesc-first-audit').click()]);
