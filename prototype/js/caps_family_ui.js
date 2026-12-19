@@ -102,6 +102,11 @@
     let activeFamily='pipe', selections=new Map(), results=new Map(), outputs=new Map();
     let classInchesPlaces=null,classBoltLengths={}, batchEpoch=0, batch=null, previousBatch=null, branchReview=null;
     let policy=CapsFamily.exportPolicy(), refreshThermowellWorkbook=()=>{};
+    // Imported masters apply only to the explicit MESC-first workflow.
+    function classicExportPolicy(){
+        const {nominalMaster,variantMaster,instrumentMaster,...classic}=policy;
+        return CapsFamily.exportPolicy(structuredClone(classic));
+    }
     let pipelineStage='word',pipelineOffset=0,pipelineCache=null,pipelineVersion=0,pipelineAdmissionError=null;
     const make=(tag,text)=>{
         const n=document.createElement(tag);if(text!=null)n.textContent=text;
@@ -247,8 +252,7 @@
             saved?classRows(saved).length+' saved rows for this class/revision; not active.':'No master CSV active.';
         const change=(entries)=>{
             policy[config.policyKey]=entries?Object.fromEntries(classRows(entries)):null;
-            results.clear();outputs.clear();previousBatch=null;branchReview=null;
-            invalidateBatch();renderEditor(false);renderVerify();renderMescFirst(mescFamily);
+            renderMescFirst();
             el(config.id).querySelector('details').open=true;
         };
         input.onchange=async()=>{
@@ -485,7 +489,7 @@
         const details=make('details'), summary=make('summary');
         const updateLabel=()=>summary.textContent='CAPS export policy · '+policy.version+' · '+(policy.nominalLookup?
             'nominal bolt lookup enabled':'nominal bolt lookup off');
-        updateLabel();details.append(summary,make('p','Applies to each family CSV and the combined CSV. Word-sourced values are not overwritten.'));
+        updateLabel();details.append(summary,make('p','Applies to Classic family and combined exports. Imported CSV masters apply only in MESC-first. Word-sourced values are not overwritten.'));
         const changed=()=>{
             updateLabel();results.clear();outputs.clear();previousBatch=null;branchReview=null;
             invalidateBatch();renderEditor(false);renderVerify();
@@ -931,8 +935,8 @@
                     detail.replaceChildren(make('p','A piping class, a selected matrix, and a Word DN schedule table are required for this preview.'));
                     return;
                 }
-                const baseline=CapsFamily.map(source,discovery,family,{...selected,expandRanges:false},classInchesPlaces,policy);
-                const expanded=CapsFamily.map(source,discovery,family,{...selected,expandRanges:true},classInchesPlaces,policy);
+                const baseline=CapsFamily.map(source,discovery,family,{...selected,expandRanges:false},classInchesPlaces,classicExportPolicy());
+                const expanded=CapsFamily.map(source,discovery,family,{...selected,expandRanges:true},classInchesPlaces,classicExportPolicy());
                 const before=new Set(baseline.accepted.map(r=>r.key)), after=new Set(expanded.accepted.map(r=>r.key));
                 const added=expanded.accepted.filter(r=>!before.has(r.key)), removed=baseline.accepted.filter(r=>!after.has(r.key));
                 const ranges=baseline.issues.filter(r=>r.reason.startsWith('Run range needs explicit expansion')).length;
@@ -1175,7 +1179,7 @@
         function runReview(){
             clearReview();msg.textContent='';
             try{
-                const result=CapsFamily.map(source,discovery,family,structuredClone(selected),classInchesPlaces,structuredClone(policy));
+                const result=CapsFamily.map(source,discovery,family,structuredClone(selected),classInchesPlaces,classicExportPolicy());
                 results.set(family,result);renderReview(result);renderVerify();
             }catch(error){msg.textContent=error.message;}
         }
@@ -1282,7 +1286,7 @@
         function result(){
             results.delete('lap');preview.replaceChildren();status.textContent='';
             try{
-                const r=CapsFamily.map(source,discovery,'lap',structuredClone(selected),classInchesPlaces,structuredClone(policy));
+                const r=CapsFamily.map(source,discovery,'lap',structuredClone(selected),classInchesPlaces,classicExportPolicy());
                 results.set('lap',r);
                 preview.append(make('h4','CAPS preview: '+r.accepted.length+' exportable · '+(r.issues.length+r.waitingForClass.length)+' to review'));
                 if(source.classIdentity?.classRevision!==r.revision)
@@ -1684,7 +1688,7 @@
     batchRun.onclick=async()=>{
         if(!source||batchRun.disabled)return;
         const epoch=++batchEpoch, currentSource=source, currentDiscovery=discovery, inches=classInchesPlaces;
-        const currentPolicy=structuredClone(policy);
+        const currentPolicy=classicExportPolicy();
         const prior=previousBatch?.source===currentSource&&previousBatch.inches===inches?previousBatch.entries:new Map();
         const nextCache=new Map();
         let rechecked=0,reused=0;
@@ -1963,10 +1967,10 @@
             m=>m.dialect==='split-branch-ranges/v1'))return;
         const selected=selections.get('reducing')??initial('reducing');
         // List all available resolutions, without changing the user's range expansion setting.
-        const signature=JSON.stringify([selected,classInchesPlaces,policy]);
+        const signature=JSON.stringify([selected,classInchesPlaces,classicExportPolicy()]);
         if(branchReview?.source!==source||branchReview.signature!==signature)
             branchReview={source,signature,groups:CapsFamily.map(source,discovery,'reducing',
-                {...selected,expandRanges:true},classInchesPlaces,policy).branchScheduleNeeds};
+                {...selected,expandRanges:true},classInchesPlaces,classicExportPolicy()).branchScheduleNeeds};
         const groups=[...branchReview.groups];
         if(!groups.length)return;
         const form=make('form');form.id='branch-schedule-form';
@@ -2262,7 +2266,7 @@
     el('family-download-receipt').onclick=()=>{
         if(!source||!results.size)return;
         const receipt={schema:'caps-family-trace/v1',wordSha:source.revision,htmlSha:source.htmlSha256,
-            exportPolicy:structuredClone(policy),referenceSha:reference?.sha256??null,referenceProfile:reference?.profile??null,families:Object.fromEntries(results),outputs:Object.fromEntries(outputs),
+            exportPolicy:classicExportPolicy(),referenceSha:reference?.sha256??null,referenceProfile:reference?.profile??null,families:Object.fromEntries(results),outputs:Object.fromEntries(outputs),
             comparison:comparison(),crossFamilyDuplicateKeys:renderVerify()};
         download('CAPS-family-audit.json',JSON.stringify(receipt,null,2),'application/json');
     };

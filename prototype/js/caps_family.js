@@ -1686,6 +1686,9 @@ const CapsFamily = (() => {
             const full={...selection,matrixIds:discovery.matrices[family].map(m=>m.id),valveDn:null};
             for(const name of Object.values(sourceScopes))delete full[name+'Scope'];
             const selected=new Set(result.rows.map(position));
+            // A grouped instrument row represents each exact Word occurrence, not just its seed.
+            for(const row of result.rows)for(const use of row.instrumentUses??[])
+                selected.add(position({...row,at:{...row.at,table:use.table,row:use.row}}));
             // A bad selection is a review issue, not a claim that every
             // occurrence was intentionally excluded.
             const invalid=result.notes.some(n=>n.includes('invalid saved'));
@@ -1719,7 +1722,8 @@ const CapsFamily = (() => {
             accepted.push(output);
             exports.push({csvRecord,family,mesc:seed.mesc,at:seed.at,evidence:seed.evidence,context:seed.context,fields:seed.fields,
                 ...(seed.expandedRun?{expandedRun:seed.expandedRun,runRange:seed.runRange}:{}),
-                ...(seed.lapUses?{lapUses:seed.lapUses}:{})});
+                ...(seed.lapUses?{lapUses:seed.lapUses}:{}),
+                ...(seed.instrumentUses?{instrumentUses:seed.instrumentUses,catalogueSource:seed.catalogueSource}:{})});
         }
         const totals={ready:exports.length,held:0,excluded:0,notes:0};
         for(const entry of entries){

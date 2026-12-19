@@ -409,6 +409,13 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.deepEqual(plain(r.accepted[0].cells.slice(22,27)),['\u00be',70,'3',4,'0123400002']);
  assert.deepEqual(plain(r.rows[0].instrumentUses.map(v=>[v.table,v.row,v.count])),[[22,4,'4'],[23,4,'4']]);
  assert.equal(r.rows[0].catalogueSource.reference,'workbook row 8');
+ const batch=Caps.mescBatch(source,{...bolts,instrumentBolts:[g]},{standard:{...bs,matrixIds:[]}},null,
+    Caps.exportPolicy({instrumentMaster:Caps.parseInstrumentMaster([head,exact,inactive].join('\n'))}));
+ const standard=batch.entries.find(e=>e.family==='standard');
+ assert.deepEqual(plain(standard.rows.filter(x=>x.status==='excluded').map(x=>x.at.table)),[10,11]);
+ assert.equal(batch.exports.length,1);
+ assert.deepEqual(plain(batch.exports[0].instrumentUses.map(v=>[v.table,v.row,v.count])),[[22,4,'4'],[23,4,'4']]);
+ assert.deepEqual(plain(batch.exports[0].catalogueSource),plain(r.rows[0].catalogueSource));
  assert.equal(go({...g,uses:[insUse]}).accepted.length,0);
  assert.equal(go({...g,count:null}).accepted.length,0);
  assert.equal(go({...g,suggestion:{...dim,mm:'80'}}).accepted.length,0);

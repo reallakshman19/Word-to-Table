@@ -103,3 +103,22 @@ Recognize the documented legacy camprofile gasket description as schedule-exempt
 The original Word tables were preserved but the mapper excluded the Alternative Miscellaneous section. The draft recognizes the exact socket-welded material/piping heading pair and the plug-bosset component definition in that source scope. It joins six-digit stems and four-digit suffixes from the same row, takes DN from the matrix, carries the Word short name and material, and leaves inapplicable schedule fields empty. It does not use the workbook to fill fields or admit other alternative components. Invalid IDs and missing or conflicting definitions stay held.
 
 Installed Windows Chrome, original 91502 Rev M Word and workbook: 37 to 42 exportable rows; 42 exact identities and 1,092 matching required cells. The five new rows retain table, DN, stem and suffix references. All 37 previous CSV rows are unchanged. CSV SHA-256: c98a2cac6953e07669545954cdbbb684f424a14fb894b195254d5ecffaea24fc. Private source files and exports are not committed.
+
+### B15 - Classic scope and consolidated instrument evidence
+
+Classic family, preview, batch and audit paths exclude MESC-first CSV masters. The
+Classic built-in nominal checkbox and manual decisions still apply. Activating or
+removing a reverse-workflow master no longer invalidates Classic results.
+
+The consolidated receipt binds every source use of an approved grouped instrument
+boltset to one CSV record. Source positions represented by the grouping are not
+reported as excluded. The master provenance and per-use quantities are retained;
+genuinely unselected source rows and reference-only records still do not export.
+
+Installed Windows Chrome verified Classic before and after activating the three
+reverse masters, retained the reverse results on return, and confirmed saved masters
+stay inactive when a Word source is opened in a fresh session. The private combined
+download matched all 24,024 required cells on 924 of 930 reference rows. Six
+instrument references lacked qualifying Word evidence and were not exported.
+Unit coverage exercises the grouped receipt and genuinely excluded control rows.
+Private source documents, lookup CSVs and outputs were not committed.
