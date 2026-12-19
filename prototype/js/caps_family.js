@@ -69,12 +69,57 @@ const CapsFamily = (() => {
         const match=/^(?:([1-9]\d{0,3}) )?([1-7]\/[248])$/.exec(s);
         return match&&Object.hasOwn(inchGlyphs,match[2])?(match[1]??'')+inchGlyphs[match[2]]:null;
     }
+
+    const nominalMasterColumns=Object.freeze(['class_number','revision','family','assembly_title','pipe_dn','mesc',
+        'bolt_count','bolt_diameter_in','bolt_length_mm','nominal_length_in','source_reference']);
+    const nominalMasterKey=(classId,revision,family,title,pipe,mesc)=>JSON.stringify(
+        [String(classId),revision,family,normalize(title).toLowerCase(),String(pipe),mesc]);
+    function parseNominalMaster(csv){
+        if(typeof csv!=='string'||csv.length>1500000)throw Error('Choose a UTF-8 CSV under 1.5 MB.');
+        const records=[];let row=[],cell='',state=0;
+        const nextCell=()=>{row.push(cell);cell='';state=0;};
+        const nextRow=()=>{nextCell();if(row.some(v=>v.trim()))records.push(row);row=[];};
+        const data=csv.replace(/^\uFEFF/,'');
+        for(let i=0;i<data.length;i++){
+            const c=data[i];
+            if(state===1){
+                if(c==='"'&&data[i+1]==='"'){cell+='"';i++;}
+                else if(c==='"')state=2;
+                else cell+=c;
+            }else if(c===',')nextCell();
+            else if(c==='\n'||c==='\r'){nextRow();if(c==='\r'&&data[i+1]==='\n')i++;}
+            else if(c==='"'&&state===0&&!cell)state=1;
+            else if(state===2||c==='"')throw Error('Invalid CSV quoting at record '+(records.length+1)+'.');
+            else cell+=c;
+        }
+        if(state===1)throw Error('Unclosed CSV quote.');
+        if(cell||row.length||state===2)nextRow();
+        const header=records.shift()?.map(v=>v.trim())??[];
+        if(header.length!==nominalMasterColumns.length||new Set(header).size!==header.length||
+            nominalMasterColumns.some(v=>!header.includes(v)))throw Error('Use the master CSV template headers.');
+        if(!records.length||records.length>5000)throw Error('The CSV must contain 1 to 5,000 lookup rows.');
+        const entries={};
+        records.forEach((r,i)=>{
+            const rowNumber=i+2, fail=reason=>{throw Error('CSV record '+rowNumber+': '+reason);};
+            if(r.length!==header.length)fail('Wrong number of fields.');
+            const [classId,revision,family,title,pipe,mesc,count,dia,mm,inch,reference]=nominalMasterColumns.map(h=>r[header.indexOf(h)].trim());
+            const diameter=boltInch(dia),value=explicitInches(inch);
+            if(!/^[0-9]{1,12}$/.test(classId)||!/^[A-Z0-9.-]{1,16}$/.test(revision)||!isBoltFamily(family)||
+                boltFamilyForTitle(normalize(title))!==family||title.length>160||!dn(pipe)||!dn(count)||!dn(mm)||
+                !/^\d{10}$/.test(mesc)||!diameter||!value||!reference||reference.length>240||
+                /[\r\n]/.test(reference))fail('Invalid identity, dimensions, nominal inches, or source reference.');
+            const key=nominalMasterKey(classId,revision,family,title,pipe,mesc);
+            if(Object.hasOwn(entries,key))fail('Duplicate class/revision/family/title/DN/MESC key.');
+            entries[key]={classId,revision,family,title,pipe,mesc,count,diameter,mm,value,reference,rowNumber};
+        });
+        return entries;
+    }
     const policyVersion='caps-family-30/v1';
     function exportPolicy(input){
         return {version:policyVersion,includeGroup:input?.includeGroup!==false,
-            nominalLookup:input?.nominalLookup===true,nominalDecisions:input?.nominalDecisions??{}};
+            nominalLookup:input?.nominalLookup===true,nominalDecisions:input?.nominalDecisions??{}, nominalMaster:input?.nominalMaster??null};
     }
-    function resolveNominal(mm,policy,explicit){
+    function resolveNominal(mm,policy,explicit,scope){
         const decision=Object.hasOwn(policy.nominalDecisions,mm)?policy.nominalDecisions[mm]:null;
         const preset=Object.hasOwn(nominalBoltLengths,mm)?nominalBoltLengths[mm]:null;
         if(decision?.mode==='blank')return {value:null,status:'left-blank',rule:'Explicitly left blank'};
@@ -86,6 +131,16 @@ const CapsFamily = (() => {
             return {value,status:value?'resolved':'invalid-input',rule:value?(override?'Referenced nominal bolt length override':
                 'User-supplied nominal bolt length'):'Invalid nominal inch length input',
                 input:chosen,authority:'user profile',...(override?{reference}:{})};
+        }
+        if(policy.nominalMaster&&scope){
+            const {classId,revision,family,title,pipe,mesc,count,diameter}=scope;
+            const key=nominalMasterKey(classId,revision,family,title,pipe,mesc);
+            const row=Object.hasOwn(policy.nominalMaster,key)?policy.nominalMaster[key]:null;
+            if(!row)return {value:null,status:'not-supplied',rule:'No exact row in active nominal length master'};
+            const provenance={reference:row.reference,masterKey:key,importRecord:row.rowNumber};
+            if(row.mm!==mm||row.count!==count||row.diameter!==boltInch(diameter))
+                return {value:null,status:'invalid-input',rule:'Master bolt dimensions conflict with Word',...provenance};
+            return {value:row.value,status:'resolved',rule:'CSV master nominal bolt length',authority:'imported master',...provenance};
         }
         if(policy.nominalLookup&&preset)return {value:preset,status:'resolved',preset:true,
             rule:'Versioned nominal bolt length lookup'};
@@ -1203,7 +1258,8 @@ const CapsFamily = (() => {
                     const pipe=val(row,0), count=val(row,1), diameter=compact?boltInch(val(row,2)):val(row,2), mm=val(row,4), mesc=val(row,5);
                     const lengths=compact?boltProfile.lengths:selection.boltLengths;
                     const specified=Object.hasOwn(lengths??{},mm)?lengths[mm]:null;
-                    const nominal=resolveNominal(mm,policy,specified), inch=nominal.value;
+                    const nominal=resolveNominal(mm,policy,specified,identity?{classId:identity.classId,revision:identity.classRevision,
+                        family,title:m.title,pipe,mesc,count,diameter}:null), inch=nominal.value;
                     const at={table:m.number,row:m.start+i+1,column:6,section:m.section,dn:Number(pipe)};
                     const fact=cell(row,5)?.fact;
                     const issue=reason=>issues.push({...at,source:fact??null,...(compact?{mesc}:{}),reason});
@@ -1594,5 +1650,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,draftExport,valveBundles,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,draftExport,valveBundles,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

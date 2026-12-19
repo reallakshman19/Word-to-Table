@@ -343,3 +343,29 @@ assert.equal(socketFixture({material:false}).rows[0].status,'held');
 assert.equal(socketFixture({interrupted:true}).rows.length,0);
 assert.equal(socketFixture({wrongMatrixHeading:true}).rows.length,0);
 console.log('Socket-welded Miscellaneous: seven source scope and mapping controls passed.');
+
+{
+ const csv=Caps.nominalMasterColumns.join(',')+'\r\n'+
+    '12345,A,standard,Std boltset flange,600,0000000001,20,2 1/2,500,19 3/4,"example, row 2"\r\n';
+ const master=Caps.parseNominalMaster('\uFEFF'+csv);
+ const policy=Caps.exportPolicy({nominalLookup:true,nominalMaster:master});
+ const scope={classId:'12345',revision:'A',family:'standard',title:'Std boltset flange',
+    pipe:'600',mesc:'0000000001',count:'20',diameter:'2 1/2'};
+ const exact=Caps.resolveNominal('500',policy,null,scope);
+ assert.equal(exact.value,'19\u00be');
+ assert.equal(exact.reference,'example, row 2');
+ assert.equal(exact.importRecord,2);
+ for(const change of [{revision:'B'},{family:'coated'},{pipe:'500'},{mesc:'0000000002'}])
+    assert.equal(Caps.resolveNominal('500',policy,null,{...scope,...change}).value,null);
+ for(const [mm,change] of [['510',{}],['500',{count:'21'}],['500',{diameter:'2 1/4'}]]){
+    const result=Caps.resolveNominal(mm,policy,null,{...scope,...change});
+    assert.equal(result.value,null);
+    assert.match(result.rule,/conflict/i);
+ }
+ assert.equal(Caps.resolveNominal('500',Caps.exportPolicy({...policy,nominalDecisions:{500:{mode:'blank'}}}),null,scope).value,null);
+ assert.equal(Caps.resolveNominal('500',Caps.exportPolicy(),null,scope).value,null);
+ assert.throws(()=>Caps.parseNominalMaster(csv+csv.split('\r\n')[1]+'\r\n'),/duplicate/i);
+ assert.throws(()=>Caps.parseNominalMaster(csv.replace('19 3/4','19.685')),/invalid identity/i);
+ assert.throws(()=>Caps.parseNominalMaster(csv.replace('"example, row 2"','"unclosed')),/unclosed/i);
+ console.log('Nominal master verifies exact identity, source trace, Word dimension conflicts, duplicate rejection and no fallback.');
+}
