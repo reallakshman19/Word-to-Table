@@ -521,6 +521,7 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.deepEqual(plain(compare().map(r=>[r.end,r.mm,r.inches,r.referenceAddress,r.referenceValue,r.state])),
   [['Run','20.0','0.787','R12','0.788','Different']]);
  assert.equal(compare(a,null)[0].state,'No workbook loaded');
+ assert.equal(compare()[0].referenceOnly,true);
  assert.equal(compare(a,reference,'12345')[0].state,'No same-revision workbook row');
  assert.equal(compare(a,{rows:[...reference.rows,{number:13,cells:c}]} )[0].state,'Multiple workbook rows');
  const change=(index,value)=>({rows:[{number:12,cells:c.map((v,i)=>i===index?value:v)}]});
@@ -532,10 +533,14 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.deepEqual(plain(Verify.reducingInchReview([both],null,'').map(x=>[x.end,x.mm,x.inches])),
   [['Run','20.0','0.787'],['Branch','8.7','0.343']]);
 
- const scoped={classId:'12346',wordRevision:source.classIdentity.classRevision,revision:source.classIdentity.classRevision};
+ const scoped={classId:'12346',wordClass:'12346',wordRevision:source.classIdentity.classRevision,revision:source.classIdentity.classRevision};
  const pair=(r=reference,scope=scoped)=>Verify.reducingPairReview([a],r,scope);
  const validPair=pair();
  assert.equal(validPair.rows[0].status,'Qualified identity');
+ const referenceOnlyPair=pair(reference,{...scoped,wordClass:'OTHER'});
+ assert.equal(referenceOnlyPair.referenceOnly,true);
+ assert.equal(referenceOnlyPair.rows[0].status,'Base-class reference only');
+ assert.ok(referenceOnlyPair.rows[0].ends.every(e=>!e.catalogueEligible));
  assert.deepEqual(plain(validPair.rows[0].ends.map(x=>[x.end,x.mode,x.state,x.catalogueEligible])),
   [['Run','metric wall','Different',false],['Branch','schedule','Match',true]]);
  for(const i of [12,14,26]){
@@ -625,12 +630,17 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  const variant={key:'variant-1',values:{family:'standard',assembly_title:assembly},wordDefinitions:[{code:'STBT',material}]};
  const c=Array(30).fill('');Object.entries({0:'13421',4:'150',5:'L',6:'STBT',7:'BSFT',9:'Studbolt with nuts',
      10:assembly,11:'OT',20:'40',22:'½',23:'90',24:'3⅝',25:'4',26:'8138661591',28:material}).forEach(([i,v])=>c[i]=v);
- const input={classId:'13421T0',revision:'L',rating:150,referenceClass:'13421'};
+ const input={classId:'13421',revision:'L',rating:150,referenceClass:'13421'};
  const mutate=(i,v)=>c.map((x,k)=>k===i?v:x);
  const run=(rows,inputDelta={})=>Verify.ordinaryBoltMasterReferences([nominal],[variant],
      {sha256:'000000000000',rows:rows.map((cells,i)=>({cells,number:i+2}))},{...input,...inputDelta});
  const rates=x=>[x.nominalCount,x.variantCount,x.materialConflicts];
  assert.deepEqual(rates(run([c])),[1,1,0]);
+ const otherClass=run([c],{classId:'13421T0'});
+ assert.deepEqual(rates(otherClass),[0,0,0]);
+ assert.equal(otherClass.referenceOnly,true);
+ assert.equal(Object.keys(otherClass.entries).length,0);
+ assert.equal(Verify.boltSuggestions(null,null,'13421','L',150,'13421T0').proposals.length,0);
  assert.deepEqual(rates(run([c],{referenceClass:''})),[0,0,0]);
  assert.deepEqual(rates(run([mutate(5,'M')])),[0,0,0]);
  assert.deepEqual(rates(run([mutate(5,'M')],{classId:'13421'})),[0,0,0]);
@@ -645,5 +655,13 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.deepEqual(rates(run([mutate(24,'')])),[0,1,0]);
  assert.equal(run([c]).entries['nominal-1'].value,'3⅝');
  assert.equal(run([c]).entries['variant-1'].variantCode,'BSFT');
+ const cite='CAPS 13421 Rev L; workbook 000000000000; row 2';
+ const nominalCsv=id=>Caps.nominalMasterColumns.join(',')+'\n'+
+     [id,'L','standard',assembly,40,'8138661591',4,nominal.values.bolt_diameter_in,90,run([c]).entries['nominal-1'].value,cite].join(',');
+ const variantCsv=id=>Caps.variantMasterColumns.join(',')+'\n'+[id,'L','standard',assembly,'STBT','BSFT','Reference: '+cite].join(',');
+ assert.equal(Object.keys(Caps.parseNominalMaster(nominalCsv('13421'))).length,1);
+ assert.throws(()=>Caps.parseNominalMaster(nominalCsv('13421T0')),/reference only/);
+ assert.equal(Object.keys(Caps.parseVariantMaster(variantCsv('13421'))).length,1);
+ assert.throws(()=>Caps.parseVariantMaster(variantCsv('13421T0')),/reference only/);
  console.log('Ordinary bolt workbooks: positive witness, revision/class scope, duplicate, physical and material controls passed.');
 }

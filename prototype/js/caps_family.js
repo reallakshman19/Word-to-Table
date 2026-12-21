@@ -101,6 +101,12 @@ const CapsFamily = (() => {
         if(!records.length||records.length>5000)throw Error('The CSV must contain 1 to 5,000 lookup rows.');
         return {header,records};
     }
+    // Reject old reviewed drafts whose embedded machine-generated workbook
+    // citation does not belong to the target Word class/revision.
+    function foreignWorkbookCitation(reference,classId,revision){
+        const witness=/\bCAPS ([A-Za-z0-9-]+) Rev ([A-Za-z0-9.-]+); workbook [a-f0-9]{12}\b/i.exec(reference??'');
+        return !!witness&&(witness[1]!==classId||witness[2]!==revision);
+    }
     function parseNominalMaster(csv){
         const {header,records}=readMasterCsv(csv,nominalMasterColumns);
         const entries={};
@@ -113,6 +119,7 @@ const CapsFamily = (() => {
                 boltFamilyForTitle(normalize(title))!==family||title.length>160||!dn(pipe)||!dn(count)||!dn(mm)||
                 !/^\d{10}$/.test(mesc)||!diameter||!value||!reference||reference.length>240||
                 /[\r\n]/.test(reference))fail('Invalid identity, dimensions, nominal inches, or source reference.');
+            if(foreignWorkbookCitation(reference,classId,revision))fail('Workbook citation is reference only for this class/revision.');
             const key=nominalMasterKey(classId,revision,family,title,pipe,mesc);
             if(Object.hasOwn(entries,key))fail('Duplicate class/revision/family/title/DN/MESC key.');
             entries[key]={classId,revision,family,title,pipe,mesc,count,diameter,mm,value,reference,rowNumber};
@@ -134,6 +141,7 @@ const CapsFamily = (() => {
                 !isBoltFamily(family)||boltFamilyForTitle(normalize(title))!==family||compactBoltGroup(title)||
                 title.length>160||!boltCode(wordCode)||!boltCode(variantCode)||!reference||reference.length>240||
                 /[\r\n]/.test(reference))fail('Invalid ordinary assembly, Word code, CAPS code, or source reference.');
+            if(foreignWorkbookCitation(reference,classId,revision))fail('Workbook citation is reference only for this class/revision.');
             const key=variantMasterKey(classId,revision,family,title);
             const unique=JSON.stringify([classId,revision,family,variantCode]);
             if(Object.hasOwn(entries,key))fail('Duplicate class/revision/family/assembly key.');
