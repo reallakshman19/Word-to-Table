@@ -764,3 +764,52 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.equal(Object.values(i.entries).length,2);
  console.log('Reviewed saves preserve unrelated rows; validation rejects conflicts; legacy data stays quarantined.');
 }
+
+{
+ for(const raw of ['Coated bolt-set blind / spc','Coatedboltsetblindspc','Coated  boltset blind-spacer']){
+    const z=Caps.boltHeadingMatch(raw);
+    assert.equal(z.title,'Coated boltset blind/spc');assert.equal(z.mode,'normalized');
+ }
+ assert.deepEqual(plain(Caps.boltHeadingMatch('Std boltset monoflg.').candidates.map(x=>x.title)),[
+    'Std boltset monoflg. ball','Std boltset monoflg.sliml']);
+ assert.equal(Caps.boltHeadingMatch('Boltset blind/spacer').candidates.length,2);
+ assert.equal(Caps.boltHeadingMatch('Coated boltset orifice').mode,'review');
+ assert.equal(Caps.boltHeadingMatch('Std boltset mrun flg.').mode,'exact');
+ assert.equal(Caps.boltHeadingMatch('Std bolt set flange Joint with gasket').mode,'exact');
+}
+
+{
+ const parent={};
+ const bolt=(title,mesc='8140170251')=>[[row(title)],[row('DN','nr','inch','x','mm','MESC number')],
+   [row('15','4','1/2','x','70',mesc)]];
+ const read=(body,choices={})=>Caps.discover({...source,tables:[[row('BOLTING')],...body].map(
+  (fixtureRows,i)=>({id:'fuzzy-'+i,number:i+1,part:'word/document.xml',fixtureRows,table:{parentElement:parent}}))},choices);
+ const normal=read([...bolt('Coated bolt-set blind / spc'),...bolt('Std boltset standard flg','8138661531')]);
+ assert.equal(normal.matrices.coated[0].title,'Coated bolt-set blind / spc');
+ assert.equal(normal.matrices.coated[0].mappingTitle,'Coated boltset blind/spc');
+ assert.equal(normal.matrices.standard.length,1);
+ const unknown=read([...bolt('Coat boltset unusual form'),...bolt('Std boltset standard flg')]);
+ assert.equal(unknown.matrices.coated.length,0);
+ assert.equal(unknown.matrices.standard.length,1);
+ const duplicate=read([...bolt('Coatedboltsetblindspc'),...bolt('Coated boltset blind/spc','8140170252')]);
+ assert.equal(duplicate.matrices.coated.length,0);
+ assert.equal(duplicate.boltHeadingReviews.length,2);
+ const instrument=read(bolt('Coated boltset lapflg ins'));
+ assert.equal(instrument.matrices.coated.length,0);
+ assert.match(instrument.boltHeadingReviews[0].reason,/Instrument/);
+ const pending=read([...bolt('Std boltset monoflg.'),...bolt('Std boltset standard flg')]);
+ assert.equal(pending.matrices.standard.length,1);
+ assert.equal(pending.boltHeadingReviews.length,1);
+ const done=read([...bolt('Std boltset monoflg.'),...bolt('Std boltset standard flg')],{'fuzzy-1':'Std boltset monoflg. ball'});
+ assert.equal(done.matrices.standard.length,2);
+ assert.equal(done.matrices.standard[0].title,'Std boltset monoflg.');
+ assert.equal(done.matrices.standard[0].mappingTitle,'Std boltset monoflg. ball');
+ const master=Caps.parseVariantMaster(Caps.variantMasterColumns.join(',')+
+    '\n12345,A,coated,Coated boltset blind/spc,STB1,TESTH,Independent test source');
+ const policy=Caps.exportPolicy({variantMaster:master});
+ assert.equal(Caps.resolveBoltVariant(policy,{classId:'12345',classRevision:'A'},'coated','Coatedboltsetblindspc','','').variantCode,'TESTH');
+ for(const identity of [{classId:'99999',classRevision:'A'},{classId:'12345',classRevision:'B'}])
+    assert.match(Caps.resolveBoltVariant(policy,identity,'coated','Coatedboltsetblindspc','','').error,/No exact/);
+ assert.match(Caps.resolveBoltVariant(policy,{classId:'12345',classRevision:'A'},'coated','Coated boltset unknown catalogue form','','').error,/No exact/);
+ console.log('Heading discovery controls: raw K, good next table, duplicate and instrument holds, explicit truncation review, exact scoped H.');
+}

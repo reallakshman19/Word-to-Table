@@ -54,9 +54,51 @@ const CapsFamily = (() => {
     const isBoltFamily=family=>family==='coated'||family==='standard';
     const compactBoltGroup=title=>/^Std bolt set flange Joint with /i.test(title)?'flange':
         /^Std bolt set blind\/spacer (?:With )?/i.test(title)?'spacer':null;
+    const boltHeadingRules=Object.freeze([
+        ['coated','Coated boltset blind/spc',['blindspc','blindspacer']],
+        ['coated','Coated boltset lapflg ins',['lapflgins','lapflangeinstrument']],
+        ['coated','Coated boltset mrun flg',['mrunflg','meterrunflange','meterrunflg']],
+        ['coated','Coated boltset orificeflg',['orificeflg','orificeflange']],
+        ['coated','Coated boltset std flange',['stdflange','stdflg','standardflange','standardflg']],
+        ['standard','Std boltset blind/spacer',['blindspc','blindspacer']],
+        ['standard','Std boltset lap flg[inst]',['lapflginst','lapflangeinstrument']],
+        ['standard','Std boltset monoflg. ball',['monoflgball','monoflangeball']],
+        ['standard','Std boltset monoflg.sliml',['monoflgsliml','monoflangeslimline','monoflgslimline']],
+        ['standard','Std boltset mrun flg.',['mrunflg','meterrunflange','meterrunflg']],
+        ['standard','Std boltset orifice flg',['orificeflg','orificeflange']],
+        ['standard','Std boltset standard flg',['stdflange','stdflg','standardflange','standardflg']]
+    ]);
+    const boltHeadingToken=s=>normalize(s).toLowerCase().replace(/[\s.\[\]\/\-\u2010-\u2015]/g,'');
+    function boltHeadingMatch(raw){
+        if(compactBoltGroup(raw))return {mode:'exact',family:'standard',title:raw};
+        const text=boltHeadingToken(raw);
+        const m=/^(?:(coated|standard|std))?boltset([a-z]*)$/.exec(text);
+        if(!m)return null;
+        const family=m[1]?(m[1]==='coated'?'coated':'standard'):null;
+        const eligible=boltHeadingRules.filter(r=>!family||r[0]===family);
+        const exact=eligible.filter(r=>r[2].includes(m[2]));
+        if(family&&exact.length===1){
+            const title=exact[0][1];
+            return {mode:normalize(raw)===title?'exact':'normalized',family,title};
+        }
+        const candidates=exact.length?exact:eligible.filter(r=>m[2].length>=3&&r[2].some(alias=>alias.startsWith(m[2])));
+        if(candidates.length||!family||!m[2])
+            return {mode:'review',family,candidates:candidates.map(r=>({family:r[0],title:r[1]}))};
+        return null;
+    }
+    const boltHeadingOrder=title=>{const i=boltHeadingRules.findIndex(r=>r[1]===title);return i<0?boltHeadingRules.length:i;};
+    const boltInstrumentHeading=title=>/lapflg(?:ins|inst)$/.test(boltHeadingToken(title));
+    const boltHeadingIdentity=title=>{
+        const match=boltHeadingMatch(title);
+        return normalize(match?.title??title).toLowerCase();
+    };
     const compactBoltDialect='compact-standard-bolt/v1';
-    const boltFamilyForTitle=value=>/^Coated boltset\b/i.test(value)?'coated':
-        (/^(?:Std|Standard) boltset\b/i.test(value)||compactBoltGroup(value))?'standard':null;
+    const boltFamilyForTitle=value=>{
+        if(/^Coated boltset\b/i.test(value))return 'coated';
+        if(/^(?:Std|Standard) boltset\b/i.test(value)||compactBoltGroup(value))return 'standard';
+        const match=boltHeadingMatch(value);
+        return match?.title?match.family:null;
+    };
     const boltHeader=row=>row?.length===6&&['dn','nr','inch','x','mm','mesc number'].every((v,i)=>val(row,i).toLowerCase()===v);
     const boltCode=value=>/^[A-Z0-9]{2,12}$/.test(value);
     const nominalBoltLengths=XYCapsDefaults.bolt_length_mm_to_in_map;
@@ -74,7 +116,7 @@ const CapsFamily = (() => {
     const nominalMasterColumns=Object.freeze(['class_number','revision','family','assembly_title','pipe_dn','mesc',
         'bolt_count','bolt_diameter_in','bolt_length_mm','nominal_length_in','source_reference']);
     const nominalMasterKey=(classId,revision,family,title,pipe,mesc)=>JSON.stringify(
-        [String(classId),revision,family,normalize(title).toLowerCase(),String(pipe),mesc]);
+        [String(classId),revision,family,boltHeadingIdentity(title),String(pipe),mesc]);
     function readMasterCsv(csv,columns){
         if(typeof csv!=='string'||csv.length>1500000)throw Error('Choose a UTF-8 CSV under 1.5 MB.');
         const records=[];let row=[],cell='',state=0;
@@ -153,7 +195,7 @@ const CapsFamily = (() => {
     const variantMasterColumns=Object.freeze(['class_number','revision','family','assembly_title',
         'word_studbolt_code','caps_variant_code','source_reference']);
     const variantMasterKey=(classId,revision,family,title)=>JSON.stringify(
-        [String(classId),revision,family,normalize(title).toLowerCase()]);
+        [String(classId),revision,family,boltHeadingIdentity(title)]);
     function parseVariantMaster(csv,{restoreLegacy=false}={}){
         const {header,records}=readMasterCsv(csv,variantMasterColumns), entries={}, codes=new Set();
         records.forEach((r,i)=>{
@@ -488,10 +530,10 @@ const CapsFamily = (() => {
     }
     const instrumentTitle='Std boltset lap flg[inst]';
 
-    function discover(source) {
+    function discover(source,headingChoices={}) {
         const tables=readTables(source);
         const matrices=Object.fromEntries(Object.keys(families).map(k=>[k,[]])), contexts=[], schedules=[];
-        const discoveryIssues=[], standaloneSchedules=[], splitValveContexts=[], splitMiscContexts=[], compactThermowellContexts=[];
+        const discoveryIssues=[], boltHeadingReviews=[], standaloneSchedules=[], splitValveContexts=[], splitMiscContexts=[], compactThermowellContexts=[];
         let heading='', section='Standard', underBolting=false;
         // Bind the two explicit Word sections, not page-level HTML wrappers.
         let socketBlock=null, socketDefinitions=[];
@@ -528,7 +570,10 @@ const CapsFamily = (() => {
         }
         for(const [i,{table,rows}] of tables.entries()){
             const first=normalize(rows[0]?.[0]?.heading), second=val(rows[0],1);
-            const boltFamily=boltFamilyForTitle(first);
+            const match=boltHeadingMatch(first);
+            const picked=match?.mode==='review'?match.candidates.find(c=>c.title===headingChoices[table.id]):null;
+            const boltFamily=picked?.family??match?.family??boltFamilyForTitle(first);
+            const boltTitle=picked?.title??match?.title??first;
             if(first==='Pipe'&&rows[0].length===1){
                 const header=tables[i-1], dns=splitDnHeader(header);
                 if(dns&&header.table.table.parentElement===table.table.parentElement&&
@@ -618,13 +663,15 @@ const CapsFamily = (() => {
                 standaloneSchedules.push({id:table.id,number:table.number,start:1,dialect:'split-pipe/v1',section});
             }
             if(rows.length===1&&rows[0].length===1&&first){
-                if(!boltFamily)underBolting=/^BOLTING$/i.test(first);
+                if(/^BOLTING$/i.test(first))underBolting=true;
+                else if(/^(?:ASSEMBLIES|ALTERNATIVE(?: \b.*)?|PIPING COMPONENTS|COMPONENT MATERIAL DESCRIPTION|REDUCING\/.*|TABLE OF SCHEDULES|INSTRUMENTS)$/i.test(first))
+                    underBolting=false;
                 if(/^ALTERNATIVE (?:COMPONENT MATERIAL DESCRIPTION|PIPING COMPONENTS|REDUCING\/(?:PIPING|BRANCH) COMPONENTS)\b/i.test(first))section='Alternative';
                 else if(/^(?:PIPING COMPONENTS|REDUCING\/(?:PIPING|BRANCH) COMPONENTS)$/i.test(first))section='Standard';
                 heading=/^(?:pipes?|flanges|fittings|valves|miscellaneous|reducing fittings|instruments|table of schedules)$/i.test(first)?first:'';
             }
             const compactGroup=compactBoltGroup(first);
-            if((underBolting||compactGroup&&rows[0].length===1&&boltHeader(rows[1]))&&boltFamily&&inScope(boltFamily,section)&&rows[0].length<=2&&!second){
+            if((underBolting||compactGroup&&rows[0].length===1&&boltHeader(rows[1]))&&(boltFamily||match?.mode==='review')&&rows[0].length<=2&&!second){
                 const jointHeader=boltHeader(rows[1]);
                 const header=jointHeader?tables[i]:rows.length===1?tables[i+1]:null;
                 const hi=jointHeader?1:0;
@@ -632,8 +679,21 @@ const CapsFamily = (() => {
                 const hasHeader=header&&sameParent(header)&&boltHeader(header.rows[hi]);
                 const body=hasHeader?(header.rows.length>hi+1?header:tables[i+(jointHeader?1:2)]):null;
                 const start=body===header?hi+1:0;
-                if(body&&sameParent(body)&&body.rows[start]?.length===6){
-                    matrices[boltFamily].push({id:body.table.id,number:body.table.number,title:first,titleTable:table.number,
+                const structured=body&&sameParent(body)&&body.rows[start]?.length===6;
+                const scoped=structured?body.rows.slice(start).filter(r=>val(r,5)&&val(r,5)!=='-'):[];
+                const checked=scoped.length>0&&scoped.every(r=>validBoltRow(r)&&boltInch(val(r,2))&&Object.hasOwn(npsByDn,val(r,0)));
+                if(structured&&boltInstrumentHeading(boltTitle)){
+                    boltHeadingReviews.push({id:table.id,number:table.number,bodyTable:body.table.number,raw:first,family:boltFamily,
+                        candidates:[],count:scoped.length,cells:scoped.map(r=>[0,1,2,4,5].map(i=>val(r,i))),
+                        reason:'Instrument boltset requires verified assembly uses. Review it separately; ordinary H mapping does not apply.'});
+                }else if(match?.mode==='review'&&(!picked||!checked)){
+                    if(structured)boltHeadingReviews.push({id:table.id,number:table.number,bodyTable:body.table.number,
+                        raw:first,family:match.family,candidates:checked?match.candidates.filter(c=>!boltInstrumentHeading(c.title)):[],count:scoped.length,
+                        cells:scoped.map(r=>[0,1,2,4,5].map(i=>val(r,i))),
+                        reason:checked?'Confirm the boltset family and subgroup.':'The adjacent Word bolt table has incomplete or invalid values.'});
+                }else if(structured&&boltFamily&&inScope(boltFamily,section)&&(match?.mode!=='normalized'||checked)){
+                    matrices[boltFamily].push({id:body.table.id,number:body.table.number,title:first,mappingTitle:boltTitle,titleTable:table.number,
+                        rawTitle:first,matchedHeading:picked?'confirmed':match?.mode??'exact',
                         titleFact:rows[0][0].headingFact,section,kind:'bolt',start,headerTable:header.table.number,
                         headers:header.rows[hi].map(x=>x.fact??x.headingFact),...(compactGroup?{dialect:compactBoltDialect,group:compactGroup}:{})});
                 }else discoveryIssues.push({family:boltFamily,table:table.number,reason:'Boltset title has no adjacent DN / nr / inch / x / mm / MESC number table.'});
@@ -732,9 +792,24 @@ const CapsFamily = (() => {
                 schedules.push({...schedule,fittingMatrixIds,reducingMatrixIds});
             }
         }
+        for(const family of ['coated','standard']){
+            const counts=new Map();
+            const key=m=>JSON.stringify([m.section,boltHeadingIdentity(m.mappingTitle??m.title)]);
+            for(const m of matrices[family])if(!m.dialect&&boltHeadingMatch(m.mappingTitle??m.title)?.title)
+                counts.set(key(m),(counts.get(key(m))??0)+1);
+            matrices[family]=matrices[family].filter(m=>{
+                if((counts.get(key(m))??0)<2)return true;
+                const cells=(tables.find(t=>t.table.id===m.id)?.rows??[]).slice(m.start)
+                    .filter(r=>val(r,5)&&val(r,5)!=='-').map(r=>[0,1,2,4,5].map(i=>val(r,i)));
+                boltHeadingReviews.push({id:m.id,number:m.titleTable,bodyTable:m.number,raw:m.rawTitle??m.title,
+                    family,candidates:[],count:cells.length,cells,reason:'More than one Word table maps to this heading. No table was merged.'});
+                discoveryIssues.push({family,table:m.titleTable,reason:'Duplicate boltset heading; review the Word source tables.'});
+                return false;
+            });
+        }
         const lapCandidates=discoverLap(tables);
         matrices.lap=[...new Map(lapCandidates.flatMap(g=>g.uses).map(u=>[u.id,{id:u.id,number:u.table,title:u.heading}])).values()];
-        const discovery={tables:new Map(tables.map(t=>[t.table.id,t.rows])), matrices, contexts, schedules, discoveryIssues,lapCandidates};
+        const discovery={tables:new Map(tables.map(t=>[t.table.id,t.rows])), matrices, contexts, schedules, discoveryIssues,boltHeadingReviews,lapCandidates};
         discovery.instrumentBolts=discoverInstrumentBolts(discovery);
         return discovery;
     }
@@ -1150,7 +1225,7 @@ const CapsFamily = (() => {
             const matrices=discovery.matrices[family].filter(m=>m.kind==='bolt'&&(kind==='nominal'||!m.dialect)&&
                 inScope(family,m.section)&&sel.matrixIds.includes(m.id)&&m.titleFact?.id);
             if(kind==='variant'){
-                for(const m of matrices){
+                for(const m of [...matrices].sort((a,b)=>boltHeadingOrder(a.mappingTitle??a.title)-boltHeadingOrder(b.mappingTitle??b.title))){
                     const loc='Word assembly table '+m.number;
                     const defs=discovery.contexts.filter(t=>t.family===family&&t.section===m.section&&sel.contextIds.includes(t.id))
                         .flatMap(t=>(discovery.tables.get(t.id)??[]).flatMap((row,i)=>{
@@ -1161,13 +1236,16 @@ const CapsFamily = (() => {
                         }));
                     const unique=defs.filter(d=>defs.filter(e=>e.code===d.code).length===1);
                     const def=unique.length===1?unique[0]:null;
-                    const key=variantMasterKey(classId,revision,family,m.title),prior=pick(key);
+                    const mappingTitle=m.mappingTitle??m.title;
+                    const key=variantMasterKey(classId,revision,family,mappingTitle),prior=pick(key);
                     const match=prior&&unique.some(d=>d.code===prior.wordCode)?prior:null;
-                    results.push({key,loc,label:m.title,wordDefinitions:unique,
+                    results.push({key,loc,label:m.title,mappingLabel:mappingTitle,wordDefinitions:unique,matrixId:m.id,rawTitle:m.rawTitle??m.title,
+                        titleTable:m.titleTable,matchedHeading:m.matchedHeading,previewRows:(discovery.tables.get(m.id)??[]).slice(m.start)
+                            .filter(r=>val(r,5)&&val(r,5)!=='-').map(r=>[0,1,2,4,5].map(i=>val(r,i))),
                         editable:['caps_variant_code','source_reference',...(def?[]:['word_studbolt_code'])],
                         authority:match?'Reference: '+match.reference:(refs.notes?.[key]??'Needs CAPS variant reference'),
-                        values:{...id,family,assembly_title:m.title,word_studbolt_code:def?.code??match?.wordCode??'',
-                            caps_variant_code:match?.variantCode??'',source_reference:clip(match?'Reference: '+match.reference+'; '+loc:
+                        values:{...id,family,assembly_title:mappingTitle,word_studbolt_code:def?.code??match?.wordCode??'',
+                            caps_variant_code:match?.variantCode??'',source_reference:clip(match?match.reference:
                                 loc+(def?'; '+def.loc:'')+'; confirm CAPS variant reference')}});
                 }
                 continue;
@@ -1628,14 +1706,16 @@ const CapsFamily = (() => {
                 }
                 const compact=m.dialect===compactBoltDialect;
                 const manualWord=normalize(selection.studboltCode);
-                const variantFor=title=>resolveBoltVariant(policy,identity,family,title,manualWord,normalize(selection.boltCodes?.[title]));
-                const variant=compact?null:variantFor(m.title);
+                const variantFor=matrix=>resolveBoltVariant(policy,identity,family,matrix.mappingTitle??matrix.title,
+                    manualWord,normalize(selection.boltCodes?.[matrix.title]));
+                const variant=compact?null:variantFor(m);
                 const assigned=compact?normalize(boltProfile.codes?.[m.group]):variant.variantCode;
                 const part=compact?manualWord:variant.wordCode;
                 const exportPart=compact?normalize(boltProfile.short)||part:part;
-                const selectedTitles=[...new Set(matrixScopes.filter(t=>t.dialect!==compactBoltDialect).map(t=>t.title))];
+                const selectedTitles=[...new Map(matrixScopes.filter(t=>t.dialect!==compactBoltDialect)
+                    .map(t=>[boltHeadingIdentity(t.mappingTitle??t.title),t])).values()];
                 const codeUnique=compact?assigned!==normalize(boltProfile.codes?.[m.group==='flange'?'spacer':'flange']):
-                    selectedTitles.filter(title=>variantFor(title).variantCode===assigned).length===1;
+                    selectedTitles.filter(matrix=>variantFor(matrix).variantCode===assigned).length===1;
                 const materialDefs=contextScopes.filter(t=>t.section===m.section&&(!compact||m.definitionIds.includes(t.id)))
                     .flatMap(t=>discovery.tables.get(t.id).map((row,i)=>({row,table:t.number,i})))
                     .filter(({row})=>val(row,0)===part&&(compact?compactDefinition(row):
@@ -1647,7 +1727,7 @@ const CapsFamily = (() => {
                     const reviewLength=compact&&boltProfile.reviewChoices?.[mm]&&specified;
                     const scopedNominalPolicy=reviewLength?{...policy,nominalDecisions:{}}:policy;
                     const nominal=resolveNominal(mm,scopedNominalPolicy,specified,identity?{classId:identity.classId,revision:identity.classRevision,
-                        family,title:m.title,pipe,mesc,count,diameter}:null), inch=nominal.value;
+                        family,title:m.mappingTitle??m.title,pipe,mesc,count,diameter}:null), inch=nominal.value;
                     const at={table:m.number,row:m.start+i+1,column:6,section:m.section,dn:Number(pipe)};
                     const fact=cell(row,5)?.fact;
                     const issue=reason=>issues.push({...at,source:fact??null,...(compact?{mesc}:{}),reason});
@@ -1698,6 +1778,7 @@ const CapsFamily = (() => {
                     ];
                     rows.push({key,cells,at,fields,context:{table:x.table,row:x.i+1,section:m.section},direct,derived:{
                         title:m.titleFact,titleTable:m.titleTable,headerTable:m.headerTable,headers:m.headers,
+                        ...(m.mappingTitle&&m.mappingTitle!==m.title?{headingMatch:{raw:m.title,subgroup:m.mappingTitle,mode:m.matchedHeading}}:{}),
                         ...(compact?{compactKey:compactKey(m.group,pipe,count,diameter,mm,mesc),group:m.group,
                             sourceShort:part}:{}),
                         variantCode:{value:assigned,authority:variant?.reference?'imported master':'user profile',...(variant?.reference?variant:{})},boltLengthIn:{...nominal,
@@ -2058,5 +2139,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,mergeReviewedMaster,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,mergeReviewedMaster,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltHeadingMatch,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

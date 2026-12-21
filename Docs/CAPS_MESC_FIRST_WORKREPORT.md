@@ -220,3 +220,7 @@ This supersedes the workbook-to-master and workbook-to-profile write paths above
 ## Preserve saved lookup rows on scoped review
 
 Saving reviewed rows upserts only the full keys reviewed. Validate the complete result before changing browser storage. Preserve quarantined legacy raw CSV for recovery only. Editing a reviewed value clears its source; supply a source for the changed value. Explicit CSV import retains its separate replacement contract. No engineering defaults changed.
+
+## Class-aware K to H mapping
+
+MESC-first shows one row per selected Word assembly heading with Column K, an H input, row-level origin, a Word preview and Skip/Reopen. Known spacing/punctuation aliases are accepted only on an adjacent validated Word bolt grid. Ambiguous truncated headings require a scoped in-file choice; normal matching never supplies an H code. No benchmark data is used to prefill the master.

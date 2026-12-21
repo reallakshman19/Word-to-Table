@@ -23,6 +23,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
    table(row('Miscellaneous')),table(row('STBT','Studbolt with nuts','-','TEST ALLOY'),row('STBC','Studbolt with nuts','-','TEST ALLOY Zn-Ni')),
    table(row('BOLTING')),table(row('Std boltset orifice flg','')),table(row('DN','nr','inch','x','mm','MESC number')),
    table(row('50','8','7/8','x','160','8000000050'),row('80','8','⅞','x','160','8000000050')),
+   table(row('Std boltset monoflg.','')),table(row('DN','nr','inch','x','mm','MESC number')),
+   table(row('50','4','7/8','x','160','8000000051')),
    ...assembly(50,'8000000050',4),...assembly(50,'8000000050',4),...assembly(40,'8000000040',4),
    ...assembly(25,'8000000025',4),...assembly(25,'8000000025',8),
    table(row('Inspection Notes')),table(row(desc,'1','7000000011'),row('Studbolt with nuts','4','8000000011'))
@@ -74,6 +76,22 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  await a.getByLabel('Bolt length (mm)').fill('161');
  assert.equal(await page.getByRole('button',{name:'Download partial CSV',exact:true}).count(),0);
  assert.equal(await individual().count(),0);
+
+ await page.getByRole('button',{name:'MESC-first (parallel)',exact:true}).click();
+ await page.locator('[data-mesc-family=standard]').click();
+ const mapping=page.locator('[data-word-master-draft=variant]');
+ await mapping.getByRole('columnheader',{name:/K .* Comp Description bolts/}).waitFor();
+ await mapping.getByRole('columnheader',{name:/H .* Short name bolts/}).waitFor();
+ await mapping.getByRole('button',{name:'Skip Std boltset orifice flg'}).click();
+ assert.match(await mapping.innerText(),/2 Word rows skipped/);
+ await mapping.getByRole('button',{name:'Reopen Std boltset orifice flg'}).click();
+ const ambiguous=mapping.getByLabel('Suggested K mapping for Std boltset monoflg.');
+ assert.equal(await ambiguous.locator('option').count(),3);
+ await ambiguous.selectOption('Std boltset monoflg. ball');
+ await mapping.getByRole('button',{name:'Confirm for this file'}).click();
+ const newK=mapping.locator('[data-draft-row]').filter({hasText:'Std boltset monoflg. ball'});
+ await newK.waitFor();
+ assert.equal(await newK.getByRole('textbox',{name:/CAPS variant/}).inputValue(),'');
  assert.deepEqual(errors,[]);
  console.log('PASS instrument boltsets: 4 vs 8 count isolation, supplied dimensions, missing and ambiguous evidence, separate variants, shared CSV and stale export invalidation');
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
