@@ -454,10 +454,12 @@
             review.append(make('p','Showing '+(begin+1)+'–'+Math.min(begin+size,q.rows.length)+' of '+q.rows.length+' draft rows across the selected families.'));
             const wrap=make('div');wrap.className='caps-master-table-scroll';
             const table=make('table'),thead=make('thead'),head=make('tr'),body=make('tbody');
+            if(kind==='variant')table.className='caps-bolt-mapping-table';
             const cols=kind==='nominal'?['nominal_length_in','source_reference']:
                 kind==='variant'?['caps_variant_code','word_studbolt_code','source_reference']:
                 ['word_studbolt_code','caps_variant_code','bolt_count','bolt_diameter_in','bolt_length_mm','nominal_length_in','disposition','source_reference'];
-            for(const label of kind==='variant'?['K · Comp Description bolts',...cols.map(k=>k==='caps_variant_code'?'H · Short name bolts':draftFieldLabels[k]),'Word rows / fields','Status / action']:['Word source','Word fields',...cols.map(k=>draftFieldLabels[k]),'Provenance']){
+            for(const label of kind==='variant'?['K · Comp Description bolts','H · Short name bolts','Remarks']:
+                ['Word source','Word fields',...cols.map(k=>draftFieldLabels[k]),'Provenance']){
                 const th=make('th',label);th.scope='col';head.append(th);
             }
             thead.append(head);table.append(thead,body);wrap.append(table);review.append(wrap);
@@ -475,14 +477,23 @@
                     ...(kind==='nominal'?[v.bolt_count+' × '+v.bolt_diameter_in+' in · '+v.bolt_length_mm+' mm']:[])];
                 const wordFields=make('td',(kind==='variant'?row.previewRows.length+' rows · ':'')+dimensions.join(' · '));
                 if(kind==='instrument'&&v.material_description)wordFields.append(make('small',v.material_description));
-                if(kind!=='variant')tr.append(wordFields);
+                if(kind==='variant'){
+                    name.append(make('small',wordFields.textContent));
+                }else tr.append(wordFields);
                 const omitted=kind==='variant'&&skips.has(row.matrixId);
                 const origin=make('td'),originText=make('span',omitted?'Skipped':row.edited?'Edited by operator':
                     kind==='variant'&&policy.variantMaster?.[row.key]?'Applied to this file':row.authority);
-                origin.append(originText);
+                const inputs=kind==='variant'?make('td'):null;
+                if(inputs){inputs.className='caps-bolt-mapping-inputs';tr.append(inputs);}
+                else origin.append(originText);
                 for(const k of cols){
-                    const td=make('td');tr.append(td);
-                    if(!row.editable.includes(k)){td.textContent=v[k]||'—';continue;}
+                    const td=inputs??make('td');
+                    if(!inputs)tr.append(td);
+                    if(!row.editable.includes(k)){
+                        if(inputs)name.append(make('small',draftFieldLabels[k]+': '+(v[k]||'—')));
+                        else td.textContent=v[k]||'—';
+                        continue;
+                    }
                     const available=k==='word_studbolt_code'?(row.wordDefinitions??[]).map(x=>x.code):row.domains?.[k];
                     const value=make(available?'select':'input');
                     value.setAttribute('aria-label',draftFieldLabels[k]+' row '+n);
@@ -511,33 +522,45 @@
                         }
                     };
                     if(k==='source_reference')value.dataset.draftReference='true';
-                    td.append(value);
+                    if(inputs&&k==='source_reference'){
+                        const label=make('label','Approved value source');
+                        label.append(value);td.append(label);
+                    }else td.append(value);
                     if(kind==='variant'&&k==='caps_variant_code'){
                         const options=CapsFamily.boltShortNameOptions(boltShortNameReferences,word.classIdentity,v.family,v.assembly_title);
                         if(options.length){
+                            const scoped=options.filter(x=>x.sources.some(r=>
+                                r.classId===String(word.classIdentity.classId)&&r.revision===word.classIdentity.classRevision));
+                            const suggested=options.length===1?options[0]:scoped.length===1?scoped[0]:null;
                             const choose=make('select');choose.setAttribute('aria-label','Short-name suggestions for '+row.label);
-                            const initial=make('option','Choose reference code');initial.value='';choose.append(initial);
-                            const examples=make('small','Reference only. Confirm the source before applying.');
+                            const initial=make('option',suggested?'Suggested: '+suggested.code:'Choose reference code');
+                            initial.value='';choose.append(initial);
                             for(const x of options){
-                                const lead=x.sources[0];
-                                const desc=lead.classId+' CAPS Rev '+lead.referenceRevision+
-                                    (lead.referenceRevision!==lead.revision?' (Word Rev '+lead.revision+')':'')+
-                                    (x.sources.length>1?' +'+(x.sources.length-1)+' other pair(s)':'');
-                                const o=make('option',x.code+' | '+desc);o.value=x.code;choose.append(o);
+                                const o=make('option',x.code);o.value=x.code;choose.append(o);
                             }
                             choose.disabled=omitted;
                             choose.onchange=()=>{
                                 const picked=options.find(x=>x.code===choose.value);if(!picked||source!==word)return;
                                 value.value=picked.code;value.dispatchEvent(new Event('input',{bubbles:true}));
-                                examples.textContent=picked.sources.map(x=>x.reference+' Rev '+x.referenceRevision+
-                                    ' ('+x.count+' rows)').join('; ')+'. Reference only; confirm independently before applying.';
+                                choose.value='';
                             };
-                            td.append(choose,examples);
+                            td.append(choose);
+
+                            const alternates=options.filter(x=>x!==suggested);
+                            const sourceLabel=r=>r.classId+' '+r.revision+'/'+r.referenceRevision;
+                            if(alternates.length)origin.append(make('small',(suggested?'Alternates: ':'Resolve manually: ')+
+                                alternates.map(x=>x.code+' ('+[...new Set(x.sources.map(sourceLabel))].join(', ')+')').join('; ')));
+                            const evidence=make('details');
+                            evidence.append(make('summary','Reference sources'));
+                            for(const x of options)for(const r of x.sources){
+                                evidence.append(make('small',x.code+' · '+sourceLabel(r)+' (Word/CAPS) · '+r.count+' rows · '+r.reference));
+                            }
+                            origin.append(evidence,make('small','Reference only. An approved value source is required.'));
                         }
                     }
                 }
                 if(kind==='variant'){
-                    tr.append(wordFields);
+                    origin.append(originText);
                     const skip=make('button',omitted?'Reopen':'Skip');skip.type='button';
                     skip.setAttribute('aria-label',(omitted?'Reopen ':'Skip ')+row.label);
                     skip.onclick=()=>{

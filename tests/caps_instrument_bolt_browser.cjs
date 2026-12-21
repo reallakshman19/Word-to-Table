@@ -82,6 +82,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  const mapping=page.locator('[data-word-master-draft=variant]');
  await mapping.getByRole('columnheader',{name:/K .* Comp Description bolts/}).waitFor();
  await mapping.getByRole('columnheader',{name:/H .* Short name bolts/}).waitFor();
+ assert.equal(await mapping.getByRole('columnheader').count(),3);
+ await mapping.getByRole('columnheader',{name:'Remarks',exact:true}).waitFor();
  await mapping.getByRole('button',{name:'Skip Std boltset orifice flg'}).click();
  assert.match(await mapping.innerText(),/2 Word rows skipped/);
  await mapping.getByRole('button',{name:'Reopen Std boltset orifice flg'}).click();
@@ -94,13 +96,26 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  assert.equal(await newK.getByRole('textbox',{name:/CAPS variant/}).inputValue(),'');
 
  const options={schema:'caps-bolt-short-name-reference/v1',entries:[
-   {classId:'11999',revision:'P',referenceRevision:'N',family:'standard',title:'Std boltset orifice flg',code:'TREF',count:1,reference:'Isolated benchmark example'}
+   {classId:'11999',revision:'P',referenceRevision:'N',family:'standard',title:'Std boltset orifice flg',code:'TREF',count:1,reference:'Isolated benchmark example'},
+   {classId:'12000',revision:'P',referenceRevision:'P',family:'standard',title:'Std boltset orifice flg',code:'TALT',count:2,reference:'Different class'},
+   {classId:'12000',revision:'P',referenceRevision:'P',family:'standard',title:'Std boltset monoflg. ball',code:'TCOM',count:2,reference:'One benchmark'},
+   {classId:'12001',revision:'P',referenceRevision:'P',family:'standard',title:'Std boltset monoflg. ball',code:'TCOM',count:2,reference:'Another benchmark'}
  ]};
  await mapping.getByLabel('Short-name reference catalog').setInputFiles({
    name:'references.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(options))
  });
  const orifice=mapping.locator('[data-draft-row]').filter({hasText:'Std boltset orifice flg'});
  const list=orifice.getByLabel('Short-name suggestions for Std boltset orifice flg');
+ assert.equal(await orifice.getByRole('textbox',{name:/CAPS variant/}).inputValue(),'');
+ assert.equal(await list.inputValue(),'');
+ assert.equal(await list.locator('option').first().textContent(),'Suggested: TREF');
+ assert.match(await orifice.locator('td').last().innerText(),/Alternates: TALT \(12000 P\/P\)/);
+ await orifice.getByText('Reference sources',{exact:true}).click();
+ assert.match(await orifice.locator('td').last().innerText(),/TREF .*11999 P\/N .* Word\/CAPS|TREF .*11999 P\/N \(Word\/CAPS\)/);
+ const common=newK.locator('td select');
+ assert.equal(await common.locator('option').count(),2);
+ assert.equal(await common.locator('option').first().textContent(),'Suggested: TCOM');
+ assert.equal(await newK.getByRole('textbox',{name:/CAPS variant/}).inputValue(),'');
  await list.selectOption('TREF');
  assert.equal(await orifice.getByRole('textbox',{name:/CAPS variant/}).inputValue(),'TREF');
  assert.equal(await orifice.locator('input[data-draft-reference]').inputValue(),'');

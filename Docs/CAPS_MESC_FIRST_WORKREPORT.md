@@ -228,3 +228,5 @@ MESC-first shows one row per selected Word assembly heading with Column K, an H 
 ## Reference-only short-name dropdown
 
 An optional private JSON catalog prepopulates H suggestions by exact bolt family and normalized K. Same-class exact Word/CAPS revision ranks first; source revisions and conflicting pair codes remain visible. Selecting puts the label in the current draft only, does not approve its source and does not change export. Catalog is cached separately in the browser and can be cleared. No private pair data is distributed with source code.
+
+- Compact boltset mapping: K and H are the only mapping columns, with alternatives, source history, and Skip/Reopen in Remarks. A single catalog code or a unique current class/Word revision code is shown as a suggestion, not an applied value; conflicts without a scoped match stay unselected. No private catalog data is committed.

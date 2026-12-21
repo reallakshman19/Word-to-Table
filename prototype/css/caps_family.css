@@ -49,3 +49,9 @@
 .caps-master-table-scroll th { text-align: start; }
 .caps-master-table-scroll th small, .caps-master-table-scroll td small { display: block; font-weight: normal; }
 .caps-master-table-scroll input[type="text"], .caps-master-table-scroll select { min-inline-size: 7rem; max-inline-size: 13rem; }
+
+.caps-bolt-mapping-table { inline-size: 100%; }
+.caps-bolt-mapping-table th, .caps-bolt-mapping-table td { vertical-align: top; }
+.caps-bolt-mapping-inputs { min-inline-size: 8rem; }
+.caps-bolt-mapping-inputs label { display: block; margin-block-start: .35rem; font-size: .85em; }
+.caps-bolt-mapping-inputs label input { display: block; }
