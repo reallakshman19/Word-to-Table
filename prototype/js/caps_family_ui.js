@@ -369,16 +369,22 @@
         saved.onclick=()=>setRefs(savedEntries);
         pagePrev.onclick=()=>{state.page--;show();};
         pageNext.onclick=()=>{state.page++;show();};
+        let pairReadNonce=0;
         pairInput.onchange=async()=>{
+            const token=++pairReadNonce;
             const file=pairInput.files?.[0];if(!file)return;
+            const current=()=>token===pairReadNonce&&source===word&&host.contains(pairInput);
             try{
                 if(file.size>1500000)throw Error('Choose a UTF-8 CSV under 1.5 MB.');
-                const csv=await file.text(),values=CapsFamily.parseNominalReferencePairs(csv);
-                if(source!==word||!host.contains(pairInput))return;
+                const csv=await file.text();
+                if(!current())return;
+                const values=CapsFamily.parseNominalReferencePairs(csv);
                 nominalPairReference={values,label:file.name,csv};
                 for(const [key,x] of states)if(x.includePairs){x.draft=null;x.reviewed=null;if(key!==kind)x.page=0;}
                 clearReview();status.textContent=Object.keys(values).length+' reference pairs loaded for this browser tab. Nothing applied.';reset();
-            }catch(error){status.textContent=error.message;}
+            }catch(error){
+                if(current())status.textContent=error.message+(nominalPairReference?' Previous reference retained.':'');
+            }
         };
         keepPairs.onclick=()=>{
             if(!nominalPairReference)return;

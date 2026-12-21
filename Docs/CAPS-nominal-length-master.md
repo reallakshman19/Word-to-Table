@@ -51,3 +51,5 @@ Before Apply, 670 rows ready; after the reviewed ordinary lookups, 786, with the
 reference-only instrument still held. Tested the deliberate local reference
 reuse when opening the distinct 13421T0 Rev L Word and verified that previously
 staged Rev N variant codes did not transfer. User data remains private.
+
+A later two-column reference CSV selection supersedes any read still in progress. An invalid latest selection leaves the previous valid reference staged and says so. If the Word file or lookup panel changed while a reference file was reading, the old completion cannot change the active draft. The reference still requires explicit review and apply.
