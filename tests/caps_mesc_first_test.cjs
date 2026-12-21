@@ -733,3 +733,102 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.deepEqual(plain(run(24,'2¾').conflicts[0].differences.map(x=>x.field)),[Caps.columns[24]]);
  console.log('Same-class benchmark: revision metadata only; H and Y differences reported independently.');
 }
+
+// A partial Word review must not replace approved rows from other class/revision scopes.
+{
+ const header=Caps.variantMasterColumns.join(',');
+ const old='12345,A,standard,Std boltset flange,STBT,TEST1,"prior authority, line 4"';
+ const keep='13421,N,coated,Coated boltset std flange,STB1,TEST2,Independent retained source';
+ const reviewed='13421,N,coated,Coated boltset std flange,STB1,TEST3,New independent approval';
+ const csv=(...rows)=>[header,...rows].join('\n');
+ const v2=JSON.stringify({schema:'caps-approved-master/v2',csv:csv(old,keep)});
+ const result=Caps.mergeReviewedMaster('variant',v2,csv(reviewed));
+ assert.deepEqual(Object.values(result.entries).map(x=>[x.variantCode,x.reference]),[
+  ['TEST1','prior authority, line 4'],['TEST3','New independent approval']]);
+ assert.throws(()=>Caps.mergeReviewedMaster('variant',v2,csv(old.replace('boltset flange','boltset orifice'))),/assigned to two/);
+ assert.throws(()=>Caps.mergeReviewedMaster('variant','{"schema":"unknown"}',csv(reviewed)),/nothing was replaced/);
+ const legacy=csv(old,keep);
+ const migrated=Caps.mergeReviewedMaster('variant',legacy,csv(reviewed));
+ assert.equal(migrated.stored.legacyBackup,legacy);
+ assert.deepEqual(Object.values(migrated.entries).map(x=>x.variantCode),['TEST3']);
+ const nHeader=Caps.nominalMasterColumns.join(',');
+ const nominal='12345,A,coated,Coated boltset std flange,15,8140170231,4,1/2,60,2 3/8,Owner supplied nominal length: independent table';
+ const n2=nominal.replace('8140170231','8140170232');
+ const n=Caps.mergeReviewedMaster('nominal',nHeader+'\n'+nominal,nHeader+'\n'+n2);
+ assert.equal(Object.values(n.entries).length,2);
+ assert.match(n.stored.legacyBackup,/8140170231/);
+ const iHeader=Caps.instrumentMasterColumns.join(',');
+ const iRow='12345,A,standard,50,8138662761,STBT,TEST1,4,7/8,160,6 1/2,Material A,approved,Fig.HL,Independent source';
+ const iCsv=iHeader+'\n'+iRow;
+ const i=Caps.mergeReviewedMaster('instrument',JSON.stringify({schema:'caps-approved-master/v2',csv:iCsv}),iHeader+'\n'+iRow.replace('8138662761','8138662762'));
+ assert.equal(Object.values(i.entries).length,2);
+ console.log('Reviewed saves preserve unrelated rows; validation rejects conflicts; legacy data stays quarantined.');
+}
+
+{
+ for(const raw of ['Coated bolt-set blind / spc','Coatedboltsetblindspc','Coated  boltset blind-spacer']){
+    const z=Caps.boltHeadingMatch(raw);
+    assert.equal(z.title,'Coated boltset blind/spc');assert.equal(z.mode,'normalized');
+ }
+ assert.deepEqual(plain(Caps.boltHeadingMatch('Std boltset monoflg.').candidates.map(x=>x.title)),[
+    'Std boltset monoflg. ball','Std boltset monoflg.sliml']);
+ assert.equal(Caps.boltHeadingMatch('Boltset blind/spacer').candidates.length,2);
+ assert.equal(Caps.boltHeadingMatch('Coated boltset orifice').mode,'review');
+ assert.equal(Caps.boltHeadingMatch('Std boltset mrun flg.').mode,'exact');
+ assert.equal(Caps.boltHeadingMatch('Std bolt set flange Joint with gasket').mode,'exact');
+}
+
+{
+ const parent={};
+ const bolt=(title,mesc='8140170251')=>[[row(title)],[row('DN','nr','inch','x','mm','MESC number')],
+   [row('15','4','1/2','x','70',mesc)]];
+ const read=(body,choices={})=>Caps.discover({...source,tables:[[row('BOLTING')],...body].map(
+  (fixtureRows,i)=>({id:'fuzzy-'+i,number:i+1,part:'word/document.xml',fixtureRows,table:{parentElement:parent}}))},choices);
+ const normal=read([...bolt('Coated bolt-set blind / spc'),...bolt('Std boltset standard flg','8138661531')]);
+ assert.equal(normal.matrices.coated[0].title,'Coated bolt-set blind / spc');
+ assert.equal(normal.matrices.coated[0].mappingTitle,'Coated boltset blind/spc');
+ assert.equal(normal.matrices.standard.length,1);
+ const unknown=read([...bolt('Coat boltset unusual form'),...bolt('Std boltset standard flg')]);
+ assert.equal(unknown.matrices.coated.length,0);
+ assert.equal(unknown.matrices.standard.length,1);
+ const duplicate=read([...bolt('Coatedboltsetblindspc'),...bolt('Coated boltset blind/spc','8140170252')]);
+ assert.equal(duplicate.matrices.coated.length,0);
+ assert.equal(duplicate.boltHeadingReviews.length,2);
+ const instrument=read(bolt('Coated boltset lapflg ins'));
+ assert.equal(instrument.matrices.coated.length,0);
+ assert.match(instrument.boltHeadingReviews[0].reason,/Instrument/);
+ const pending=read([...bolt('Std boltset monoflg.'),...bolt('Std boltset standard flg')]);
+ assert.equal(pending.matrices.standard.length,1);
+ assert.equal(pending.boltHeadingReviews.length,1);
+ const done=read([...bolt('Std boltset monoflg.'),...bolt('Std boltset standard flg')],{'fuzzy-1':'Std boltset monoflg. ball'});
+ assert.equal(done.matrices.standard.length,2);
+ assert.equal(done.matrices.standard[0].title,'Std boltset monoflg.');
+ assert.equal(done.matrices.standard[0].mappingTitle,'Std boltset monoflg. ball');
+ const master=Caps.parseVariantMaster(Caps.variantMasterColumns.join(',')+
+    '\n12345,A,coated,Coated boltset blind/spc,STB1,TESTH,Independent test source');
+ const policy=Caps.exportPolicy({variantMaster:master});
+ assert.equal(Caps.resolveBoltVariant(policy,{classId:'12345',classRevision:'A'},'coated','Coatedboltsetblindspc','','').variantCode,'TESTH');
+ for(const identity of [{classId:'99999',classRevision:'A'},{classId:'12345',classRevision:'B'}])
+    assert.match(Caps.resolveBoltVariant(policy,identity,'coated','Coatedboltsetblindspc','','').error,/No exact/);
+ assert.match(Caps.resolveBoltVariant(policy,{classId:'12345',classRevision:'A'},'coated','Coated boltset unknown catalogue form','','').error,/No exact/);
+ console.log('Heading discovery controls: raw K, good next table, duplicate and instrument holds, explicit truncation review, exact scoped H.');
+}
+
+{
+ const schema='caps-bolt-short-name-reference/v1', title='Coated boltset mrun flg';
+ const example=(classId,revision,referenceRevision,code)=>({classId,revision,referenceRevision,family:'coated',title,code,count:4,reference:'Test pair evidence'});
+ const raw=entries=>JSON.stringify({schema,entries});
+ const rows=Caps.parseBoltShortNameReferences(raw([
+    example('54321','M','M','TEST1'),example('12345','A','B','TEST2'),example('12345','A','A','TEST3'),
+    {...example('54322','A','A','TEST3'),title:'Coated bolt-set mrun/flg'}
+ ]));
+ const options=Caps.boltShortNameOptions(rows,{classId:'12345',classRevision:'A'},'coated',title);
+ assert.deepEqual(plain(options.map(r=>r.code)),['TEST3','TEST2','TEST1']);
+ assert.equal(options[0].sources.length,2);
+ assert.equal(Caps.boltShortNameOptions(rows,{classId:'12345',classRevision:'A'},'standard','Std boltset mrun flg.').length,0);
+ assert.throws(()=>Caps.parseBoltShortNameReferences(raw([rows[0],rows[0]])),/Duplicate/);
+ assert.throws(()=>Caps.parseBoltShortNameReferences(raw([{...rows[0],title:'Coated boltset lapflg ins'}])),/unsupported/);
+ assert.throws(()=>Caps.parseBoltShortNameReferences(raw([{...rows[0],code:'<script>'}])),/unsupported/);
+ assert.equal(Caps.resolveBoltVariant(Caps.exportPolicy(),{classId:'12345',classRevision:'A'},'coated',title,'','').variantCode,'');
+ console.log('Short-name references rank exact pairs first and do not become approved master values.');
+}

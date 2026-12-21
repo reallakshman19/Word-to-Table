@@ -248,10 +248,51 @@
         invalidateBatch();renderVerify();renderMescFirst();
     };
     mescRange.onchange=()=>renderMescFirst();
+    const boltHeadingChoices=new WeakMap(), boltMappingSkips=new WeakMap();
+    const mappingSkips=word=>{
+        if(!boltMappingSkips.has(word))boltMappingSkips.set(word,new Set());
+        return boltMappingSkips.get(word);
+    };
+    function mescSelection(family){
+        const selection=structuredClone(selections.get(family)??initial(family));
+        if(CapsFamily.isBoltFamily(family)){
+            const skip=mappingSkips(source);
+            selection.matrixIds=selection.matrixIds.filter(id=>!skip.has(id));
+        }
+        return selection;
+    }
+    function rerunBoltMappings(){
+        if(mescFamily==='all'&&mescView?.family==='all')el('mesc-first-batch-run').click();
+        else renderMescFirst();
+    }
+    function confirmBoltHeading(word,issue,title){
+        if(source!==word||!issue.candidates.some(c=>c.title===title))return;
+        const choices=boltHeadingChoices.get(word)??{};
+        choices[issue.id]=title;boltHeadingChoices.set(word,choices);
+        const old=discovery;discovery=CapsFamily.discover(source,choices);
+        for(const f of ['coated','standard']){
+            const selection=selections.get(f);if(!selection)continue;
+            const before=new Set(old.matrices[f].map(m=>m.id));
+            const allowed=new Set(discovery.matrices[f].map(m=>m.id));
+            selection.matrixIds=[...selection.matrixIds.filter(id=>allowed.has(id)),...Array.from(allowed).filter(id=>!before.has(id))];
+        }
+        invalidateBatch();results.clear();outputs.clear();
+        rerunBoltMappings();
+    }
+    function boltPreview(cells,origin){
+        const details=make('details');details.append(make('summary','Preview Word rows'),make('p',origin));
+        const table=make('table'),thead=make('thead'),header=make('tr'),body=make('tbody');
+        for(const title of ['DN','Count','Diameter (in)','Length (mm)','MESC']){
+            const th=make('th',title);th.scope='col';header.append(th);
+        }
+        for(const fields of cells){const tr=make('tr');tr.append(...fields.map(x=>make('td',x)));body.append(tr);}
+        thead.append(header);table.append(thead,body);details.append(table);
+        return details;
+    }
     el('mesc-first-batch-run').onclick=()=>{
         if(!source||mescFamily!=='all')return;
         const inputs={selections:Object.fromEntries(CapsFamily.mescFirstFamilies.map(family=>[family,
-            {...structuredClone(selections.get(family)??initial(family)),
+            {...mescSelection(family),
                 ...(family==='reducing'?{mescExpandRanges:mescRange.checked}:{})}])),
             exportPolicy:structuredClone(policy),inchesPlaces:classInchesPlaces,
             runRangeExpansion:mescRange.checked?'selected Word DN table':'off',consolidateBoltLabels:false};
@@ -267,7 +308,7 @@
         mescLimit=75;
         if(!source||family==='all')mescView=null;
         else{
-            const selection=structuredClone(selections.get(family)??initial(family)), exportPolicy=structuredClone(policy);
+            const selection=mescSelection(family), exportPolicy=structuredClone(policy);
             if(family==='reducing')selection.mescExpandRanges=mescRange.checked;
             const inputs={selection,exportPolicy,inchesPlaces:classInchesPlaces,
                 ...(family==='reducing'?{runRangeExpansion:mescRange.checked?'selected Word DN table':'off'}:{}),
@@ -306,6 +347,12 @@
         if(x&&typeof x.csv==='string'&&typeof x.label==='string'&&x.label.length<=255)
             nominalPairReference={...x,values:CapsFamily.parseNominalReferencePairs(x.csv)};
     }catch{/* A stale browser reference never activates a lookup. */}
+    const boltShortNameStore='caps-bolt-short-name-references/v1';
+    let boltShortNameReferences=[];
+    try{
+        const raw=localStorage.getItem(boltShortNameStore);
+        if(raw)boltShortNameReferences=CapsFamily.parseBoltShortNameReferences(raw);
+    }catch{/* Invalid reference-only cache must not affect production. */}
     const draftFieldLabels={word_studbolt_code:'Word short name (G)',caps_variant_code:'CAPS variant (H)',
         nominal_length_in:'Nominal length in (Y)',bolt_count:'Count',bolt_diameter_in:'Bolt dia in',bolt_length_mm:'Bolt length mm',source_reference:'Value source',disposition:'Use as'};
     function makeWordMasterDraft(config,host,activate,savedEntries){
@@ -316,15 +363,15 @@
         if(!states){states=new Map();masterDrafts.set(word,states);}
         let state=states.get(kind);
         if(!state||state.scope!==scope()){
-            state={scope:scope(),page:0,entryRefs:savedEntries??null,includePairs:kind!=='variant',draft:null,edits:new Map()};
+            state={scope:scope(),page:0,entryRefs:{...savedEntries,...policy[config.policyKey]},includePairs:kind!=='variant',draft:null,edits:state?.edits??new Map(),pendingHeadings:state?.pendingHeadings??new Map()};
             states.set(kind,state);
         }
-        const panel=make('details'),caption=make('summary','Review Word-prefilled table'),header=make('p'),
+        const panel=make('details'),caption=make('summary',kind==='variant'?'Boltset mappings: K to H':'Review Word-prefilled table'),header=make('p'),
             status=make('p'),review=make('div'),preview=make('p'),controls=make('div');
         status.setAttribute('role','status');
         panel.dataset.wordMasterDraft=kind;
         panel.className='caps-word-master-draft';
-        panel.open=!!state.open;
+        panel.open=state.open??kind==='variant';
         const reset=()=>{
             state.page=0;state.reviewed=null;state.draft=null;show();
         };
@@ -341,6 +388,8 @@
         const clearReview=()=>{
             state.reviewed=null;state.reviewedCsv=null;use.disabled=saveReviewed.disabled=true;preview.textContent='';
         };
+        const skips=kind==='variant'?mappingSkips(word):new Set();
+        const selected=rows=>kind==='variant'&&mescFamily!=='all'?rows.filter(r=>r.values.family===mescFamily):rows;
         const draft=()=>{
             if(!state.draft){
                 const sels=getSelections();
@@ -357,17 +406,45 @@
             }
             return state.draft;
         };
+        let painted=false;
         function show(){
             if(!panel.open)return;
+            painted=true;
             keepPairs.disabled=!nominalPairReference;
-            const q=draft(), size=25,last=Math.max(0,Math.ceil(q.rows.length/size)-1);
+            const all=draft(),q={...all,rows:selected(all.rows)}, size=25,last=Math.max(0,Math.ceil(q.rows.length/size)-1);
             state.page=Math.min(state.page,last);
             const begin=size*state.page;
-            header.textContent='Word fields are locked. Enter missing values from independently approved sources, never from a CAPS benchmark. Nothing applies until reviewed. '+
+            header.textContent='Word fields are locked. Enter missing values from independently approved sources, never from a CAPS benchmark. Changing a value requires its own source. Saving updates reviewed rows and keeps other saved rows. Nothing applies until reviewed. '+
                 (state.includePairs&&nominalPairReference?'Nominal reference: '+nominalPairReference.label+'. ':'')+
                 (state.entryRefs?'Saved/imported lookup checked for exact reference matches only. ':'')+
                 (q.held?q.held+' unsupported or duplicate Word positions are not eligible for a draft.':'');
             review.replaceChildren();
+            if(kind==='variant'){
+                const skipped=q.rows.filter(r=>skips.has(r.matrixId)).reduce((n,r)=>n+r.previewRows.length,0);
+                review.append(make('p','Column K is the Word mapping item. One H code per heading. '+skipped+' Word rows skipped for this scope.'));
+                const gaps=(discovery.boltHeadingReviews??[]).filter(g=>mescFamily==='all'||!g.family||mescFamily===g.family);
+                const instruments=(discovery.instrumentBolts??[]).reduce((n,g)=>n+(g.uses?.length??0),0);
+                if(instruments)review.append(make('p',instruments+' instrument assembly uses are reviewed separately under Instrument boltsets.'));
+                if(discovery.matrices.standard.some(m=>m.dialect&&m.kind==='bolt')&&mescFamily!=='coated')
+                    review.append(make('p','Compact standard bolt tables use the separate Standard Boltset Review.'));
+                for(const g of gaps){
+                    const box=make('div'), select=make('select'), yes=make('button','Confirm for this file'),skip=make('button',skips.has(g.id)?'Reopen heading':'Skip heading');
+                    box.append(make('p','Word heading: '+g.raw+' | '+g.count+' rows. '+g.reason));
+                    box.append(boltPreview(g.cells,'Word heading table '+g.number+'; values table '+g.bodyTable));
+                    if(g.candidates.length&&!skips.has(g.id)){
+                        select.setAttribute('aria-label','Suggested K mapping for '+g.raw);
+                        const blank=make('option','Choose a subgroup');blank.value='';select.append(blank);
+                        for(const c of g.candidates){const o=make('option',c.title);o.value=c.title;select.append(o);}
+                        select.value=state.pendingHeadings.get(g.id)??'';
+                        yes.type='button';yes.disabled=!select.value;
+                        select.onchange=()=>{state.pendingHeadings.set(g.id,select.value);yes.disabled=!select.value;};
+                        yes.onclick=()=>confirmBoltHeading(word,g,select.value);
+                        box.append(select,yes);
+                    }
+                    skip.type='button';skip.onclick=()=>{if(skips.has(g.id))skips.delete(g.id);else skips.add(g.id);clearReview();show();};
+                    box.append(skip);review.append(box);
+                }
+            }
             pagePrev.disabled=!state.page;pageNext.disabled=state.page>=last;validate.disabled=!q.rows.length;
             use.disabled=saveReviewed.disabled=!state.reviewed;
             if(!q.rows.length){
@@ -377,27 +454,46 @@
             review.append(make('p','Showing '+(begin+1)+'–'+Math.min(begin+size,q.rows.length)+' of '+q.rows.length+' draft rows across the selected families.'));
             const wrap=make('div');wrap.className='caps-master-table-scroll';
             const table=make('table'),thead=make('thead'),head=make('tr'),body=make('tbody');
+            if(kind==='variant')table.className='caps-bolt-mapping-table';
             const cols=kind==='nominal'?['nominal_length_in','source_reference']:
-                kind==='variant'?['word_studbolt_code','caps_variant_code','source_reference']:
+                kind==='variant'?['caps_variant_code','word_studbolt_code','source_reference']:
                 ['word_studbolt_code','caps_variant_code','bolt_count','bolt_diameter_in','bolt_length_mm','nominal_length_in','disposition','source_reference'];
-            for(const label of ['Word source','Word fields',...cols.map(k=>draftFieldLabels[k]),'Provenance']){
+            for(const label of kind==='variant'?['K · Comp Description bolts','H · Short name bolts','Remarks']:
+                ['Word source','Word fields',...cols.map(k=>draftFieldLabels[k]),'Provenance']){
                 const th=make('th',label);th.scope='col';head.append(th);
             }
             thead.append(head);table.append(thead,body);wrap.append(table);review.append(wrap);
             for(const [i,row] of q.rows.slice(begin,begin+size).entries()){
                 const n=begin+i+1,v=row.values,tr=make('tr');tr.dataset.draftRow=String(n);
                 const name=make('th',row.label);name.scope='row';
-                name.append(make('small',row.loc));tr.append(name);
+                name.append(make('small',row.loc));
+                if(kind==='variant'){
+                    if(row.mappingLabel!==row.label)name.append(make('small','Matched subgroup: '+row.mappingLabel));
+                    name.append(boltPreview(row.previewRows,'Original Word heading: '+row.rawTitle+' | Table '+row.titleTable+' | '+row.matchedHeading));
+                }
+                tr.append(name);
                 const dimensions=[v.family,v.class_number+' · '+v.revision,
                     ...(v.pipe_dn?['DN '+v.pipe_dn,'MESC '+v.mesc]:[]),
                     ...(kind==='nominal'?[v.bolt_count+' × '+v.bolt_diameter_in+' in · '+v.bolt_length_mm+' mm']:[])];
-                const wordFields=make('td',dimensions.join(' · '));
+                const wordFields=make('td',(kind==='variant'?row.previewRows.length+' rows · ':'')+dimensions.join(' · '));
                 if(kind==='instrument'&&v.material_description)wordFields.append(make('small',v.material_description));
-                tr.append(wordFields);
-                const origin=make('td',row.edited?'Edited by operator':row.authority);
+                if(kind==='variant'){
+                    name.append(make('small',wordFields.textContent));
+                }else tr.append(wordFields);
+                const omitted=kind==='variant'&&skips.has(row.matrixId);
+                const origin=make('td'),originText=make('span',omitted?'Skipped':row.edited?'Edited by operator':
+                    kind==='variant'&&policy.variantMaster?.[row.key]?'Applied to this file':row.authority);
+                const inputs=kind==='variant'?make('td'):null;
+                if(inputs){inputs.className='caps-bolt-mapping-inputs';tr.append(inputs);}
+                else origin.append(originText);
                 for(const k of cols){
-                    const td=make('td');tr.append(td);
-                    if(!row.editable.includes(k)){td.textContent=v[k]||'—';continue;}
+                    const td=inputs??make('td');
+                    if(!inputs)tr.append(td);
+                    if(!row.editable.includes(k)){
+                        if(inputs)name.append(make('small',draftFieldLabels[k]+': '+(v[k]||'—')));
+                        else td.textContent=v[k]||'—';
+                        continue;
+                    }
                     const available=k==='word_studbolt_code'?(row.wordDefinitions??[]).map(x=>x.code):row.domains?.[k];
                     const value=make(available?'select':'input');
                     value.setAttribute('aria-label',draftFieldLabels[k]+' row '+n);
@@ -405,8 +501,13 @@
                         for(const k of ['',...available]){const choice=make('option',k||'Choose from Word');choice.value=k;value.append(choice);}
                     }else{value.type='text';value.maxLength=k==='source_reference'?240:k==='caps_variant_code'?12:24;}
                     value.value=v[k]??'';
+                    value.disabled=omitted;
+                    if(kind==='variant'&&k==='source_reference'&&v[k]?.includes('; confirm ')){
+                        value.value='';value.placeholder='Enter independently approved source';
+                    }
                     value.oninput=()=>{
-                        v[k]=value.value.trim();row.edited=true;origin.textContent='Edited by operator';clearReview();
+                        if(v[k]===value.value.trim())return;
+                        v[k]=value.value.trim();row.edited=true;originText.textContent='Edited by operator';clearReview();
                         const patch=state.edits.get(row.key)??{};
                         patch[k]=v[k];state.edits.set(row.key,patch);
                         if(k==='word_studbolt_code'&&kind==='instrument'){
@@ -414,23 +515,65 @@
                             wordFields.replaceChildren(document.createTextNode(dimensions.join(' · ')));
                             if(v.material_description)wordFields.append(make('small',v.material_description));
                         }
-                        if(k!=='source_reference'&&k!=='disposition'){
+                        if(k!=='source_reference'){
                             const ref=tr.querySelector('[data-draft-reference]');
-                            if(v.source_reference.includes('; confirm ')||row.authority.startsWith('Conflict:')){
-                                v.source_reference='';patch.source_reference='';if(ref)ref.value='';
-                            }else if(v.source_reference&&!v.source_reference.startsWith('Operator edit: ')){
-                                v.source_reference=('Operator edit: '+v.source_reference).slice(0,240);
-                                patch.source_reference=v.source_reference;if(ref)ref.value=v.source_reference;
-                            }
+                            v.source_reference='';patch.source_reference='';
+                            if(ref){ref.value='';ref.placeholder='Enter the source for this edited value';}
                         }
                     };
                     if(k==='source_reference')value.dataset.draftReference='true';
-                    td.append(value);
+                    if(inputs&&k==='source_reference'){
+                        const label=make('label','Approved value source');
+                        label.append(value);td.append(label);
+                    }else td.append(value);
+                    if(kind==='variant'&&k==='caps_variant_code'){
+                        const options=CapsFamily.boltShortNameOptions(boltShortNameReferences,word.classIdentity,v.family,v.assembly_title);
+                        if(options.length){
+                            const scoped=options.filter(x=>x.sources.some(r=>
+                                r.classId===String(word.classIdentity.classId)&&r.revision===word.classIdentity.classRevision));
+                            const suggested=options.length===1?options[0]:scoped.length===1?scoped[0]:null;
+                            const choose=make('select');choose.setAttribute('aria-label','Short-name suggestions for '+row.label);
+                            const initial=make('option',suggested?'Suggested: '+suggested.code:'Choose reference code');
+                            initial.value='';choose.append(initial);
+                            for(const x of options){
+                                const o=make('option',x.code);o.value=x.code;choose.append(o);
+                            }
+                            choose.disabled=omitted;
+                            choose.onchange=()=>{
+                                const picked=options.find(x=>x.code===choose.value);if(!picked||source!==word)return;
+                                value.value=picked.code;value.dispatchEvent(new Event('input',{bubbles:true}));
+                                choose.value='';
+                            };
+                            td.append(choose);
+
+                            const alternates=options.filter(x=>x!==suggested);
+                            const sourceLabel=r=>r.classId+' '+r.revision+'/'+r.referenceRevision;
+                            if(alternates.length)origin.append(make('small',(suggested?'Alternates: ':'Resolve manually: ')+
+                                alternates.map(x=>x.code+' ('+[...new Set(x.sources.map(sourceLabel))].join(', ')+')').join('; ')));
+                            const evidence=make('details');
+                            evidence.append(make('summary','Reference sources'));
+                            for(const x of options)for(const r of x.sources){
+                                evidence.append(make('small',x.code+' · '+sourceLabel(r)+' (Word/CAPS) · '+r.count+' rows · '+r.reference));
+                            }
+                            origin.append(evidence,make('small','Reference only. An approved value source is required.'));
+                        }
+                    }
+                }
+                if(kind==='variant'){
+                    origin.append(originText);
+                    const skip=make('button',omitted?'Reopen':'Skip');skip.type='button';
+                    skip.setAttribute('aria-label',(omitted?'Reopen ':'Skip ')+row.label);
+                    skip.onclick=()=>{
+                        if(source!==word)return;
+                        if(omitted)skips.delete(row.matrixId);else skips.add(row.matrixId);
+                        clearReview();rerunBoltMappings();
+                    };
+                    origin.append(skip);
                 }
                 tr.append(origin);body.append(tr);
             }
         }
-        panel.addEventListener('toggle',()=>{state.open=panel.open;if(panel.open)show();});
+        panel.addEventListener('toggle',()=>{state.open=panel.open;if(panel.open&&!painted)show();});
         const setRefs=(entries)=>{
             state.entryRefs=entries;clearReview();panel.open=true;
             status.textContent='Reference values staged, not active. Unmatched rows stay blank.';
@@ -467,7 +610,7 @@
         validate.onclick=()=>{
             clearReview();
             try{
-                const result=CapsFamily.compileMasterDraft(kind,draft().rows);
+                const result=CapsFamily.compileMasterDraft(kind,selected(draft().rows).filter(r=>!skips.has(r.matrixId)));
                 if(kind==='instrument'&&result.entries){
                     const instrumentInputs=CapsFamily.instrumentCatalogue(discovery,getSelections().standard,word.classIdentity,result.entries);
                     const wanted=Object.values(result.entries).filter(e=>e.disposition==='approved');
@@ -482,21 +625,75 @@
         };
         use.onclick=()=>{
             if(source!==word||state.scope!==scope()||!state.reviewed)return;
-            const reviewed=state.reviewed;
+            let reviewed=state.reviewed;
+            if(kind==='variant'&&policy.variantMaster){
+                const quote=x=>'"'+String(x).replace(/"/g,'""')+'"';
+                const csv=CapsFamily.variantMasterColumns.join(',')+'\n'+Object.values(policy.variantMaster)
+                    .map(e=>[e.classId,e.revision,e.family,e.title,e.wordCode,e.variantCode,e.reference].map(quote).join(',')).join('\n');
+                try{reviewed=CapsFamily.mergeReviewedMaster(kind,JSON.stringify({schema:'caps-approved-master/v2',csv}),state.reviewedCsv).entries;}
+                catch(error){preview.textContent=error.message+' Previously applied rows were left unchanged.';return;}
+            }
             activate(reviewed);
         };
         saveReviewed.onclick=()=>{
             if(source!==word||state.scope!==scope()||!state.reviewed||!state.reviewedCsv)return;
-            try{localStorage.setItem(config.store,JSON.stringify({schema:'caps-approved-master/v2',csv:state.reviewedCsv}));}catch{preview.textContent='Unable to save. You can still apply for this file.';return;}
-            activate(state.reviewed);
+            let merged;
+            try{
+                merged=CapsFamily.mergeReviewedMaster(kind,localStorage.getItem(config.store),state.reviewedCsv);
+                localStorage.setItem(config.store,JSON.stringify(merged.stored));
+            }catch(error){
+                preview.textContent='Not saved; your previous lookup was not replaced. '+error.message+' You can still apply reviewed rows to this file.';
+                return;
+            }
+            activate(merged.entries);
         };
+        let referencePanel=null;
+        if(kind==='variant'){
+            const refs=make('div'),label=make('label','Load short-name reference catalog '),file=make('input'),
+                message=make('p'),forget=make('button','Clear short-name references');
+            file.type='file';file.accept='.json,application/json';
+            file.setAttribute('aria-label','Short-name reference catalog');
+            forget.type='button';
+            function report(){
+                message.textContent=boltShortNameReferences.length?
+                    boltShortNameReferences.length+' reference options loaded. These are suggestions, never approved lookups.':
+                    'Reference catalog optional. You can enter H yourself or skip.';
+                forget.disabled=!boltShortNameReferences.length;
+            }
+            let token=0;
+            file.onchange=async()=>{
+                const mine=++token,picked=file.files?.[0];if(!picked)return;
+                try{
+                    if(picked.size>80000)throw Error('Choose a reference JSON under 80 KB.');
+                    const raw=await picked.text();
+                    if(mine!==token||source!==word||!file.isConnected)return;
+                    const rows=CapsFamily.parseBoltShortNameReferences(raw);
+                    boltShortNameReferences=rows;
+                    let retained=true;try{localStorage.setItem(boltShortNameStore,raw);}catch{retained=false;}
+                    report();if(!retained)message.append(' Available in this tab only.');show();
+                }catch(error){
+                    if(mine===token&&source===word&&file.isConnected)message.textContent=error.message+' Previous references unchanged.';
+                }
+            };
+            forget.onclick=()=>{
+                ++token;
+                try{localStorage.removeItem(boltShortNameStore);}catch{message.textContent='Could not clear saved references.';return;}
+                boltShortNameReferences=[];file.value='';report();show();
+            };
+            message.setAttribute('role','status');label.append(file);refs.append(label,forget,message);report();
+            referencePanel=refs;
+        }
         controls.append(pagePrev,pageNext,validate,use,saveReviewed);
-        panel.append(caption,header,...(kind==='nominal'?[pairLabel,keepPairs]:[]),saved,status,review,controls,preview);
+        panel.append(caption,header,...(referencePanel?[referencePanel]:[]),...(kind==='nominal'?[pairLabel,keepPairs]:[]),saved,status,review,controls,preview);
         if(panel.open)show();
         return {panel,setRefs};
     }
     function renderMasterLookup(config,forceOpen=false){
-        const host=el(config.id),wasOpen=forceOpen||host.querySelector('details')?.open;
+        const host=el(config.id),isVariant=config.id==='mesc-variant-master';
+        const activeBoltTab=mescFamily==='coated'||mescFamily==='standard';
+        const wasOpen=forceOpen||(isVariant&&host.dataset.mappingFamily!==mescFamily?activeBoltTab:
+            (host.querySelector('details')?.open??(isVariant&&activeBoltTab)));
+        if(isVariant)host.dataset.mappingFamily=mescFamily;
         host.replaceChildren();
         host.hidden=!source||!['standard','coated','all'].includes(mescFamily);
         if(host.hidden)return;
@@ -542,7 +739,7 @@
         if(legacySaved)status.append(' Legacy lookup values without approved production provenance stay inactive. Re-enter them from an independent source.');
         const change=(entries)=>{
             policy[config.policyKey]=entries?Object.fromEntries(classRows(entries)):null;
-            renderMescFirst();
+            rerunBoltMappings();
             el(config.id).querySelector('details').open=true;
         };
         const draft=makeWordMasterDraft(config,host,change,saved);

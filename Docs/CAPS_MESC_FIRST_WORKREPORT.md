@@ -216,3 +216,17 @@ This supersedes the workbook-to-master and workbook-to-profile write paths above
 - Unversioned browser masters and compact profiles do not activate benchmark-derived or unknown code values. Known owner nominal evidence remains eligible. Imported/edited benchmark citations do not qualify as production data. Review and re-enter held values from an independent approved source.
 - Browser regressions compare downloads with no workbook, a matching workbook, a revision-only change and an actual field difference. Unit controls detect H and Y differences separately and cover old saved values/flags.
 - No production variant mapping, private fixture or generated customer CSV is included. This fix does not clear any rows whose independent production code is still missing.
+
+## Preserve saved lookup rows on scoped review
+
+Saving reviewed rows upserts only the full keys reviewed. Validate the complete result before changing browser storage. Preserve quarantined legacy raw CSV for recovery only. Editing a reviewed value clears its source; supply a source for the changed value. Explicit CSV import retains its separate replacement contract. No engineering defaults changed.
+
+## Class-aware K to H mapping
+
+MESC-first shows one row per selected Word assembly heading with Column K, an H input, row-level origin, a Word preview and Skip/Reopen. Known spacing/punctuation aliases are accepted only on an adjacent validated Word bolt grid. Ambiguous truncated headings require a scoped in-file choice; normal matching never supplies an H code. No benchmark data is used to prefill the master.
+
+## Reference-only short-name dropdown
+
+An optional private JSON catalog prepopulates H suggestions by exact bolt family and normalized K. Same-class exact Word/CAPS revision ranks first; source revisions and conflicting pair codes remain visible. Selecting puts the label in the current draft only, does not approve its source and does not change export. Catalog is cached separately in the browser and can be cleared. No private pair data is distributed with source code.
+
+- Compact boltset mapping: K and H are the only mapping columns, with alternatives, source history, and Skip/Reopen in Remarks. A single catalog code or a unique current class/Word revision code is shown as a suggestion, not an applied value; conflicts without a scoped match stay unselected. No private catalog data is committed.
