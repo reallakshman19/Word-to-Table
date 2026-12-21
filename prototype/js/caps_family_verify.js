@@ -224,5 +224,38 @@ const CapsFamilyVerify = (() => {
         }
         return {proposals,holds};
     }
-    return {read,compare,boltSuggestions};
+    // Metric wall review is a comparison, not a source or export input.
+    // A decimal point in Word means mm even when its fractional part is zero.
+    const decimalWall=v=>/^(?:0|[1-9]\d{0,3})\.\d{1,6}$/.test(v)&&Number(v)>0;
+    const reviewInches=v=>/^(?:0|[1-9]\d{0,3})(?:\.\d{1,6})?$/.test(v)&&Number(v)>0;
+    function reducingInchReview(accepted,reference,referenceClass){
+        if(!Array.isArray(accepted))return [];
+        const candidates=new Map(), exactClass=norm(referenceClass);
+        for(const record of reference?.rows??[]){
+            const c=record.cells;
+            if(!valid('reducing',c)||norm(c[11])!=='RF'||norm(c[0])!==exactClass)continue;
+            const k=JSON.stringify([norm(c[5]),key('reducing',c)]);
+            if(!candidates.has(k))candidates.set(k,[]);
+            candidates.get(k).push(record);
+        }
+        return accepted.flatMap(row=>{
+            const c=row.cells;
+            const matches=candidates.get(JSON.stringify([norm(c[5]),key('reducing',c)]))??[];
+            const hit=matches.length===1?matches[0]:null;
+            const sameSpec=hit&&[4,9,28].every(i=>norm(c[i])&&norm(c[i])===norm(hit.cells[i]));
+            return [[16,'Run','R'],[18,'Branch','T']].flatMap(([i,end,col])=>{
+                const mm=norm(c[i]), inches=norm(c[i+1]), source=row.fields?.find(f=>f.index===i+1);
+                if(!decimalWall(mm)||!reviewInches(inches)||source?.basis!=='derived'||
+                    !source.sources?.some(f=>f?.id&&norm(f.raw)===mm))return [];
+                const refMm=norm(hit?.cells[i]),refIn=norm(hit?.cells[i+1]);
+                const paired=sameSpec&&decimalWall(refMm)&&Number(mm)===Number(refMm)&&reviewInches(refIn);
+                return [{id:JSON.stringify([row.key,row.at.table,row.at.row,row.at.column,i]),component:c[6],
+                    mesc:c[26],run:c[12],branch:c[14],end,col,mm,inches,wordSource:source.sources[0],
+                    referenceAddress:paired?col+hit.number:null,referenceValue:paired?refIn:null,
+                    state:paired?Number(inches)===Number(refIn)?'Match':'Different':!reference?'No workbook loaded':
+                        matches.length>1?'Multiple workbook rows':hit?'Workbook wall/specification does not match':'No same-revision workbook row'}];
+            });
+        });
+    }
+    return {read,compare,boltSuggestions,reducingInchReview};
 })();

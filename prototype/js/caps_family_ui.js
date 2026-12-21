@@ -45,6 +45,17 @@
         '<p id="mesc-precision-status"></p></div>'+
         '<label id="mesc-first-range-option" hidden><input type="checkbox" id="mesc-first-range"> Expand run ranges from the selected Word DN table</label></div></section>'+
         '<div id="mesc-nominal-master" hidden></div><div id="mesc-variant-master" hidden></div><div id="mesc-instrument-master" hidden></div>'+
+        '<details id="mesc-inch-review" hidden><summary>Review wall thickness in inches</summary>'+
+        '<p>Decimal Word values, including 20.0, are mm: divide by 25.4 and round to 0.001 in. Whole schedule designations such as 20 are not converted.</p>'+
+        '<p>Workbook values and edits are comparison only. The CAPS CSV always keeps the Word-derived values.</p>'+
+        '<label>Reducing wall reference workbook <input type="file" id="mesc-inch-file" accept=".xlsx"></label> '+
+        '<select id="mesc-inch-class" aria-label="Workbook class for inch comparison" hidden></select>'+
+        '<p id="mesc-inch-load" role="status"></p><p id="mesc-inch-status" role="status"></p>'+
+        '<div class="family-scroll" id="mesc-inch-scroll" hidden><table><thead><tr>'+
+        '<th scope="col">Component / MESC</th><th scope="col">DNs / end</th><th scope="col">Word wall</th>'+
+        '<th scope="col">Word-derived inches</th><th scope="col">Historical CAPS inches</th><th scope="col">Editable review only</th>'+
+        '</tr></thead><tbody id="mesc-inch-rows"></tbody></table></div>'+
+        '<button type="button" id="mesc-inch-download" disabled>Download inch comparison</button></details>'+
         '<div class="mesc-preview-controls"><label>Find MESC or DN <input id="mesc-first-query" type="search"></label>'+
         '<button type="button" id="mesc-first-setup">Review source and definition tables</button>'+
         '<button type="button" id="mesc-first-batch-run" hidden>Review all families</button></div>'+
@@ -302,10 +313,92 @@
         off.onclick=()=>change(null);
         details.append(template,label,apply,use,off,status,preview);host.append(details);
     }
+    let wallReview=null;
+    function paintInchReview(view){
+        const panel=el('mesc-inch-review'), body=el('mesc-inch-rows'), s=el('mesc-inch-status');
+        const input=el('mesc-inch-file'), select=el('mesc-inch-class'), save=el('mesc-inch-download');
+        const word=view?.family==='reducing'&&view.source===source?source:null;
+        panel.hidden=!word;
+        if(!word){save.disabled=true;return;}
+        if(!wallReview||wallReview.word!==word){
+            wallReview={word,book:null,label:'',edits:new Map(),nonce:0};
+            input.value='';select.replaceChildren();select.hidden=true;
+            el('mesc-inch-load').textContent='';panel.open=false;
+        }
+        const state=wallReview;
+        const classId=String(word.classIdentity?.classId??''), revision=word.classIdentity?.classRevision;
+        const render=()=>{
+            if(source!==word||mescView!==view||wallReview!==state)return;
+            const rows=CapsFamilyVerify.reducingInchReview(view.result.accepted,state.book,select.value||classId);
+            const count=name=>rows.filter(r=>r.state===name).length;
+            const affected=new Set(rows.filter(r=>r.state==='Different').map(r=>JSON.stringify([r.component,r.mesc,r.run,r.branch])));
+            s.textContent=rows.length+' decimal wall fields. '+count('Different')+' differences across '+affected.size+' rows.'+
+                (state.book?' Comparing '+state.label+' (class '+(select.value||classId)+', Rev '+revision+').':
+                    ' Load a CAPS workbook to compare historical inches.');
+            body.replaceChildren();
+            el('mesc-inch-scroll').hidden=!rows.length;
+            for(const r of rows){
+                const tr=make('tr'), sourceCell=make('td',r.mm+' mm ');
+                wordLink(sourceCell,r.wordSource,'Open Word');
+                const workbook=make('td',r.referenceValue===null?r.state:r.referenceValue+' in ('+r.referenceAddress+')');
+                const proposal=make('td',r.referenceValue===null?'Not matched':'');
+                if(r.referenceValue!==null){
+                    const x=make('input');x.type='text';x.inputMode='decimal';x.size=9;x.maxLength=12;
+                    x.setAttribute('aria-label','Review inches '+r.end+' '+r.component+' '+r.mesc+' DN '+r.run+' x '+r.branch);
+                    const editKey=JSON.stringify([select.value||classId,r.id]);
+                    x.value=state.edits.get(editKey)??r.referenceValue;
+                    const check=()=>{
+                        const ok=/^(?:0|[1-9]\d{0,3})(?:\.\d{1,6})?$/.test(x.value.trim())&&Number(x.value)>0;
+                        x.setAttribute('aria-invalid',String(!ok));
+                        return ok;
+                    };
+                    check();x.oninput=()=>{state.edits.set(editKey,x.value);check();};
+                    proposal.append(x);
+                }
+                tr.append(make('td',r.component+' / '+r.mesc),make('td',r.run+' x '+r.branch+' / '+r.end),sourceCell,
+                    make('td',r.inches+' in'),workbook,proposal);
+                body.append(tr);
+            }
+            save.disabled=!rows.length;
+            save.onclick=()=>{
+                if(source!==word||mescView!==view||wallReview!==state)return;
+                if(body.querySelector('[aria-invalid="true"]')){
+                    el('mesc-inch-load').textContent='Correct invalid review values before downloading the comparison.';return;
+                }
+                const refClass=select.value||classId;
+                download('CAPS-reducing-inch-comparison.json',JSON.stringify({schema:'caps-reducing-inch-comparison/v1',
+                    wordSha:word.revision,classId,revision,referenceClass:refClass,referenceWorkbook:state.label,
+                    referenceSha:state.book?.sha256??null,runRangesExpanded:view.inputs.selection.mescExpandRanges,
+                    reviewOnly:true,rows:rows.map(r=>({...r,reviewInches:(state.edits.get(JSON.stringify([refClass,r.id]))??r.referenceValue)?.trim()??null}))},null,2),'application/json');
+            };
+        };
+        select.onchange=render;
+        input.onchange=async()=>{
+            const id=++state.nonce,file=input.files?.[0],notice=el('mesc-inch-load');
+            if(!file)return;
+            const current=()=>wallReview===state&&state.nonce===id&&source===word;
+            try{
+                const book=await CapsFamilyVerify.read(file);
+                if(!current())return;
+                const classes=[...new Set(book.rows.filter(r=>String(r.cells[5]).trim()===revision&&String(r.cells[11]).trim()==='RF')
+                    .map(r=>String(r.cells[0]).trim()).filter(x=>/^[A-Za-z0-9-]{1,32}$/.test(x)))].sort();
+                if(!classes.length)throw Error('No reducing fittings for Word revision '+revision+' found in this workbook.');
+                state.book=book;state.label=file.name;state.edits.clear();
+                const option=(value,label)=>{const o=make('option',label);o.value=value;return o;};
+                select.replaceChildren(option('',classId+' (exact Word class)'),...classes.filter(x=>x!==classId).map(x=>option(x,x+' (comparison only)')));
+                select.hidden=false;
+                notice.textContent=classes.includes(classId)?'Workbook loaded for comparison.':
+                    'Choose the matching workbook class explicitly. Word class and export stay unchanged.';
+                paintInchReview(mescView);
+            }catch(e){if(current())notice.textContent=e.message+(state.book?' Previous comparison retained.':'');}
+        };
+        render();
+    }
     function paintMescFirst(){
         const status=el('mesc-first-status'), host=el('mesc-first-results'), csv=el('mesc-first-export'), audit=el('mesc-first-audit');
         const more=el('mesc-first-more'), view=mescView;
         syncMescSettings();for(const config of masterViews)renderMasterLookup(config);
+        paintInchReview(view);
         closeMescTable();
         host.replaceChildren();csv.disabled=true;audit.disabled=true;el('mesc-first-preview').disabled=true;more.hidden=true;
         el('mesc-first-batch-run').hidden=mescFamily!=='all';el('mesc-first-batch-run').disabled=!source;
