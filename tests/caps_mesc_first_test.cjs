@@ -424,3 +424,49 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.throws(()=>Caps.parseInstrumentMaster([head,exact,exact].join('\n')),/duplicate/i);
  console.log('Instrument catalogue uses one approved row, keeps both Word uses, and blocks reference-only, source and dimensional conflicts.');
 }
+
+// Terse ordinary Word descriptions are accepted only with their own short
+// codes; true overlap and source schedule defects still fail closed.
+{
+ const exercise=(family,code,description,{schedule=['10S'],definitions=null,dialect=null}={})=>{
+  const matrix={...mat,dns:['15'],...(dialect?{dialect}:{})};
+  const def={id:'definition',number:2,family,section:'Standard',...(dialect?{dialect}:{})};
+  const disc={...discovery, matrices:{...discovery.matrices,[family]:[matrix]},
+   contexts:[def],tables:new Map(discovery.tables)};
+  disc.tables.set('matrix',[row('Family','Nominal Diameter (DN)'),row('Description','MESC','15'),row(description,'766510','0121')]);
+  disc.tables.set('definition',definitions??[row(code,description,'DN 15-40','GRADE-A')]);
+  disc.tables.set('schedule',[row('DN','Schedule'),...schedule.map(x=>row('15',x))]);
+  return Caps.mescFirst(source,disc,family,selection,null,Caps.exportPolicy());
+ };
+ const expected=[
+  ['flanges','BLFL','Blind flange',false],['flanges','SBNF','Spectacle blind',false],
+  ['flanges','SPFL','Spade acc. Shell dwg',false],['flanges','SPNF','Spade',false],
+  ['flanges','SPRT','Spacer ring acc. Shell dwg',false],['flanges','SRNF','Spacer ring',false],
+  ['flanges','WNFL','Welding neck flange',true],
+  ['fittings','CAPB','Cap bw',true],['fittings','E45B','Elbow 45 deg LR bw',true],
+  ['fittings','E90B','Elbow 90 deg LR bw',true],['fittings','TEEB','Tee equal bw',true],
+  ['misc','GKMA','Gasket camprofile',false],['misc','GKSW','Gasket spiral wound',false],
+  ['misc','MTRR','Meterrun',false],['misc','ORFS','Orifice flange set',true],
+  ['misc','SCYB','Cast Strainer Y-type',true],['misc','STYB','Strainer Y-type',true]
+ ];
+ for(const [family,code,description,needs] of expected){
+  const r=exercise(family,code,description);
+  assert.equal(r.accepted.length,1,code);
+  const x=r.accepted[0];
+  assert.deepEqual(plain([x.cells[6],x.cells[9],x.cells[16],x.cells[17],x.cells[26],x.cells[28]]),
+   [code,description,needs?'10S':null,needs?'10S':null,'7665100121','GRADE-A']);
+  assert.equal(x.fields.some(f=>f.index===16&&f.sources[0]?.raw==='10S'),needs);
+ }
+ for(const options of [{schedule:[]},{schedule:['10S','40S']},{schedule:['not a schedule']}])
+  assert.match(exercise('fittings','E45B','Elbow 45 deg LR bw',options).rows[0].reason,/No unique schedule/);
+ const wrong=exercise('flanges','WNFL','Blind flange');assert.match(wrong.rows[0].reason,/applicability is not mapped/);
+ assert.match(exercise('misc','SCYB','Cast Strainer Y-type EXT').rows[0].reason,/applicability is not mapped/);
+ assert.match(exercise('fittings','E45B','Elbow 45 deg LR bw',{definitions:[
+  row('E45B','Elbow 45 deg LR bw','DN 15-40','M1'),row('E45B','Elbow 45 deg LR bw','DN 15-20','M2')
+ ]}).rows[0].reason,/Multiple component definitions/);
+ const split=exercise('flanges','WNFL','Welding neck flange',{dialect:'split-flanges/v1',schedule:[]});
+ assert.equal(split.accepted[0].cells[16],null);
+ const numeric=exercise('misc','STYB','Strainer Y-type',{schedule:['6.35']});
+ assert.deepEqual(plain(numeric.accepted[0].cells.slice(16,18)),['6.35','0.250']);
+ console.log('Exact legacy Word schedule pairs: 17 positives; missing, malformed, ambiguous, wrong-code and split-dialect controls passed.');
+}
