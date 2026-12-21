@@ -531,6 +531,35 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  const both=set('8.7').accepted.find(x=>x.cells[12]===80&&x.cells[14]===15);
  assert.deepEqual(plain(Verify.reducingInchReview([both],null,'').map(x=>[x.end,x.mm,x.inches])),
   [['Run','20.0','0.787'],['Branch','8.7','0.343']]);
+
+ const scoped={classId:'12346',wordRevision:source.classIdentity.classRevision,revision:source.classIdentity.classRevision};
+ const pair=(r=reference,scope=scoped)=>Verify.reducingPairReview([a],r,scope);
+ const validPair=pair();
+ assert.equal(validPair.rows[0].status,'Qualified identity');
+ assert.deepEqual(plain(validPair.rows[0].ends.map(x=>[x.end,x.mode,x.state,x.catalogueEligible])),
+  [['Run','metric wall','Different',false],['Branch','schedule','Match',true]]);
+ for(const i of [12,14,26]){
+     const wrong=pair(change(i,i===26?'1234567890':100));
+     assert.equal(wrong.rows[0].status,'No matching size pair');
+     assert.equal(wrong.rows[0].ends[0].workbook,null);
+ }
+ assert.equal(pair(change(5,'B')).rows[0].status,'No matching size pair');
+ const historical=pair(change(5,'B'),{...scoped,revision:'B'});
+ assert.equal(historical.historical,true);
+ assert.equal(historical.rows[0].status,'Historical comparison only');
+ assert.ok(historical.rows[0].ends.every(x=>!x.catalogueEligible));
+ const mixed=pair({rows:[...reference.rows,...change(5,'B').rows]});
+ assert.equal(mixed.rows[0].status,'Qualified identity');
+ assert.equal(pair({rows:[...reference.rows,...reference.rows]}).rows[0].status,'Multiple workbook rows');
+ for(const i of [4,9,28]){
+     const wrong=pair(change(i,'other'));
+     assert.equal(wrong.rows[0].status,'Specification conflict');
+     assert.equal(wrong.rows[0].ends[0].workbook,null);
+ }
+ assert.equal(pair(change(16,'20')).rows[0].ends[0].state,'Different wall type');
+ assert.equal(pair(change(18,'')).rows[0].ends[1].state,'Workbook field missing');
+ assert.equal(pair(change(12,100)).workbookOnly.length,1);
  assert.equal(a.cells[17],'0.787');
+
  console.log('Reducing inch comparison passed: decimal token, literal schedule, both ends, unique class/revision/equivalent wall and material, comparison-only.');
 }
