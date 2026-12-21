@@ -470,3 +470,227 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.deepEqual(plain(numeric.accepted[0].cells.slice(16,18)),['6.35','0.250']);
  console.log('Exact legacy Word schedule pairs: 17 positives; missing, malformed, ambiguous, wrong-code and split-dialect controls passed.');
 }
+
+// Qualified ordinary reducing definitions use both Word schedule ends.
+{
+ const pairs=[['BNLF','Branch fitting flgd'],['BN3P','Branch fitting plain'],['BROB','Branch outlet bw'],
+  ['BRSB','Branch outlet bw'],['CIWB','Contour insert welded-in bw'],['RECB','Reducer concentric bw'],
+  ['REEB','Reducer eccentric bw'],['TERB','Tee reducing bw']];
+ const check=(code,description,{run='8.7',branch='10',definitions=null,duplicate=false}={})=>{
+  const d={...reducing,matrices:{...reducing.matrices,reducing:[{...reducing.matrices.reducing[0],components:[code]}]},
+   tables:new Map(reducing.tables)};
+  d.tables.set('pairs',[row('Run','x','Branch','',code),row('DN','','DN','',''),row('80','x','15','','7672306881')]);
+  d.tables.set('rdef',definitions??[row(code,description,'DN 15-80','GRADE-A')]);
+  d.tables.set('schedule',[row('DN','Schedule'),row('15',branch),row('80',run),...(duplicate?[row('15','40S')]:[])]);
+  return Caps.mescFirst(source,d,'reducing',{...rsel,matrixIds:['pairs']},null,Caps.exportPolicy());
+ };
+ for(const [code,description] of pairs){
+  const r=check(code,description);
+  assert.equal(r.accepted.length,1,code);
+  const x=r.accepted[0];
+  assert.deepEqual(plain(x.cells.slice(16,20)),['8.7','0.343','10','10']);
+  assert.deepEqual(plain([x.cells[6],x.cells[9],x.cells[26],x.cells[28]]),[code,description,'7672306881','GRADE-A']);
+  for(const [index,raw] of [[16,'8.7'],[17,'8.7'],[18,'10'],[19,'10']])
+   assert.ok(x.fields.find(f=>f.index===index).sources.some(f=>f.raw===raw));
+ }
+ for(const bad of [{branch:''},{branch:'not a schedule'},{run:'not a schedule'},{duplicate:true}])
+  assert.match(check('RECB','Reducer concentric bw',bad).rows[0].reason,/No unique schedule/);
+ assert.match(check('RECB','Reducer eccentric bw').rows[0].reason,/applicability is not mapped/);
+ assert.match(check('OTHER','Branch outlet bw').rows[0].reason,/applicability is not mapped/);
+ const overlap=check('RECB','Reducer concentric bw',{definitions:[
+  row('RECB','Reducer concentric bw','DN 15-80','GRADE-A'),row('RECB','Reducer concentric bw','DN 40-80','GRADE-B')
+ ]});
+ assert.match(overlap.rows[0].reason,/Multiple component definitions/);
+ assert.equal(overlap.accepted.length,0);
+ console.log('Legacy reducing schedule controls passed: eight exact pairs, both Word ends, numerical conversion, and missing, malformed, wrong or ambiguous controls.');
+}
+
+{
+ vm.runInContext(fs.readFileSync(path.join(dir,'caps_family_verify.js'),'utf8'),sandbox,{filename:'caps_family_verify.js'});
+ const Verify=vm.runInContext('CapsFamilyVerify',sandbox);
+ const set=(branch='20')=>{
+  const d={...reducing,tables:new Map(reducing.tables)};
+  d.tables.set('schedule',[row('DN','Schedule'),row('15',branch),row('25','20'),row('50','20'),row('80','20.0')]);
+  return Caps.mescFirst(source,d,'reducing',{...rsel,matrixIds:['pairs']},null,Caps.exportPolicy());
+ };
+ const a=set().accepted.find(x=>x.cells[12]===80&&x.cells[14]===15);
+ assert.deepEqual(plain(a.cells.slice(16,20)),['20.0','0.787','20','20']);
+ const c=plain(a.cells); c[0]='12346';c[17]='0.788';
+ const reference={rows:[{number:12,cells:c}]};
+ const compare=(x=a,r=reference,id='12346')=>Verify.reducingInchReview([x],r,id);
+ assert.deepEqual(plain(compare().map(r=>[r.end,r.mm,r.inches,r.referenceAddress,r.referenceValue,r.state])),
+  [['Run','20.0','0.787','R12','0.788','Different']]);
+ assert.equal(compare(a,null)[0].state,'No workbook loaded');
+ assert.equal(compare()[0].referenceOnly,true);
+ assert.equal(compare(a,reference,'12345')[0].state,'No same-revision workbook row');
+ assert.equal(compare(a,{rows:[...reference.rows,{number:13,cells:c}]} )[0].state,'Multiple workbook rows');
+ const change=(index,value)=>({rows:[{number:12,cells:c.map((v,i)=>i===index?value:v)}]});
+ assert.equal(compare(a,change(5,'B'))[0].state,'No same-revision workbook row');
+ assert.equal(compare(a,change(28,'DIFFERENT MATERIAL'))[0].referenceValue,null);
+ assert.equal(compare(a,change(16,'20'))[0].referenceValue,null);
+ assert.equal(compare(a,change(17,'0.7870'))[0].state,'Match');
+ const both=set('8.7').accepted.find(x=>x.cells[12]===80&&x.cells[14]===15);
+ assert.deepEqual(plain(Verify.reducingInchReview([both],null,'').map(x=>[x.end,x.mm,x.inches])),
+  [['Run','20.0','0.787'],['Branch','8.7','0.343']]);
+
+ const scoped={classId:'12346',wordClass:'12346',wordRevision:source.classIdentity.classRevision,revision:source.classIdentity.classRevision};
+ const pair=(r=reference,scope=scoped)=>Verify.reducingPairReview([a],r,scope);
+ const validPair=pair();
+ assert.equal(validPair.rows[0].status,'Qualified identity');
+ const referenceOnlyPair=pair(reference,{...scoped,wordClass:'OTHER'});
+ assert.equal(referenceOnlyPair.referenceOnly,true);
+ assert.equal(referenceOnlyPair.rows[0].status,'Base-class reference only');
+ assert.ok(referenceOnlyPair.rows[0].ends.every(e=>!e.catalogueEligible));
+ assert.deepEqual(plain(validPair.rows[0].ends.map(x=>[x.end,x.mode,x.state,x.catalogueEligible])),
+  [['Run','metric wall','Different',false],['Branch','schedule','Match',true]]);
+ for(const i of [12,14,26]){
+     const wrong=pair(change(i,i===26?'1234567890':100));
+     assert.equal(wrong.rows[0].status,'No matching size pair');
+     assert.equal(wrong.rows[0].ends[0].workbook,null);
+ }
+ assert.equal(pair(change(5,'B')).rows[0].status,'No matching size pair');
+ const historical=pair(change(5,'B'),{...scoped,revision:'B'});
+ assert.equal(historical.historical,true);
+ assert.equal(historical.rows[0].status,'Historical comparison only');
+ assert.ok(historical.rows[0].ends.every(x=>!x.catalogueEligible));
+ const mixed=pair({rows:[...reference.rows,...change(5,'B').rows]});
+ assert.equal(mixed.rows[0].status,'Qualified identity');
+ assert.equal(pair({rows:[...reference.rows,...reference.rows]}).rows[0].status,'Multiple workbook rows');
+ for(const i of [4,9,28]){
+     const wrong=pair(change(i,'other'));
+     assert.equal(wrong.rows[0].status,'Specification conflict');
+     assert.equal(wrong.rows[0].ends[0].workbook,null);
+ }
+ assert.equal(pair(change(16,'20')).rows[0].ends[0].state,'Different wall type');
+ assert.equal(pair(change(18,'')).rows[0].ends[1].state,'Workbook field missing');
+ assert.equal(pair(change(17,'')).rows[0].ends[0].state,'Workbook inch value missing');
+ const omitted={...a,cells:a.cells.map((v,i)=>i===17?'':v)};
+ const bothBlank=Verify.reducingPairReview([omitted],change(17,''),scoped).rows[0].ends[0];
+ assert.equal(bothBlank.state,'Word inch value missing');
+ assert.equal(bothBlank.catalogueEligible,false);
+ assert.equal(pair(change(17,'BAD')).rows[0].ends[0].state,'Invalid metric inch evidence');
+
+ assert.equal(pair(change(12,100)).workbookOnly.length,1);
+
+ const fi=c.map((v,i)=>({6:'E45B',9:'Elbow 45 deg LR bw',11:'FI',14:'',15:'',18:'',19:'',28:'Grade A'})[i]??v);
+ const fd={component:'E45B',description:'Elbow 45 deg LR bw',material:'Grade A'};
+ const held=[{mesc:fi[26],at:{dn:+fi[12]},reason:'Ambiguous Word material',definitionCandidates:[fd,{...fd,material:'Grade B'}]}];
+ const f2=fi.map((v,i)=>i===28?'Grade B':v), f3=fi.map((v,i)=>i===5?'X':v);
+ const book={rows:[{number:8,cells:fi},{number:9,cells:f2},{number:10,cells:f3}]};
+ const std=Verify.reducingPairReview([],book,{...scoped,family:'fittings',rating:fi[4],held});
+ assert.equal(std.rows.length,0);
+ assert.deepEqual(plain(std.materialHolds[0].candidates.map(d=>d.referenceRows)),[[8],[9]]);
+ const notSameRating=Verify.reducingPairReview([],book,{...scoped,family:'fittings',rating:'999',held});
+ assert.deepEqual(plain(notSameRating.materialHolds[0].candidates.map(d=>d.referenceRows)),[[],[]]);
+ assert.equal(std.workbookOnly.length,2);
+
+ assert.equal(a.cells[17],'0.787');
+
+ console.log('Reducing inch comparison passed: decimal token, literal schedule, both ends, unique class/revision/equivalent wall and material, comparison-only.');
+}
+
+{
+ const title='Std boltset standard flg',stock=row('15','4','½','x','60','0001230001');
+ const draftSource={...source,classIdentity:{...source.classIdentity,classId:'13421T0',classRevision:'L'}};
+ const wordTitle=cell(title).fact;
+ const frame={id:'bm',kind:'bolt',title,number:7,section:'Standard',start:0,titleFact:wordTitle};
+ const def={id:'bd',family:'standard',number:2,section:'Standard'};
+ const dd={...discovery,matrices:{...discovery.matrices,standard:[frame],coated:[]},
+    contexts:[def],tables:new Map([['bm',[stock]],['bd',[row('STBT','Studbolt with nuts','-','GRADE-A')]]])};
+ const ss={standard:{matrixIds:['bm'],contextIds:['bd'],scheduleId:''}};
+ const ref=Caps.parseNominalReferencePairs('Bolt length (mm),Bolt length (in)\r\n60,2⅜\r\n');
+ assert.throws(()=>Caps.parseNominalReferencePairs('Bolt length (mm),Bolt length (in)\n60,2⅜\n60,3\n'),/unique/);
+ const nominal=Caps.buildMasterDraft('nominal',draftSource,dd,ss,{pairs:ref,pairLabel:'owner table'}).rows[0];
+ assert.deepEqual(plain([nominal.values.class_number,nominal.values.mesc,nominal.values.nominal_length_in]),['13421T0','0001230001','2⅜']);
+ assert.match(nominal.values.source_reference,/Reference pairs: owner table; Word table 7, row 1/);
+ const compiled=Caps.compileMasterDraft('nominal',[nominal]);
+ assert.equal(Object.values(compiled.entries)[0].value,'2⅜');
+ const different=Object.fromEntries(Object.entries(compiled.entries).map(([k,r])=>[k,{...r,value:'3'}]));
+ const held=Caps.buildMasterDraft('nominal',draftSource,dd,ss,{pairs:ref,entries:different}).rows[0];
+ assert.equal(held.values.nominal_length_in,'');assert.match(held.authority,/Conflict/);
+ assert.equal(Caps.compileMasterDraft('nominal',[held]).omitted,1);
+ const v=Caps.buildMasterDraft('variant',draftSource,dd,ss).rows[0];
+ assert.deepEqual(plain([v.values.word_studbolt_code,v.values.caps_variant_code]),['STBT','']);
+ assert.equal(Caps.compileMasterDraft('variant',[v]).entries,null);
+ v.values.caps_variant_code='BSFT';v.values.source_reference='Owner accepted test reference';
+ const ve=Caps.compileMasterDraft('variant',[v]).entries;
+ assert.equal(Object.values(ve)[0].variantCode,'BSFT');
+ assert.equal(Caps.buildMasterDraft('variant',{...draftSource,classIdentity:{...draftSource.classIdentity,classRevision:'M'}},dd,ss,{entries:ve}).rows[0].values.caps_variant_code,'');
+ dd.tables.set('bm',[stock,stock]);const duplicates=Caps.buildMasterDraft('nominal',draftSource,dd,ss,{pairs:ref});
+ assert.equal(duplicates.held,2);assert.equal(duplicates.rows.length,0);
+ console.log('Word-first master drafts: literal nominal pairs, alphanumeric Word class, blocked conflicts, editable CAPS reference, revision isolation and duplicate rejection passed.');
+}
+
+{
+
+ const Verify=vm.runInContext('CapsFamilyVerify',sandbox);
+ const assembly='Std boltset standard flg', material='ASTM A320-L43/A194-7L';
+ const nominal={key:'nominal-1',values:{family:'standard',assembly_title:assembly,pipe_dn:'40',mesc:'8138661591',
+     bolt_count:'4',bolt_diameter_in:'½',bolt_length_mm:'90'}};
+ const variant={key:'variant-1',values:{family:'standard',assembly_title:assembly},wordDefinitions:[{code:'STBT',material}]};
+ const c=Array(30).fill('');Object.entries({0:'13421',4:'150',5:'L',6:'STBT',7:'BSFT',9:'Studbolt with nuts',
+     10:assembly,11:'OT',20:'40',22:'½',23:'90',24:'3⅝',25:'4',26:'8138661591',28:material}).forEach(([i,v])=>c[i]=v);
+ const input={classId:'13421',revision:'L',rating:150,referenceClass:'13421'};
+ const mutate=(i,v)=>c.map((x,k)=>k===i?v:x);
+ const run=(rows,inputDelta={})=>Verify.ordinaryBoltMasterReferences([nominal],[variant],
+     {sha256:'000000000000',rows:rows.map((cells,i)=>({cells,number:i+2}))},{...input,...inputDelta});
+ const rates=x=>[x.nominalCount,x.variantCount,x.materialConflicts];
+ assert.deepEqual(rates(run([c])),[1,1,0]);
+ const otherClass=run([c],{classId:'13421T0'});
+ assert.deepEqual(rates(otherClass),[0,0,0]);
+ assert.equal(otherClass.referenceOnly,true);
+ assert.equal(Object.keys(otherClass.entries).length,0);
+ assert.equal(Verify.boltSuggestions(null,null,'13421','L',150,'13421T0').proposals.length,0);
+ assert.deepEqual(rates(run([c],{referenceClass:''})),[0,0,0]);
+ assert.deepEqual(rates(run([mutate(5,'M')])),[0,0,0]);
+ assert.deepEqual(rates(run([mutate(5,'M')],{classId:'13421'})),[0,0,0]);
+ assert.deepEqual(rates(run([c,mutate(5,'M')],{classId:'13421'})),[1,1,0]);
+ assert.deepEqual(rates(run([c,c])),[0,0,0]);
+ for(const [i,v] of [[0,'other'],[4,'300'],[10,'Std boltset orifice flg'],[20,'50'],[22,'¾'],[23,'91'],[25,'8'],[26,'8138661592']])
+     assert.deepEqual(rates(run([mutate(i,v)])),[0,0,0]);
+ assert.deepEqual(rates(run([mutate(28,'ASTM A193-B7M/A194-2HM')])),[1,0,1]);
+ assert.match(run([mutate(28,'ASTM A193-B7M/A194-2HM')]).notes['variant-1'],/A320-L43.*A193-B7M/);
+ assert.deepEqual(rates(run([mutate(28,'')])),[1,0,0]);
+ assert.deepEqual(rates(run([mutate(6,'STB1')])),[1,0,0]);
+ assert.deepEqual(rates(run([mutate(24,'')])),[0,1,0]);
+ assert.equal(run([c]).entries['nominal-1'].value,'3⅝');
+ assert.equal(run([c]).entries['variant-1'].variantCode,'BSFT');
+ const cite='CAPS 13421 Rev L; workbook 000000000000; row 2';
+ const nominalCsv=id=>Caps.nominalMasterColumns.join(',')+'\n'+
+     [id,'L','standard',assembly,40,'8138661591',4,nominal.values.bolt_diameter_in,90,run([c]).entries['nominal-1'].value,cite].join(',');
+ const variantCsv=id=>Caps.variantMasterColumns.join(',')+'\n'+[id,'L','standard',assembly,'STBT','BSFT','Reference: '+cite].join(',');
+ assert.equal(Object.keys(Caps.parseNominalMaster(nominalCsv('13421'))).length,1);
+ assert.throws(()=>Caps.parseNominalMaster(nominalCsv('13421T0')),/reference only/);
+ assert.equal(Object.keys(Caps.parseVariantMaster(variantCsv('13421'))).length,1);
+ assert.throws(()=>Caps.parseVariantMaster(variantCsv('13421T0')),/reference only/);
+ console.log('Ordinary bolt workbooks: positive witness, revision/class scope, duplicate, physical and material controls passed.');
+}
+
+{
+ const verify=vm.runInContext('CapsFamilyVerify',sandbox);
+ const title='Std bolt set flange Joint with PE x PE Lining';
+ const v={title,group:'flange',key:Caps.compactKey('flange',50,8,'\u215D',270,'8138662741'),mm:270};
+ const definition={code:'STBT',material:'ASTM A193B7M/A1942HM'};
+ const c=Array(30).fill('');
+ Object.entries({0:'base',4:'150',5:'01',6:definition.code,7:'BSFT',9:'Studbolt with nuts',10:title,11:'OT',20:'50',22:'5/8',23:'270',24:'10 5/8',25:'8',26:'8138662741',28:definition.material}).forEach(([i,x])=>c[i]=x);
+ const run=(rows,cls='base',revision='01',rating=150)=>verify.compactBoltReview({variants:[v],definitions:[definition]},
+    {rows:rows.map((cells,i)=>({cells,number:i+2}))},cls,revision,rating);
+ const a=run([c]);
+ assert.equal(a.matched,1);
+ assert.deepEqual([...a.groups.flange],['BSFT']);
+ assert.deepEqual(plain([...a.lengths.get(270)]),[['10\u215D',[2]]]);
+ for(const [i,value] of [[6,'STB1'],[28,''],[28,'Different material']]){
+  const changed=c.map((x,j)=>i===j?value:x);
+  const x=run([changed]);assert.equal(x.matched,1);
+  assert.deepEqual([...x.groups.flange],[]);
+  assert.deepEqual([...x.unqualified.flange],['BSFT']);
+  assert.deepEqual(plain([...x.lengths.get(270)]),[['10\u215D',[2]]]);
+ }
+ assert.equal(run([c,c]).matched,0);
+ assert.equal(run([c],'wrong').matched,0);
+ assert.equal(run([c],'base','02').matched,0);
+ assert.equal(run([c],'base','01',300).matched,0);
+ for(const [i,x] of [[10,title+' other'],[20,'80'],[22,'3/4'],[23,'280'],[25,'4'],[26,'8138662742']])
+  assert.equal(run([c.map((x0,j)=>i===j?x:x0)]).matched,0);
+ console.log('Compact popup comparison: exact dimensions, identity, rating, duplicates and lookup-only evidence controls passed.');
+}

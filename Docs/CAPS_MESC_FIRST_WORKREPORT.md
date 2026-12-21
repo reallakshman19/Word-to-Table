@@ -149,3 +149,60 @@ original Rev N comparison retained all 670 ready rows and its held results
 unchanged. Remaining Rev L family field receipts are unchanged after
 excluding shifted CSV record positions. All private originals, Workbooks,
 CSV outputs and receipts are excluded from the repository.
+
+
+## Ordinary reducing fittings: exact schedule applicability
+
+The ordinary Word layout now recognizes eight exact reducing-fitting short code and description pairs. A matched pair only enables the existing selected Word DN schedule; it does not supply a schedule value, choose between overlapping material definitions, or change a run range default. Both ends must have a unique valid designation or decimal metric wall from the selected Word table. Preserve literal schedule designations and use the existing three-decimal conversion for decimal metric walls. CAPS reference values are not applied by this change.
+
+Regression coverage: Eight positive component pairs, ambiguous material scope, malformed and duplicate schedules, and deliberately mismatched codes/descriptions. The optional run range workflow continues to use only explicitly listed Word DNs. See the draft PR for private-source replay counts; input documents and reconciliation files are not included in the repository.
+
+## Reducing Fittings: wall thickness in inches
+
+Use **Review wall thickness in inches** under Reducing Fittings. A decimal dot identifies metric wall thickness, even 20.0; plain 20 is a schedule designation. The existing Word-derived inch value is mm divided by 25.4, rounded to 0.001 in. Optional CAPS comparisons require the same revision and an exact component, material, class selection, MESC and size match; they never unhold rows. The original workbook inch value stays visible even when a comparison note is edited. Download the separate comparison to retain the review; the CAPS CSV and export settings do not consume it.
+
+## MESC-61: Reducing fitting size-pair reference review
+
+- Match on internal class/revision, reducing component code, MESC, and both ordered DN ends before comparing rating, description, material, and both wall/schedule values.
+- An operator-selected different revision remains historical evidence only, never a qualified lookup or an export input. Word ranges and existing held rows remain unchanged.
+
+- Windows Chrome 159 replayed three original pairs. Same-revision positive: 253 ready identities and 506 ends with no differences. Same-revision class alias: 344 ready identities, 8 held Word codes, 12 unmatched workbook rows and 52 expected decimal conversion differences. Explicit historical revision: 352 identity matches, 52 expected decimal differences, zero qualified lookup values. Exports remained byte-identical in all three cases. Node tests cover both DNs, MESC, mixed revisions, duplicates, description/rating/material and wall token type. No private sources or exports committed.
+
+## MESC-59: Word-first ordinary bolt lookup
+
+- Draft scope: retain Word fields; compare CAPS references by explicit class and internal revision. Nominal inch evidence and material-qualified variant evidence are independent.
+- Acceptance: both original Word/workbook pairs; wrong revision, class alias, duplicate identity, physical or grade conflict, review-before-apply and no change to unrelated output.
+
+- Installed Windows Chrome 159: wrong internal revision did not stage values for the first source; the second source required explicit class mapping, offered 116 nominal inch values and withheld all 10 variant proposals after 116 material conflicts. Preview did not activate. Applying only nominal values left the consolidated export byte-identical. Private originals and private audit files excluded from the branch.
+- Node controls: exact class and alias scope, mixed revisions, unique assembly and identity, diameter/quantity/length checks, independent material conflict handling, and positive authorized-field witness.
+
+## Combined reference replay
+
+One isolated candidate retains both the boltset workbook master and reducing size-pair panel. On Windows Chrome 159, positive and negative original pairs passed. On the positive pair, switching tabs retained 100 approved Y entries and 10 H entries; the initial combined CSV was byte-identical to the bolt-only draft run. Metric inch blanks/invalid values are incomplete evidence, never a match; regression tests keep this distinct from real differences. No fixture payloads added.
+
+## MESC-63: Standard Fittings reference review
+
+Standard fittings use one ordered DN and retain competing Word material definitions with source links. A workbook can show matching witnesses for either Word definition but cannot select one or add a held row to the export.
+
+- Installed Windows Chrome 159: same-revision positive 64 ready rows, no end differences; same-revision class alias 71 ready, 9 material holds with 18 anchored definitions and 18 CAPS witnesses, 8 historical decimal differences; historical revision 80 matching identities with 8 decimal differences, no lookup approval. Exports byte-identical in all three. Node controls prevent grade candidates, other ratings or other workbook revisions from resolving a hold.
+
+## MESC-64: Reference authority boundary
+
+- Prior cross-class replay numbers are reference overlaps, not validation evidence. A derived project class stays distinct even when revision, component, dimensions and MESC coincide. Audit exports and fitting panels retain comparison data without qualification. Workbook-generated master proposals and old generated citations cannot supply another class; original Word holds remain unchanged.
+- Acceptance: verify the project/base negative case and an exact-class positive using the real files privately, plus cross-class, historical-revision and saved-input controls.
+
+- Windows Chrome: base reference gives zero qualified fitting rows and zero nominal/variant fills; the project CSV is byte-identical and nine source holds remain. Matched source regression retains 64 qualified fittings and supplies 100 nominal, 10 reviewed variant entries; historical revision is still excluded from qualification. Added converter checks for foreign workbook citations and reference-only comparisons.
+
+## MESC-74: Per-file compact boltset review popup
+
+- MESC-first exposes Review boltset choices only for compact Standard Boltsets. The same control is available from Classic mapping.
+- The popup compares an owner nominal-length CSV and an explicitly scoped CAPS workbook, shows matching occurrence counts, and offers independent choices for variant codes and for nominal length. Different-class data is labeled comparison-only. No upload or default selects a conflicting value.
+- Cancel is non-destructive. Apply uses the uniquely selected Word definition, keeps class/revision/material/dimensions, keeps assembly rows separate, and holds every unresolved length. Decisions are scoped to the loaded Word file; no change to global lookups. Row-level audit records the chosen nominal source.
+- Acceptance replay: installed Windows Chrome, original R5 DOCX and original supplied workbook. 91/120 matched comparison occurrences; shown 270 mm values differ. Cancel preserves the original 351-row CSV byte-for-byte. Test-only choices produce 17 additional rows, with both input sources exercised and unresolved lengths held. No real export was expanded or published on the user's behalf.
+- Reversible work only. Keep this change in a stacked draft until the parent reference gate and user review are complete.
+
+## MESC-78: Source-qualified shortcuts and valve identifier review
+
+- Boltset code shortcuts now require a matching workbook class/revision, one Word short name and material, and a unique supported code. A different reference code or missing/conflicting material is comparison only. Manual code confirmation remains available; nominal inch evidence remains independent and shows workbook witness counts versus affected Word occurrences.
+- Valve review is an opt-in for source-anchored split valve identifiers only. Require the exact Word stem, suffix, DN and unique qualified definition; repeated identifiers are held across the whole Word source even if scoped out. Review never edits Word or preselects new rows. Cancel, clearing choices and reloading cannot leak approvals.
+- Regression: real R5 shows unqualified code evidence without a shortcut. On the R5 363-row baseline, local test-only selection of all nine showed 372; Cancel and clearing restored the identical original data. No current deliverable was changed.

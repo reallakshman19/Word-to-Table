@@ -148,11 +148,11 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     const ref=(grade,rev)=>({rows:p.accepted.map((r,i)=>({number:i+2,cells:r.cells.map((v,j)=>j===0?'11000':j===28?grade:j===5?rev:v)}))});
     const marked=CapsFamilyVerify.compare(p,ref('ASTM A106B','01'),'11000');
     const wrong=CapsFamilyVerify.compare(p,ref('ASTM A106C','01'),'11000');
-    return {header:p.accepted.map(r=>r.derived.dnHeaderTable),good:[marked.matched,marked.conflicts.length,marked.materialNotation.length],
+    return {header:p.accepted.map(r=>r.derived.dnHeaderTable),good:[marked.matched,marked.referenceOverlaps,marked.conflicts.length,marked.materialNotation.length],
       wrong:wrong.conflicts.length,unapproved:CapsFamilyVerify.compare(p,ref('ASTM A106B','01')).matched,
       wrongRev:CapsFamilyVerify.compare(p,ref('ASTM A106B','02'),'11000').matched};
   });
-  assert.deepEqual(computed,{header:[5,5],good:[2,0,2],wrong:2,unapproved:0,wrongRev:0});
+  assert.deepEqual(computed,{header:[5,5],good:[0,2,0,2],wrong:2,unapproved:0,wrongRev:0});
   assert.match(await open('pipe-ambiguous-schedule'),/0 exportable/);
   await exactButton('Back to Pipe sources').click();
   await exactButton('Use saved Pipe setup').click();
