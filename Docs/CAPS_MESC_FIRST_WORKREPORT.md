@@ -224,3 +224,7 @@ Saving reviewed rows upserts only the full keys reviewed. Validate the complete 
 ## Class-aware K to H mapping
 
 MESC-first shows one row per selected Word assembly heading with Column K, an H input, row-level origin, a Word preview and Skip/Reopen. Known spacing/punctuation aliases are accepted only on an adjacent validated Word bolt grid. Ambiguous truncated headings require a scoped in-file choice; normal matching never supplies an H code. No benchmark data is used to prefill the master.
+
+## Reference-only short-name dropdown
+
+An optional private JSON catalog prepopulates H suggestions by exact bolt family and normalized K. Same-class exact Word/CAPS revision ranks first; source revisions and conflicting pair codes remain visible. Selecting puts the label in the current draft only, does not approve its source and does not change export. Catalog is cached separately in the browser and can be cleared. No private pair data is distributed with source code.

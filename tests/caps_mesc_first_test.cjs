@@ -813,3 +813,22 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.match(Caps.resolveBoltVariant(policy,{classId:'12345',classRevision:'A'},'coated','Coated boltset unknown catalogue form','','').error,/No exact/);
  console.log('Heading discovery controls: raw K, good next table, duplicate and instrument holds, explicit truncation review, exact scoped H.');
 }
+
+{
+ const schema='caps-bolt-short-name-reference/v1', title='Coated boltset mrun flg';
+ const example=(classId,revision,referenceRevision,code)=>({classId,revision,referenceRevision,family:'coated',title,code,count:4,reference:'Test pair evidence'});
+ const raw=entries=>JSON.stringify({schema,entries});
+ const rows=Caps.parseBoltShortNameReferences(raw([
+    example('54321','M','M','TEST1'),example('12345','A','B','TEST2'),example('12345','A','A','TEST3'),
+    {...example('54322','A','A','TEST3'),title:'Coated bolt-set mrun/flg'}
+ ]));
+ const options=Caps.boltShortNameOptions(rows,{classId:'12345',classRevision:'A'},'coated',title);
+ assert.deepEqual(plain(options.map(r=>r.code)),['TEST3','TEST2','TEST1']);
+ assert.equal(options[0].sources.length,2);
+ assert.equal(Caps.boltShortNameOptions(rows,{classId:'12345',classRevision:'A'},'standard','Std boltset mrun flg.').length,0);
+ assert.throws(()=>Caps.parseBoltShortNameReferences(raw([rows[0],rows[0]])),/Duplicate/);
+ assert.throws(()=>Caps.parseBoltShortNameReferences(raw([{...rows[0],title:'Coated boltset lapflg ins'}])),/unsupported/);
+ assert.throws(()=>Caps.parseBoltShortNameReferences(raw([{...rows[0],code:'<script>'}])),/unsupported/);
+ assert.equal(Caps.resolveBoltVariant(Caps.exportPolicy(),{classId:'12345',classRevision:'A'},'coated',title,'','').variantCode,'');
+ console.log('Short-name references rank exact pairs first and do not become approved master values.');
+}

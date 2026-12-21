@@ -228,6 +228,37 @@ const CapsFamily = (() => {
                 {error:'Manual bolt codes conflict with the active variant master; clear the manual values or turn off the master.'}:{})};
     }
 
+    function parseBoltShortNameReferences(text){
+        if(typeof text!=='string'||text.length>80000)throw Error('Choose a reference JSON under 80 KB.');
+        const data=JSON.parse(text);
+        if(data?.schema!=='caps-bolt-short-name-reference/v1'||!Array.isArray(data.entries)||
+            !data.entries.length||data.entries.length>250)throw Error('Not a CAPS short-name reference catalog.');
+        const seen=new Set();
+        return data.entries.map((row,i)=>{
+            const {classId,revision,referenceRevision,family,title,code,count,reference}=row??{};
+            if(![classId,revision,referenceRevision,family,title,code,reference].every(v=>typeof v==='string')||
+                !masterClassId.test(classId)||![revision,referenceRevision].every(x=>/^[A-Z0-9.-]{1,16}$/.test(x))||
+                !isBoltFamily(family)||!title||title.length>160||boltFamilyForTitle(title)!==family||
+                compactBoltGroup(title)||boltInstrumentHeading(title)||!boltCode(code)||!reference||reference.length>180||
+                !Number.isSafeInteger(count)||count<1||count>5000||/[\r\n]/.test(title+reference))
+                throw Error('Invalid or unsupported reference entry '+(i+1)+'.');
+            const key=JSON.stringify([classId,revision,referenceRevision,family,boltHeadingIdentity(title),code,reference]);
+            if(seen.has(key))throw Error('Duplicate reference entry '+(i+1)+'.');
+            seen.add(key);
+            return {classId,revision,referenceRevision,family,title,code,count,reference};
+        });
+    }
+    function boltShortNameOptions(entries,identity,family,title){
+        if(!identity)return [];
+        const key=boltHeadingIdentity(title),groups=new Map(),rev=identity.classRevision;
+        const offer=row=>row.classId!==String(identity.classId)?2:row.revision===rev&&row.referenceRevision===rev?0:1;
+        for(const row of entries)if(row.family===family&&boltHeadingIdentity(row.title)===key){
+            if(!groups.has(row.code))groups.set(row.code,[]);
+            groups.get(row.code).push({...row,rank:offer(row)});
+        }
+        return [...groups].map(([code,sources])=>({code,sources:sources.sort((a,b)=>a.rank-b.rank||b.count-a.count)}))
+            .sort((a,b)=>a.sources[0].rank-b.sources[0].rank||b.sources[0].count-a.sources[0].count||a.code.localeCompare(b.code));
+    }
     const instrumentMasterColumns=Object.freeze(['class_number','revision','family','pipe_dn','mesc','word_studbolt_code',
         'caps_variant_code','bolt_count','bolt_diameter_in','bolt_length_mm','nominal_length_in',
         'material_description','disposition','source_assemblies','source_reference']);
@@ -2139,5 +2170,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,mergeReviewedMaster,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltHeadingMatch,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,mergeReviewedMaster,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltHeadingMatch,parseBoltShortNameReferences,boltShortNameOptions,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

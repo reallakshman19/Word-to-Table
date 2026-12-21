@@ -92,6 +92,20 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  const newK=mapping.locator('[data-draft-row]').filter({hasText:'Std boltset monoflg. ball'});
  await newK.waitFor();
  assert.equal(await newK.getByRole('textbox',{name:/CAPS variant/}).inputValue(),'');
+
+ const options={schema:'caps-bolt-short-name-reference/v1',entries:[
+   {classId:'11999',revision:'P',referenceRevision:'N',family:'standard',title:'Std boltset orifice flg',code:'TREF',count:1,reference:'Isolated benchmark example'}
+ ]};
+ await mapping.getByLabel('Short-name reference catalog').setInputFiles({
+   name:'references.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(options))
+ });
+ const orifice=mapping.locator('[data-draft-row]').filter({hasText:'Std boltset orifice flg'});
+ const list=orifice.getByLabel('Short-name suggestions for Std boltset orifice flg');
+ await list.selectOption('TREF');
+ assert.equal(await orifice.getByRole('textbox',{name:/CAPS variant/}).inputValue(),'TREF');
+ assert.equal(await orifice.locator('input[data-draft-reference]').inputValue(),'');
+ await mapping.getByRole('button',{name:'Review completed draft rows'}).click();
+ assert.ok(await mapping.getByRole('button',{name:'Apply reviewed rows to this Word file'}).isDisabled());
  assert.deepEqual(errors,[]);
  console.log('PASS instrument boltsets: 4 vs 8 count isolation, supplied dimensions, missing and ambiguous evidence, separate variants, shared CSV and stale export invalidation');
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

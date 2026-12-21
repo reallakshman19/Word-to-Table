@@ -347,6 +347,12 @@
         if(x&&typeof x.csv==='string'&&typeof x.label==='string'&&x.label.length<=255)
             nominalPairReference={...x,values:CapsFamily.parseNominalReferencePairs(x.csv)};
     }catch{/* A stale browser reference never activates a lookup. */}
+    const boltShortNameStore='caps-bolt-short-name-references/v1';
+    let boltShortNameReferences=[];
+    try{
+        const raw=localStorage.getItem(boltShortNameStore);
+        if(raw)boltShortNameReferences=CapsFamily.parseBoltShortNameReferences(raw);
+    }catch{/* Invalid reference-only cache must not affect production. */}
     const draftFieldLabels={word_studbolt_code:'Word short name (G)',caps_variant_code:'CAPS variant (H)',
         nominal_length_in:'Nominal length in (Y)',bolt_count:'Count',bolt_diameter_in:'Bolt dia in',bolt_length_mm:'Bolt length mm',source_reference:'Value source',disposition:'Use as'};
     function makeWordMasterDraft(config,host,activate,savedEntries){
@@ -506,6 +512,29 @@
                     };
                     if(k==='source_reference')value.dataset.draftReference='true';
                     td.append(value);
+                    if(kind==='variant'&&k==='caps_variant_code'){
+                        const options=CapsFamily.boltShortNameOptions(boltShortNameReferences,word.classIdentity,v.family,v.assembly_title);
+                        if(options.length){
+                            const choose=make('select');choose.setAttribute('aria-label','Short-name suggestions for '+row.label);
+                            const initial=make('option','Choose reference code');initial.value='';choose.append(initial);
+                            const examples=make('small','Reference only. Confirm the source before applying.');
+                            for(const x of options){
+                                const lead=x.sources[0];
+                                const desc=lead.classId+' CAPS Rev '+lead.referenceRevision+
+                                    (lead.referenceRevision!==lead.revision?' (Word Rev '+lead.revision+')':'')+
+                                    (x.sources.length>1?' +'+(x.sources.length-1)+' other pair(s)':'');
+                                const o=make('option',x.code+' | '+desc);o.value=x.code;choose.append(o);
+                            }
+                            choose.disabled=omitted;
+                            choose.onchange=()=>{
+                                const picked=options.find(x=>x.code===choose.value);if(!picked||source!==word)return;
+                                value.value=picked.code;value.dispatchEvent(new Event('input',{bubbles:true}));
+                                examples.textContent=picked.sources.map(x=>x.reference+' Rev '+x.referenceRevision+
+                                    ' ('+x.count+' rows)').join('; ')+'. Reference only; confirm independently before applying.';
+                            };
+                            td.append(choose,examples);
+                        }
+                    }
                 }
                 if(kind==='variant'){
                     tr.append(wordFields);
@@ -595,8 +624,44 @@
             }
             activate(merged.entries);
         };
+        let referencePanel=null;
+        if(kind==='variant'){
+            const refs=make('div'),label=make('label','Load short-name reference catalog '),file=make('input'),
+                message=make('p'),forget=make('button','Clear short-name references');
+            file.type='file';file.accept='.json,application/json';
+            file.setAttribute('aria-label','Short-name reference catalog');
+            forget.type='button';
+            function report(){
+                message.textContent=boltShortNameReferences.length?
+                    boltShortNameReferences.length+' reference options loaded. These are suggestions, never approved lookups.':
+                    'Reference catalog optional. You can enter H yourself or skip.';
+                forget.disabled=!boltShortNameReferences.length;
+            }
+            let token=0;
+            file.onchange=async()=>{
+                const mine=++token,picked=file.files?.[0];if(!picked)return;
+                try{
+                    if(picked.size>80000)throw Error('Choose a reference JSON under 80 KB.');
+                    const raw=await picked.text();
+                    if(mine!==token||source!==word||!file.isConnected)return;
+                    const rows=CapsFamily.parseBoltShortNameReferences(raw);
+                    boltShortNameReferences=rows;
+                    let retained=true;try{localStorage.setItem(boltShortNameStore,raw);}catch{retained=false;}
+                    report();if(!retained)message.append(' Available in this tab only.');show();
+                }catch(error){
+                    if(mine===token&&source===word&&file.isConnected)message.textContent=error.message+' Previous references unchanged.';
+                }
+            };
+            forget.onclick=()=>{
+                ++token;
+                try{localStorage.removeItem(boltShortNameStore);}catch{message.textContent='Could not clear saved references.';return;}
+                boltShortNameReferences=[];file.value='';report();show();
+            };
+            message.setAttribute('role','status');label.append(file);refs.append(label,forget,message);report();
+            referencePanel=refs;
+        }
         controls.append(pagePrev,pageNext,validate,use,saveReviewed);
-        panel.append(caption,header,...(kind==='nominal'?[pairLabel,keepPairs]:[]),saved,status,review,controls,preview);
+        panel.append(caption,header,...(referencePanel?[referencePanel]:[]),...(kind==='nominal'?[pairLabel,keepPairs]:[]),saved,status,review,controls,preview);
         if(panel.open)show();
         return {panel,setRefs};
     }
