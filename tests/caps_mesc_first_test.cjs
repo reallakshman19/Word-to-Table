@@ -504,3 +504,33 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.equal(overlap.accepted.length,0);
  console.log('Legacy reducing schedule controls passed: eight exact pairs, both Word ends, numerical conversion, and missing, malformed, wrong or ambiguous controls.');
 }
+
+{
+ vm.runInContext(fs.readFileSync(path.join(dir,'caps_family_verify.js'),'utf8'),sandbox,{filename:'caps_family_verify.js'});
+ const Verify=vm.runInContext('CapsFamilyVerify',sandbox);
+ const set=(branch='20')=>{
+  const d={...reducing,tables:new Map(reducing.tables)};
+  d.tables.set('schedule',[row('DN','Schedule'),row('15',branch),row('25','20'),row('50','20'),row('80','20.0')]);
+  return Caps.mescFirst(source,d,'reducing',{...rsel,matrixIds:['pairs']},null,Caps.exportPolicy());
+ };
+ const a=set().accepted.find(x=>x.cells[12]===80&&x.cells[14]===15);
+ assert.deepEqual(plain(a.cells.slice(16,20)),['20.0','0.787','20','20']);
+ const c=plain(a.cells); c[0]='12346';c[17]='0.788';
+ const reference={rows:[{number:12,cells:c}]};
+ const compare=(x=a,r=reference,id='12346')=>Verify.reducingInchReview([x],r,id);
+ assert.deepEqual(plain(compare().map(r=>[r.end,r.mm,r.inches,r.referenceAddress,r.referenceValue,r.state])),
+  [['Run','20.0','0.787','R12','0.788','Different']]);
+ assert.equal(compare(a,null)[0].state,'No workbook loaded');
+ assert.equal(compare(a,reference,'12345')[0].state,'No same-revision workbook row');
+ assert.equal(compare(a,{rows:[...reference.rows,{number:13,cells:c}]} )[0].state,'Multiple workbook rows');
+ const change=(index,value)=>({rows:[{number:12,cells:c.map((v,i)=>i===index?value:v)}]});
+ assert.equal(compare(a,change(5,'B'))[0].state,'No same-revision workbook row');
+ assert.equal(compare(a,change(28,'DIFFERENT MATERIAL'))[0].referenceValue,null);
+ assert.equal(compare(a,change(16,'20'))[0].referenceValue,null);
+ assert.equal(compare(a,change(17,'0.7870'))[0].state,'Match');
+ const both=set('8.7').accepted.find(x=>x.cells[12]===80&&x.cells[14]===15);
+ assert.deepEqual(plain(Verify.reducingInchReview([both],null,'').map(x=>[x.end,x.mm,x.inches])),
+  [['Run','20.0','0.787'],['Branch','8.7','0.343']]);
+ assert.equal(a.cells[17],'0.787');
+ console.log('Reducing inch comparison passed: decimal token, literal schedule, both ends, unique class/revision/equivalent wall and material, comparison-only.');
+}
