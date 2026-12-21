@@ -407,7 +407,7 @@
             }
             return state.draft;
         };
-        let painted=false;
+        let painted=false,referencePicker=null;
         function show(){
             if(!panel.open)return;
             painted=true;
@@ -526,27 +526,37 @@
                     if(inputs&&k==='source_reference'){
                         const label=make('label','Approved value source');
                         label.append(value);td.append(label);
-                    }else td.append(value);
+                    }else if(!(kind==='variant'&&k==='caps_variant_code'))td.append(value);
                     if(kind==='variant'&&k==='caps_variant_code'){
                         const options=CapsFamily.boltShortNameOptions(boltShortNameReferences,word.classIdentity,v.family,v.assembly_title);
+                        const scoped=options.filter(x=>x.sources.some(r=>
+                            r.classId===String(word.classIdentity.classId)&&r.revision===word.classIdentity.classRevision));
+                        const suggested=options.length===1?options[0]:scoped.length===1?scoped[0]:null;
+                        const choose=make('select');choose.setAttribute('aria-label','Short-name suggestions for '+row.label);
+                        const add=(id,label)=>{const o=make('option',label);o.value=id;choose.append(o);};
+                        add('',suggested?'Suggested: '+suggested.code:'Select a short name');
+                        if(v[k]&&!options.some(x=>x.code===v[k]))add(v[k],v[k]+' (current)');
+                        for(const x of options)add(x.code,x.code);
+                        if(!options.length)add('@catalog','Load short-name catalog…');
+                        add('@manual','Enter a different code…');
+                        if(v[k])add('@clear','Clear draft short name');
+                        choose.value=v[k]??'';
+                        choose.disabled=omitted;
+                        value.hidden=true;
+                        choose.onchange=()=>{
+                            if(source!==word)return;
+                            const choice=choose.value;
+                            if(choice==='@catalog'){choose.value=v[k]||'';referencePicker?.click();return;}
+                            if(choice==='@manual'){value.hidden=false;value.focus();value.select();return;}
+                            if(!choice){choose.value=v[k]||'';return;}
+                            value.hidden=true;
+                            value.value=choice==='@clear'?'':choice;
+                            value.dispatchEvent(new Event('input',{bubbles:true}));
+                            if(choice==='@clear'){show();review.querySelector('[data-draft-row="'+n+'"] .caps-bolt-mapping-inputs select')?.focus();}
+                            else if(![...choose.options].some(o=>o.value==='@clear'))add('@clear','Clear draft short name');
+                        };
+                        td.append(choose,value);
                         if(options.length){
-                            const scoped=options.filter(x=>x.sources.some(r=>
-                                r.classId===String(word.classIdentity.classId)&&r.revision===word.classIdentity.classRevision));
-                            const suggested=options.length===1?options[0]:scoped.length===1?scoped[0]:null;
-                            const choose=make('select');choose.setAttribute('aria-label','Short-name suggestions for '+row.label);
-                            const initial=make('option',suggested?'Suggested: '+suggested.code:'Choose reference code');
-                            initial.value='';choose.append(initial);
-                            for(const x of options){
-                                const o=make('option',x.code);o.value=x.code;choose.append(o);
-                            }
-                            choose.disabled=omitted;
-                            choose.onchange=()=>{
-                                const picked=options.find(x=>x.code===choose.value);if(!picked||source!==word)return;
-                                value.value=picked.code;value.dispatchEvent(new Event('input',{bubbles:true}));
-                                choose.value='';
-                            };
-                            td.append(choose);
-
                             const alternates=options.filter(x=>x!==suggested);
                             const sourceLabel=r=>r.classId+' '+r.revision+'/'+r.referenceRevision;
                             if(alternates.length)origin.append(make('small',(suggested?'Alternates: ':'Resolve manually: ')+
@@ -659,13 +669,14 @@
         if(kind==='variant'){
             const refs=make('div'),label=make('label','Load short-name reference catalog '),file=make('input'),
                 message=make('p'),forget=make('button','Clear short-name references');
+            referencePicker=file;
             file.type='file';file.accept='.json,application/json';
             file.setAttribute('aria-label','Short-name reference catalog');
             forget.type='button';
             function report(){
                 message.textContent=boltShortNameReferences.length?
                     boltShortNameReferences.length+' reference options loaded. These are suggestions, never approved lookups.':
-                    'Reference catalog optional. You can enter H yourself or skip.';
+                    'Load the reference catalog once to fill the short-name dropdowns. You can also choose Enter a different code or Skip.';
                 forget.disabled=!boltShortNameReferences.length;
             }
             let token=0;

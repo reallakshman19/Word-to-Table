@@ -236,3 +236,4 @@ An optional private JSON catalog prepopulates H suggestions by exact bolt family
 - Reducing Fittings shows one “Expand N Word ranges” control beside readiness, with reversible Undo, an optional source-row list and remaining holds grouped by reason. It toggles the existing per-file Word-only expansion; the converter and workbook authority are unchanged.
 
 - The expanded Word range list separates ready and held run DNs; unresolved ranges without an eligible Word DN are not counted as ready rows. The R5 browser regression covers a mixed outcome.
+- Column H is a single native short-name selector. With a private catalog loaded, pick existing suggestions directly; without one, the selector offers Load catalog or explicit manual entry. Selection stages a draft only and still requires an approved source. No benchmark values are bundled in public assets.
