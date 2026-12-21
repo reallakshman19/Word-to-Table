@@ -563,3 +563,35 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
 
  console.log('Reducing inch comparison passed: decimal token, literal schedule, both ends, unique class/revision/equivalent wall and material, comparison-only.');
 }
+
+{
+ const title='Std boltset standard flg',stock=row('15','4','½','x','60','0001230001');
+ const draftSource={...source,classIdentity:{...source.classIdentity,classId:'13421T0',classRevision:'L'}};
+ const wordTitle=cell(title).fact;
+ const frame={id:'bm',kind:'bolt',title,number:7,section:'Standard',start:0,titleFact:wordTitle};
+ const def={id:'bd',family:'standard',number:2,section:'Standard'};
+ const dd={...discovery,matrices:{...discovery.matrices,standard:[frame],coated:[]},
+    contexts:[def],tables:new Map([['bm',[stock]],['bd',[row('STBT','Studbolt with nuts','-','GRADE-A')]]])};
+ const ss={standard:{matrixIds:['bm'],contextIds:['bd'],scheduleId:''}};
+ const ref=Caps.parseNominalReferencePairs('Bolt length (mm),Bolt length (in)\r\n60,2⅜\r\n');
+ assert.throws(()=>Caps.parseNominalReferencePairs('Bolt length (mm),Bolt length (in)\n60,2⅜\n60,3\n'),/unique/);
+ const nominal=Caps.buildMasterDraft('nominal',draftSource,dd,ss,{pairs:ref,pairLabel:'owner table'}).rows[0];
+ assert.deepEqual(plain([nominal.values.class_number,nominal.values.mesc,nominal.values.nominal_length_in]),['13421T0','0001230001','2⅜']);
+ assert.match(nominal.values.source_reference,/Reference pairs: owner table; Word table 7, row 1/);
+ const compiled=Caps.compileMasterDraft('nominal',[nominal]);
+ assert.equal(Object.values(compiled.entries)[0].value,'2⅜');
+ const different=Object.fromEntries(Object.entries(compiled.entries).map(([k,r])=>[k,{...r,value:'3'}]));
+ const held=Caps.buildMasterDraft('nominal',draftSource,dd,ss,{pairs:ref,entries:different}).rows[0];
+ assert.equal(held.values.nominal_length_in,'');assert.match(held.authority,/Conflict/);
+ assert.equal(Caps.compileMasterDraft('nominal',[held]).omitted,1);
+ const v=Caps.buildMasterDraft('variant',draftSource,dd,ss).rows[0];
+ assert.deepEqual(plain([v.values.word_studbolt_code,v.values.caps_variant_code]),['STBT','']);
+ assert.equal(Caps.compileMasterDraft('variant',[v]).entries,null);
+ v.values.caps_variant_code='BSFT';v.values.source_reference='Owner accepted test reference';
+ const ve=Caps.compileMasterDraft('variant',[v]).entries;
+ assert.equal(Object.values(ve)[0].variantCode,'BSFT');
+ assert.equal(Caps.buildMasterDraft('variant',{...draftSource,classIdentity:{...draftSource.classIdentity,classRevision:'M'}},dd,ss,{entries:ve}).rows[0].values.caps_variant_code,'');
+ dd.tables.set('bm',[stock,stock]);const duplicates=Caps.buildMasterDraft('nominal',draftSource,dd,ss,{pairs:ref});
+ assert.equal(duplicates.held,2);assert.equal(duplicates.rows.length,0);
+ console.log('Word-first master drafts: literal nominal pairs, alphanumeric Word class, blocked conflicts, editable CAPS reference, revision isolation and duplicate rejection passed.');
+}
