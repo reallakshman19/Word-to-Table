@@ -174,6 +174,71 @@ const CapsFamilyVerify = (() => {
         if(!profile)throw Error('Reference headers do not match a supported 30-column CAPS profile.');
         return {profile,rows:rows.slice(1).filter(r=>r.cells.some(Boolean)),sha256:await XYInventory.hash(bytes)};
     }
+    // Workbook references never change a Word field. Index only the selected
+    // class and internal revision before matching assembly/DN/MESC. Keep the
+    // dimensional Y witness independent of the material-qualified H witness.
+    function ordinaryBoltMasterReferences(nominalRows,variantRows,reference,identity){
+        const entries=Object.create(null), notes=Object.create(null), byKey=new Map(), groups=new Map();
+        const classId=norm(identity.classId), revision=norm(identity.revision), rating=norm(identity.rating);
+        const selectedClass=norm(identity.referenceClass);
+        const key=(...parts)=>JSON.stringify(parts.map(norm));
+        const groupKey=v=>key(v.family,v.assembly_title);
+        let scoped=0, nominalCount=0, variantCount=0, materialConflicts=0;
+        if(!classId||!revision||!rating||!selectedClass)return {entries,notes,scoped,nominalCount,variantCount,materialConflicts};
+        for(const r of reference.rows){
+            const c=r.cells.map(norm);
+            if(c[0]!==selectedClass||c[5]!==revision||c[4]!==rating||c[11]!=='OT'||c[9]!=='Studbolt with nuts')continue;
+            const family=CapsFamily.boltFamilyForTitle(c[10]);
+            if(!['standard','coated'].includes(family))continue;
+            scoped++;
+            const k=key(family,c[10],c[20],c[26]);
+            if(!byKey.has(k))byKey.set(k,[]);
+            byKey.get(k).push({c,number:r.number});
+        }
+        const cite=rows=>'CAPS '+selectedClass+' Rev '+revision+'; workbook '+reference.sha256.slice(0,12)+'; row'+
+            (rows.length===1?' ':'s ')+rows.slice(0,12).join(', ')+(rows.length>12?' and '+(rows.length-12)+' more':'');
+        const defs=new Map(variantRows.map(row=>[groupKey(row.values),row]));
+        for(const row of nominalRows){
+            const v=row.values, g=groupKey(v);
+            if(!groups.has(g))groups.set(g,[]);
+            const pool=byKey.get(key(v.family,v.assembly_title,v.pipe_dn,v.mesc))??[], hit=pool[0], c=hit?.c;
+            if(pool.length!==1||norm(v.bolt_count)!==c[25]||norm(v.bolt_length_mm)!==c[23]||
+                !CapsFamily.boltInch(c[22])||v.bolt_diameter_in!==CapsFamily.boltInch(c[22])){
+                notes[row.key]=pool.length>1?'Conflict: duplicate workbook assembly/DN/MESC':'No unique dimensional match in the selected CAPS scope';
+                groups.get(g).push(null);
+                continue;
+            }
+            const inch=CapsFamily.boltInch(c[24]);
+            if(inch){
+                entries[row.key]={count:v.bolt_count,diameter:v.bolt_diameter_in,mm:v.bolt_length_mm,value:inch,reference:cite([hit.number])};
+                nominalCount++;
+            }else notes[row.key]='No valid nominal inch length in the matched workbook row';
+            const def=defs.get(g), material=def?.wordDefinitions?.length===1?def.wordDefinitions[0]:null;
+            const materialMismatch=!!material&&!!c[28]&&norm(material.material)!==c[28];
+            if(materialMismatch)materialConflicts++;
+            groups.get(g).push({hit,material,materialMismatch});
+        }
+        for(const row of variantRows){
+            const matched=groups.get(groupKey(row.values))??[];
+            const conflicts=matched.filter(x=>x?.materialMismatch);
+            if(conflicts.length){
+                const sample=conflicts[0];
+                notes[row.key]='Conflict: Word '+norm(sample.material.material)+' vs CAPS '+sample.hit.c[28]+
+                    ' (workbook row '+sample.hit.number+'; '+conflicts.length+' matching dimensional rows conflict)';
+                continue;
+            }
+            if(!matched.length||matched.some(x=>!x?.material||x.material.code!==x.hit.c[6]||
+                !x.hit.c[28]||!/^[A-Z0-9]{2,12}$/.test(x.hit.c[7]))){
+                notes[row.key]='No complete matching assembly, dimensions, Word code and material in the selected CAPS scope';
+                continue;
+            }
+            const codes=new Set(matched.map(x=>x.hit.c[7]));
+            if(codes.size!==1){notes[row.key]='Conflict: multiple workbook variant codes for this assembly';continue;}
+            entries[row.key]={wordCode:matched[0].material.code,variantCode:[...codes][0],reference:cite(matched.map(x=>x.hit.number))};
+            variantCount++;
+        }
+        return {entries,notes,scoped,nominalCount,variantCount,materialConflicts};
+    }
     function boltSuggestions(physical,reference,classId,revision,rating){
         const proposals=[], holds=[];
         const sourceGroups=new Map(), workbookGroups=new Map(), lengthKeys=new Set();
@@ -224,5 +289,5 @@ const CapsFamilyVerify = (() => {
         }
         return {proposals,holds};
     }
-    return {read,compare,boltSuggestions};
+    return {read,compare,boltSuggestions,ordinaryBoltMasterReferences};
 })();

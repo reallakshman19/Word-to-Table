@@ -149,3 +149,11 @@ original Rev N comparison retained all 670 ready rows and its held results
 unchanged. Remaining Rev L family field receipts are unchanged after
 excluding shifted CSV record positions. All private originals, Workbooks,
 CSV outputs and receipts are excluded from the repository.
+
+## MESC-59: Word-first ordinary bolt lookup
+
+- Draft scope: retain Word fields; compare CAPS references by explicit class and internal revision. Nominal inch evidence and material-qualified variant evidence are independent.
+- Acceptance: both original Word/workbook pairs; wrong revision, class alias, duplicate identity, physical or grade conflict, review-before-apply and no change to unrelated output.
+
+- Installed Windows Chrome 159: wrong internal revision did not stage values for the first source; the second source required explicit class mapping, offered 116 nominal inch values and withheld all 10 variant proposals after 116 material conflicts. Preview did not activate. Applying only nominal values left the consolidated export byte-identical. Private originals and private audit files excluded from the branch.
+- Node controls: exact class and alias scope, mixed revisions, unique assembly and identity, diameter/quantity/length checks, independent material conflict handling, and positive authorized-field witness.

@@ -502,3 +502,35 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.equal(duplicates.held,2);assert.equal(duplicates.rows.length,0);
  console.log('Word-first master drafts: literal nominal pairs, alphanumeric Word class, blocked conflicts, editable CAPS reference, revision isolation and duplicate rejection passed.');
 }
+
+{
+ vm.runInContext(fs.readFileSync(path.join(dir,'caps_family_verify.js'),'utf8'),sandbox,{filename:'caps_family_verify.js'});
+ const Verify=vm.runInContext('CapsFamilyVerify',sandbox);
+ const assembly='Std boltset standard flg', material='ASTM A320-L43/A194-7L';
+ const nominal={key:'nominal-1',values:{family:'standard',assembly_title:assembly,pipe_dn:'40',mesc:'8138661591',
+     bolt_count:'4',bolt_diameter_in:'½',bolt_length_mm:'90'}};
+ const variant={key:'variant-1',values:{family:'standard',assembly_title:assembly},wordDefinitions:[{code:'STBT',material}]};
+ const c=Array(30).fill('');Object.entries({0:'13421',4:'150',5:'L',6:'STBT',7:'BSFT',9:'Studbolt with nuts',
+     10:assembly,11:'OT',20:'40',22:'½',23:'90',24:'3⅝',25:'4',26:'8138661591',28:material}).forEach(([i,v])=>c[i]=v);
+ const input={classId:'13421T0',revision:'L',rating:150,referenceClass:'13421'};
+ const mutate=(i,v)=>c.map((x,k)=>k===i?v:x);
+ const run=(rows,inputDelta={})=>Verify.ordinaryBoltMasterReferences([nominal],[variant],
+     {sha256:'000000000000',rows:rows.map((cells,i)=>({cells,number:i+2}))},{...input,...inputDelta});
+ const rates=x=>[x.nominalCount,x.variantCount,x.materialConflicts];
+ assert.deepEqual(rates(run([c])),[1,1,0]);
+ assert.deepEqual(rates(run([c],{referenceClass:''})),[0,0,0]);
+ assert.deepEqual(rates(run([mutate(5,'M')])),[0,0,0]);
+ assert.deepEqual(rates(run([mutate(5,'M')],{classId:'13421'})),[0,0,0]);
+ assert.deepEqual(rates(run([c,mutate(5,'M')],{classId:'13421'})),[1,1,0]);
+ assert.deepEqual(rates(run([c,c])),[0,0,0]);
+ for(const [i,v] of [[0,'other'],[4,'300'],[10,'Std boltset orifice flg'],[20,'50'],[22,'¾'],[23,'91'],[25,'8'],[26,'8138661592']])
+     assert.deepEqual(rates(run([mutate(i,v)])),[0,0,0]);
+ assert.deepEqual(rates(run([mutate(28,'ASTM A193-B7M/A194-2HM')])),[1,0,1]);
+ assert.match(run([mutate(28,'ASTM A193-B7M/A194-2HM')]).notes['variant-1'],/A320-L43.*A193-B7M/);
+ assert.deepEqual(rates(run([mutate(28,'')])),[1,0,0]);
+ assert.deepEqual(rates(run([mutate(6,'STB1')])),[1,0,0]);
+ assert.deepEqual(rates(run([mutate(24,'')])),[0,1,0]);
+ assert.equal(run([c]).entries['nominal-1'].value,'3⅝');
+ assert.equal(run([c]).entries['variant-1'].variantCode,'BSFT');
+ console.log('Ordinary bolt workbooks: positive witness, revision/class scope, duplicate, physical and material controls passed.');
+}

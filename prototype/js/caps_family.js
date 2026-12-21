@@ -1095,7 +1095,7 @@ const CapsFamily = (() => {
                     const match=prior&&unique.some(d=>d.code===prior.wordCode)?prior:null;
                     results.push({key,loc,label:m.title,wordDefinitions:unique,
                         editable:['caps_variant_code','source_reference',...(def?[]:['word_studbolt_code'])],
-                        authority:match?'Reference: '+match.reference:'Needs CAPS variant reference',
+                        authority:match?'Reference: '+match.reference:(refs.notes?.[key]??'Needs CAPS variant reference'),
                         values:{...id,family,assembly_title:m.title,word_studbolt_code:def?.code??match?.wordCode??'',
                             caps_variant_code:match?.variantCode??'',source_reference:clip(match?'Reference: '+match.reference+'; '+loc:
                                 loc+(def?'; '+def.loc:'')+'; confirm CAPS variant reference')}});
@@ -1113,7 +1113,7 @@ const CapsFamily = (() => {
                 const [inch,authority]=nominal(m,compatible);
                 const loc=evidence(row.at);
                 results.push({key,loc,label:row.description,editable:['nominal_length_in','source_reference'],
-                    authority:authority||'Needs nominal reference',
+                    authority:authority||refs.notes?.[key]||'Needs nominal reference',
                     values:{...id,family,assembly_title:row.description,pipe_dn:pipe,mesc:row.mesc,bolt_count:row.count,
                         bolt_diameter_in:diameter,bolt_length_mm:m,nominal_length_in:inch,
                         source_reference:clip(authority?authority+'; '+loc:loc+'; confirm nominal reference')}});
