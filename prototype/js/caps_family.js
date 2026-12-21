@@ -743,6 +743,12 @@ const CapsFamily = (() => {
             ['CAPB',['Cap bw',true]], ['E45B',['Elbow 45 deg LR bw',true]],
             ['E90B',['Elbow 90 deg LR bw',true]], ['TEEB',['Tee equal bw',true]]
         ]),
+        reducing:new Map([
+            ['BNLF',['Branch fitting flgd',true]], ['BN3P',['Branch fitting plain',true]],
+            ['BROB',['Branch outlet bw',true]], ['BRSB',['Branch outlet bw',true]],
+            ['CIWB',['Contour insert welded-in bw',true]], ['RECB',['Reducer concentric bw',true]],
+            ['REEB',['Reducer eccentric bw',true]], ['TERB',['Tee reducing bw',true]]
+        ]),
         misc:new Map([
             ['GKMA',['Gasket camprofile',false]], ['GKSW',['Gasket spiral wound',false]],
             ['MTRR',['Meterrun',false]], ['ORFS',['Orifice flange set',true]],
@@ -787,6 +793,7 @@ const CapsFamily = (() => {
     // Legacy DN tables mix schedule designations (including integers)
     // with decimal metric wall thickness. Never convert 10, 10S, etc. as mm.
     const legacyMetricWallPattern=/^(0|[1-9]\d{0,3})\.(\d{1,6})$/;
+    const legacyWallToken=value=>scheduleToken(value)||legacyMetricWallPattern.test(value);
     function legacyScheduleWall(value){
         const decimal=legacyMetricWallPattern.exec(value??'');
         if(!decimal)return {mm:value,inches:value,converted:false};
@@ -1288,7 +1295,8 @@ const CapsFamily = (() => {
             const terseWordRule=legacyWordScheduleRule(family,description,m.dialect,x.short);
             if(needsSchedule&&(sch?.length!==1||branch!==null&&!draftOnly&&bsch?.length!==1||
                 m.dialect==='split-fittings/v1'&&!scheduleToken(sch[0].value)||
-                terseWordRule===true&&!scheduleToken(sch[0].value)&&!legacyMetricWallPattern.test(sch[0].value)||
+                terseWordRule===true&&(!legacyWallToken(sch[0].value)||
+                    family==='reducing'&&branch!==null&&!legacyWallToken(bsch[0].value))||
                 m.dialect===splitReducingDialect&&(!scheduleToken(sch[0].value)||!scheduleToken(bsch[0].value)))){
                 issue('No unique schedule for the run or branch DN in the selected table.');return;
             }

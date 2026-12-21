@@ -470,3 +470,37 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.deepEqual(plain(numeric.accepted[0].cells.slice(16,18)),['6.35','0.250']);
  console.log('Exact legacy Word schedule pairs: 17 positives; missing, malformed, ambiguous, wrong-code and split-dialect controls passed.');
 }
+
+// Qualified ordinary reducing definitions use both Word schedule ends.
+{
+ const pairs=[['BNLF','Branch fitting flgd'],['BN3P','Branch fitting plain'],['BROB','Branch outlet bw'],
+  ['BRSB','Branch outlet bw'],['CIWB','Contour insert welded-in bw'],['RECB','Reducer concentric bw'],
+  ['REEB','Reducer eccentric bw'],['TERB','Tee reducing bw']];
+ const check=(code,description,{run='8.7',branch='10',definitions=null,duplicate=false}={})=>{
+  const d={...reducing,matrices:{...reducing.matrices,reducing:[{...reducing.matrices.reducing[0],components:[code]}]},
+   tables:new Map(reducing.tables)};
+  d.tables.set('pairs',[row('Run','x','Branch','',code),row('DN','','DN','',''),row('80','x','15','','7672306881')]);
+  d.tables.set('rdef',definitions??[row(code,description,'DN 15-80','GRADE-A')]);
+  d.tables.set('schedule',[row('DN','Schedule'),row('15',branch),row('80',run),...(duplicate?[row('15','40S')]:[])]);
+  return Caps.mescFirst(source,d,'reducing',{...rsel,matrixIds:['pairs']},null,Caps.exportPolicy());
+ };
+ for(const [code,description] of pairs){
+  const r=check(code,description);
+  assert.equal(r.accepted.length,1,code);
+  const x=r.accepted[0];
+  assert.deepEqual(plain(x.cells.slice(16,20)),['8.7','0.343','10','10']);
+  assert.deepEqual(plain([x.cells[6],x.cells[9],x.cells[26],x.cells[28]]),[code,description,'7672306881','GRADE-A']);
+  for(const [index,raw] of [[16,'8.7'],[17,'8.7'],[18,'10'],[19,'10']])
+   assert.ok(x.fields.find(f=>f.index===index).sources.some(f=>f.raw===raw));
+ }
+ for(const bad of [{branch:''},{branch:'not a schedule'},{run:'not a schedule'},{duplicate:true}])
+  assert.match(check('RECB','Reducer concentric bw',bad).rows[0].reason,/No unique schedule/);
+ assert.match(check('RECB','Reducer eccentric bw').rows[0].reason,/applicability is not mapped/);
+ assert.match(check('OTHER','Branch outlet bw').rows[0].reason,/applicability is not mapped/);
+ const overlap=check('RECB','Reducer concentric bw',{definitions:[
+  row('RECB','Reducer concentric bw','DN 15-80','GRADE-A'),row('RECB','Reducer concentric bw','DN 40-80','GRADE-B')
+ ]});
+ assert.match(overlap.rows[0].reason,/Multiple component definitions/);
+ assert.equal(overlap.accepted.length,0);
+ console.log('Legacy reducing schedule controls passed: eight exact pairs, both Word ends, numerical conversion, and missing, malformed, wrong or ambiguous controls.');
+}

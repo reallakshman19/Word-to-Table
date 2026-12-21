@@ -149,3 +149,10 @@ original Rev N comparison retained all 670 ready rows and its held results
 unchanged. Remaining Rev L family field receipts are unchanged after
 excluding shifted CSV record positions. All private originals, Workbooks,
 CSV outputs and receipts are excluded from the repository.
+
+
+## Ordinary reducing fittings: exact schedule applicability
+
+The ordinary Word layout now recognizes eight exact reducing-fitting short code and description pairs. A matched pair only enables the existing selected Word DN schedule; it does not supply a schedule value, choose between overlapping material definitions, or change a run range default. Both ends must have a unique valid designation or decimal metric wall from the selected Word table. Preserve literal schedule designations and use the existing three-decimal conversion for decimal metric walls. CAPS reference values are not applied by this change.
+
+Regression coverage: Eight positive component pairs, ambiguous material scope, malformed and duplicate schedules, and deliberately mismatched codes/descriptions. The optional run range workflow continues to use only explicitly listed Word DNs. See the draft PR for private-source replay counts; input documents and reconciliation files are not included in the repository.
