@@ -1732,7 +1732,7 @@ const CapsFamily = (() => {
                         const alphaKey=splitValve?valveAlphaKey({stem:cell(row,1)?.fact,mesc:codeFact,
                             size:cell(dnHeader,col)?.fact},stemRaw,code,d):null;
                         const alphaApproved=alphaKey&&alphaAllowed.has(alphaKey);
-                        if(!valveExcluded&&!alphaApproved&&splitValve&&/^[A-Z0-9]{6}$/.test(stemRaw)&&/^[A-Z0-9]{4}$/.test(code)&&/[A-Z]/.test(stemRaw+code)){
+                        if(!alphaApproved&&splitValve&&/^[A-Z0-9]{6}$/.test(stemRaw)&&/^[A-Z0-9]{4}$/.test(code)&&/[A-Z]/.test(stemRaw+code)){
                             issues.push({...at,code:'valve-alphanumeric-identifier',mesc:stemRaw+code,
                                 component:matching.length===1?matching[0].short:null,source:codeFact??null,
                                 notExported:[cell(row,0)?.fact,cell(row,1)?.fact,codeFact,cell(dnHeader,col)?.fact,
