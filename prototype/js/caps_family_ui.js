@@ -363,7 +363,7 @@
             const q=draft(), size=25,last=Math.max(0,Math.ceil(q.rows.length/size)-1);
             state.page=Math.min(state.page,last);
             const begin=size*state.page;
-            header.textContent='Word fields are locked. Enter missing values from independently approved sources, never from a CAPS benchmark. Nothing applies until reviewed. '+
+            header.textContent='Word fields are locked. Enter missing values from independently approved sources, never from a CAPS benchmark. Changing a value requires its own source. Saving updates reviewed rows and keeps other saved rows. Nothing applies until reviewed. '+
                 (state.includePairs&&nominalPairReference?'Nominal reference: '+nominalPairReference.label+'. ':'')+
                 (state.entryRefs?'Saved/imported lookup checked for exact reference matches only. ':'')+
                 (q.held?q.held+' unsupported or duplicate Word positions are not eligible for a draft.':'');
@@ -406,6 +406,7 @@
                     }else{value.type='text';value.maxLength=k==='source_reference'?240:k==='caps_variant_code'?12:24;}
                     value.value=v[k]??'';
                     value.oninput=()=>{
+                        if(v[k]===value.value.trim())return;
                         v[k]=value.value.trim();row.edited=true;origin.textContent='Edited by operator';clearReview();
                         const patch=state.edits.get(row.key)??{};
                         patch[k]=v[k];state.edits.set(row.key,patch);
@@ -414,14 +415,10 @@
                             wordFields.replaceChildren(document.createTextNode(dimensions.join(' · ')));
                             if(v.material_description)wordFields.append(make('small',v.material_description));
                         }
-                        if(k!=='source_reference'&&k!=='disposition'){
+                        if(k!=='source_reference'){
                             const ref=tr.querySelector('[data-draft-reference]');
-                            if(v.source_reference.includes('; confirm ')||row.authority.startsWith('Conflict:')){
-                                v.source_reference='';patch.source_reference='';if(ref)ref.value='';
-                            }else if(v.source_reference&&!v.source_reference.startsWith('Operator edit: ')){
-                                v.source_reference=('Operator edit: '+v.source_reference).slice(0,240);
-                                patch.source_reference=v.source_reference;if(ref)ref.value=v.source_reference;
-                            }
+                            v.source_reference='';patch.source_reference='';
+                            if(ref){ref.value='';ref.placeholder='Enter the source for this edited value';}
                         }
                     };
                     if(k==='source_reference')value.dataset.draftReference='true';
@@ -487,8 +484,15 @@
         };
         saveReviewed.onclick=()=>{
             if(source!==word||state.scope!==scope()||!state.reviewed||!state.reviewedCsv)return;
-            try{localStorage.setItem(config.store,JSON.stringify({schema:'caps-approved-master/v2',csv:state.reviewedCsv}));}catch{preview.textContent='Unable to save. You can still apply for this file.';return;}
-            activate(state.reviewed);
+            let merged;
+            try{
+                merged=CapsFamily.mergeReviewedMaster(kind,localStorage.getItem(config.store),state.reviewedCsv);
+                localStorage.setItem(config.store,JSON.stringify(merged.stored));
+            }catch(error){
+                preview.textContent='Not saved; your previous lookup was not replaced. '+error.message+' You can still apply reviewed rows to this file.';
+                return;
+            }
+            activate(merged.entries);
         };
         controls.append(pagePrev,pageNext,validate,use,saveReviewed);
         panel.append(caption,header,...(kind==='nominal'?[pairLabel,keepPairs]:[]),saved,status,review,controls,preview);

@@ -153,6 +153,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.equal(await instrumentDraft.getByLabel('Use as row 1',{exact:true}).inputValue(),'reference-only');
   await nominal.fill('4 1/2');
   assert.match(await first.innerText(),/Edited by operator/);
+  assert.equal(await first.locator('input[data-draft-reference]').inputValue(),'');
   assert.equal(await instrumentDraft.getByRole('button',{name:'Apply reviewed rows to this Word file'}).isEnabled(),false);
   await page.locator('[data-mesc-family=thermowell]').click();
   assert.match(await page.locator('#mesc-first-results').innerText(),/Stem length \(mm\)/);

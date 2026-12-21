@@ -216,3 +216,7 @@ This supersedes the workbook-to-master and workbook-to-profile write paths above
 - Unversioned browser masters and compact profiles do not activate benchmark-derived or unknown code values. Known owner nominal evidence remains eligible. Imported/edited benchmark citations do not qualify as production data. Review and re-enter held values from an independent approved source.
 - Browser regressions compare downloads with no workbook, a matching workbook, a revision-only change and an actual field difference. Unit controls detect H and Y differences separately and cover old saved values/flags.
 - No production variant mapping, private fixture or generated customer CSV is included. This fix does not clear any rows whose independent production code is still missing.
+
+## Preserve saved lookup rows on scoped review
+
+Saving reviewed rows upserts only the full keys reviewed. Validate the complete result before changing browser storage. Preserve quarantined legacy raw CSV for recovery only. Editing a reviewed value clears its source; supply a source for the changed value. Explicit CSV import retains its separate replacement contract. No engineering defaults changed.

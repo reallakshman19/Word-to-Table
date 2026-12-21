@@ -733,3 +733,34 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.deepEqual(plain(run(24,'2¾').conflicts[0].differences.map(x=>x.field)),[Caps.columns[24]]);
  console.log('Same-class benchmark: revision metadata only; H and Y differences reported independently.');
 }
+
+// A partial Word review must not replace approved rows from other class/revision scopes.
+{
+ const header=Caps.variantMasterColumns.join(',');
+ const old='12345,A,standard,Std boltset flange,STBT,TEST1,"prior authority, line 4"';
+ const keep='13421,N,coated,Coated boltset std flange,STB1,TEST2,Independent retained source';
+ const reviewed='13421,N,coated,Coated boltset std flange,STB1,TEST3,New independent approval';
+ const csv=(...rows)=>[header,...rows].join('\n');
+ const v2=JSON.stringify({schema:'caps-approved-master/v2',csv:csv(old,keep)});
+ const result=Caps.mergeReviewedMaster('variant',v2,csv(reviewed));
+ assert.deepEqual(Object.values(result.entries).map(x=>[x.variantCode,x.reference]),[
+  ['TEST1','prior authority, line 4'],['TEST3','New independent approval']]);
+ assert.throws(()=>Caps.mergeReviewedMaster('variant',v2,csv(old.replace('boltset flange','boltset orifice'))),/assigned to two/);
+ assert.throws(()=>Caps.mergeReviewedMaster('variant','{"schema":"unknown"}',csv(reviewed)),/nothing was replaced/);
+ const legacy=csv(old,keep);
+ const migrated=Caps.mergeReviewedMaster('variant',legacy,csv(reviewed));
+ assert.equal(migrated.stored.legacyBackup,legacy);
+ assert.deepEqual(Object.values(migrated.entries).map(x=>x.variantCode),['TEST3']);
+ const nHeader=Caps.nominalMasterColumns.join(',');
+ const nominal='12345,A,coated,Coated boltset std flange,15,8140170231,4,1/2,60,2 3/8,Owner supplied nominal length: independent table';
+ const n2=nominal.replace('8140170231','8140170232');
+ const n=Caps.mergeReviewedMaster('nominal',nHeader+'\n'+nominal,nHeader+'\n'+n2);
+ assert.equal(Object.values(n.entries).length,2);
+ assert.match(n.stored.legacyBackup,/8140170231/);
+ const iHeader=Caps.instrumentMasterColumns.join(',');
+ const iRow='12345,A,standard,50,8138662761,STBT,TEST1,4,7/8,160,6 1/2,Material A,approved,Fig.HL,Independent source';
+ const iCsv=iHeader+'\n'+iRow;
+ const i=Caps.mergeReviewedMaster('instrument',JSON.stringify({schema:'caps-approved-master/v2',csv:iCsv}),iHeader+'\n'+iRow.replace('8138662761','8138662762'));
+ assert.equal(Object.values(i.entries).length,2);
+ console.log('Reviewed saves preserve unrelated rows; validation rejects conflicts; legacy data stays quarantined.');
+}

@@ -1214,6 +1214,36 @@ const CapsFamily = (() => {
         const csv=spec.columns.join(',')+'\n'+staged.join('\n')+'\n';
         return {csv,entries:spec.parse(csv),omitted};
     }
+    // Merge exactly reviewed identities, keeping unrelated records and quarantined legacy input.
+    function mergeReviewedMaster(kind,saved,reviewedCsv){
+        if(!Object.hasOwn(draftSpecs,kind))throw Error('Unsupported lookup type.');
+        const spec=draftSpecs[kind],rows=new Map();
+        function collect(csv,options){
+            const parsed=spec.parse(csv,options);
+            const {header,records}=readMasterCsv(csv,spec.columns);
+            const indexes=spec.columns.map(c=>header.indexOf(c));
+            for(const [key,entry] of Object.entries(parsed))
+                rows.set(key,indexes.map(i=>records[entry.rowNumber-2][i]));
+        }
+        let legacyBackup;
+        if(saved!==null){
+            if(saved.trimStart().startsWith('{')){
+                const stored=JSON.parse(saved);
+                if(stored.schema!=='caps-approved-master/v2'||typeof stored.csv!=='string')
+                    throw Error('Unrecognized saved lookup; nothing was replaced.');
+                collect(stored.csv);
+                legacyBackup=stored.legacyBackup;
+            }else{
+                collect(saved,{restoreLegacy:true});
+                legacyBackup=saved;
+            }
+        }
+        collect(reviewedCsv);
+        const quote=x=>'"'+x.replace(/"/g,'""')+'"';
+        const csv=spec.columns.join(',')+'\n'+[...rows.values()].map(row=>row.map(quote).join(',')).join('\n')+'\n';
+        // Check cross-record duplicates and scope rules before any browser write.
+        return {entries:spec.parse(csv),stored:{schema:'caps-approved-master/v2',csv,...(legacyBackup===undefined?{}:{legacyBackup})}};
+    }
     function mescUseKey(row){
         if(row.kind==='bolt')return boltKey(row.family,row.variant,row.at.dn,row.mesc);
         if(row.kind==='reducing')return JSON.stringify([row.component,row.at.dn,row.at.branchDn,row.mesc]);
@@ -2028,5 +2058,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,mergeReviewedMaster,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();
