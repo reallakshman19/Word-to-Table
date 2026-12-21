@@ -357,7 +357,7 @@
         if(!states){states=new Map();masterDrafts.set(word,states);}
         let state=states.get(kind);
         if(!state||state.scope!==scope()){
-            state={scope:scope(),page:0,entryRefs:{...savedEntries,...policy[config.policyKey]},includePairs:kind!=='variant',draft:null,edits:state?.edits??new Map()};
+            state={scope:scope(),page:0,entryRefs:{...savedEntries,...policy[config.policyKey]},includePairs:kind!=='variant',draft:null,edits:state?.edits??new Map(),pendingHeadings:state?.pendingHeadings??new Map()};
             states.set(kind,state);
         }
         const panel=make('details'),caption=make('summary',kind==='variant'?'Boltset mappings: K to H':'Review Word-prefilled table'),header=make('p'),
@@ -400,8 +400,10 @@
             }
             return state.draft;
         };
+        let painted=false;
         function show(){
             if(!panel.open)return;
+            painted=true;
             keepPairs.disabled=!nominalPairReference;
             const all=draft(),q={...all,rows:selected(all.rows)}, size=25,last=Math.max(0,Math.ceil(q.rows.length/size)-1);
             state.page=Math.min(state.page,last);
@@ -427,8 +429,9 @@
                         select.setAttribute('aria-label','Suggested K mapping for '+g.raw);
                         const blank=make('option','Choose a subgroup');blank.value='';select.append(blank);
                         for(const c of g.candidates){const o=make('option',c.title);o.value=c.title;select.append(o);}
-                        yes.type='button';yes.disabled=true;
-                        select.onchange=()=>yes.disabled=!select.value;
+                        select.value=state.pendingHeadings.get(g.id)??'';
+                        yes.type='button';yes.disabled=!select.value;
+                        select.onchange=()=>{state.pendingHeadings.set(g.id,select.value);yes.disabled=!select.value;};
                         yes.onclick=()=>confirmBoltHeading(word,g,select.value);
                         box.append(select,yes);
                     }
@@ -518,7 +521,7 @@
                 tr.append(origin);body.append(tr);
             }
         }
-        panel.addEventListener('toggle',()=>{state.open=panel.open;if(panel.open)show();});
+        panel.addEventListener('toggle',()=>{state.open=panel.open;if(panel.open&&!painted)show();});
         const setRefs=(entries)=>{
             state.entryRefs=entries;clearReview();panel.open=true;
             status.textContent='Reference values staged, not active. Unmatched rows stay blank.';
