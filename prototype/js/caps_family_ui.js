@@ -271,11 +271,61 @@
         const clearReview=()=>{
             state.reviewed=null;use.disabled=true;preview.textContent='';
         };
+        const workbookInput=make('input'), workbookClass=make('select'), workbookBox=make('div');
+        const workbookLabel=make('label','Load CAPS workbook as a draft reference ');
+        const classLabel=make('label','Workbook class ');
+        workbookInput.type='file';workbookInput.accept='.xlsx';
+        workbookInput.setAttribute('aria-label','CAPS workbook for '+kind+' draft');
+        workbookClass.setAttribute('aria-label','Workbook class for '+kind+' draft');
+        workbookLabel.append(workbookInput);classLabel.append(workbookClass);
+        workbookBox.append(workbookLabel,classLabel);
+        const wordId=word.classIdentity??{}, wordRating=word.classRating?.status==='mapped'?word.classRating.rating:null;
+        const refreshWorkbookChoices=()=>{
+            workbookClass.replaceChildren();
+            const addChoice=(value,label)=>{const choice=make('option',label);choice.value=value;workbookClass.append(choice);};
+            addChoice('','Choose workbook class for Rev '+(wordId.classRevision??'?'));
+            const candidates=[...new Set(state.workbook?.rows.filter(r=>String(r.cells[5]).trim()===String(wordId.classRevision)&&
+                String(r.cells[4]).trim()===String(wordRating)).map(r=>String(r.cells[0]).trim()).filter(Boolean)??[])];
+            for(const name of candidates)addChoice(name,name);
+            workbookClass.value=state.workbookClass??'';
+            classLabel.hidden=!candidates.length;
+            return candidates;
+        };
+        refreshWorkbookChoices();
+        let bookNonce=0;
+        workbookInput.onchange=async()=>{
+            const token=++bookNonce,file=workbookInput.files?.[0];
+            const current=()=>token===bookNonce&&source===word&&host.contains(workbookInput)&&state.scope===scope();
+            state.workbook=null;state.workbookClass='';state.entryRefs=null;clearReview();reset();refreshWorkbookChoices();
+            if(!file)return;
+            status.textContent='Reading CAPS reference. Nothing applied.';
+            try{
+                const book=await CapsFamilyVerify.read(file);
+                if(!current())return;
+                state.workbook=book;
+                const candidates=refreshWorkbookChoices();
+                state.workbookClass=candidates.includes(String(wordId.classId))?String(wordId.classId):'';
+                refreshWorkbookChoices();clearReview();reset();
+                status.textContent=!candidates.length?'No workbook class with Word Rev '+(wordId.classRevision??'?')+
+                    ' and rating '+(wordRating??'?')+'. No workbook values staged.':!state.workbookClass?
+                    'Choose a workbook class explicitly. Word class stays unchanged.':'Workbook staged for review. Nothing applied.';
+            }catch(error){if(current())status.textContent=error.message;}
+        };
+        workbookClass.onchange=()=>{
+            state.workbookClass=workbookClass.value;clearReview();reset();
+            status.textContent='Workbook class selected for comparison only. Word class stays unchanged.';
+        };
         const draft=()=>{
             if(!state.draft){
-                state.draft=CapsFamily.buildMasterDraft(kind,word,discovery,getSelections(),
-                    {entries:state.entryRefs,pairs:state.includePairs?nominalPairReference?.values:null,
+                const sels=getSelections();
+                const book=state.workbook&&kind!=='instrument'?CapsFamilyVerify.ordinaryBoltMasterReferences(
+                    CapsFamily.buildMasterDraft('nominal',word,discovery,sels).rows,
+                    CapsFamily.buildMasterDraft('variant',word,discovery,sels).rows,state.workbook,
+                    {classId:wordId.classId,revision:wordId.classRevision,rating:wordRating,referenceClass:state.workbookClass}):null;
+                state.draft=CapsFamily.buildMasterDraft(kind,word,discovery,sels,
+                    {entries:book?.entries??state.entryRefs,notes:book?.notes,pairs:state.includePairs?nominalPairReference?.values:null,
                         pairLabel:nominalPairReference?.label});
+                state.draft.workbook=book;
                 for(const row of state.draft.rows){
                     const patch=state.edits.get(row.key);
                     if(!patch)continue;
@@ -296,6 +346,8 @@
             header.textContent='Word fields are locked. Edit reference or missing values below; nothing applies to export until reviewed. '+
                 (state.includePairs&&nominalPairReference?'Nominal reference: '+nominalPairReference.label+'. ':'')+
                 (state.entryRefs?'Saved/imported lookup checked for exact reference matches only. ':'')+
+                (q.workbook&&state.workbookClass?q.workbook.nominalCount+' nominal length matches; '+
+                    q.workbook.variantCount+' eligible variant suggestions; '+q.workbook.materialConflicts+' dimensional matches with a grade conflict. ':'')+
                 (q.held?q.held+' unsupported or duplicate Word positions are not eligible for a draft.':'');
             review.replaceChildren();
             pagePrev.disabled=!state.page;pageNext.disabled=state.page>=last;validate.disabled=!q.rows.length;
@@ -362,7 +414,8 @@
         }
         panel.addEventListener('toggle',()=>{state.open=panel.open;if(panel.open)show();});
         const setRefs=(entries)=>{
-            state.entryRefs=entries;clearReview();panel.open=true;
+            state.entryRefs=entries;state.workbook=null;state.workbookClass='';++bookNonce;workbookInput.value='';
+            refreshWorkbookChoices();clearReview();panel.open=true;
             status.textContent='Reference values staged, not active. Unmatched rows stay blank.';
             reset();
         };
@@ -416,7 +469,7 @@
             activate(reviewed);
         };
         controls.append(pagePrev,pageNext,validate,use);
-        panel.append(caption,header,...(kind==='nominal'?[pairLabel,keepPairs]:[]),saved,status,review,controls,preview);
+        panel.append(caption,header,...(kind==='nominal'?[pairLabel,keepPairs]:[]),...(kind!=='instrument'?[workbookBox]:[]),saved,status,review,controls,preview);
         if(panel.open)show();
         return {panel,setRefs};
     }
