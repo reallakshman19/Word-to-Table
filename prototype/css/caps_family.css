@@ -43,3 +43,9 @@
 .family-word-sources { border: 1px solid currentColor; border-radius: 0.5rem; padding: 0.75rem; margin-block: 0.5rem; }
 .family-word-sources > h4, .family-word-sources p { margin-block: 0 0.35rem; }
 .family-word-sources button { margin: 0.2rem; }
+
+.caps-word-master-draft { margin-block: .5rem; }
+.caps-master-table-scroll { max-block-size: 28rem; overflow: auto; margin-block: .5rem; }
+.caps-master-table-scroll th { text-align: start; }
+.caps-master-table-scroll th small, .caps-master-table-scroll td small { display: block; font-weight: normal; }
+.caps-master-table-scroll input[type="text"], .caps-master-table-scroll select { min-inline-size: 7rem; max-inline-size: 13rem; }

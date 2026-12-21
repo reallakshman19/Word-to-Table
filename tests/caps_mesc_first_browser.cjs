@@ -76,6 +76,57 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   const instrument=bolts.rows.filter(r=>r.kind==='instrument-bolt'&&r.mesc==='8138662761');
   assert.deepEqual(instrument.map(r=>r.at.table),[39,40]);
   assert.ok(instrument.every(r=>r.status==='held'));
+  const master=page.locator('#mesc-nominal-master');
+  await master.locator(':scope > details > summary').click();
+  const wordDraft=master.locator('[data-word-master-draft=nominal]');
+  await wordDraft.locator(':scope > summary').click();
+  await wordDraft.getByLabel('Nominal reference pairs CSV').setInputFiles({
+     name:'test-pairs.csv',mimeType:'text/csv',
+     buffer:Buffer.from('Bolt length (mm),Bolt length (in)\n120,4 3/4\n')});
+  await wordDraft.getByText(/1 reference pairs loaded/).waitFor();
+  const queuePairs=await page.evaluateHandle(()=>{
+   const real=File.prototype.text, pending=new Map();
+   File.prototype.text=function(){
+    return this.name.startsWith('race-slow-')?new Promise(resolve=>pending.set(this.name,resolve)):real.call(this);
+   };
+   return pending;
+  });
+  const pairInput=wordDraft.getByLabel('Nominal reference pairs CSV');
+  const selectPair=(name,value)=>pairInput.setInputFiles({name,mimeType:'text/csv',buffer:Buffer.from(value)});
+  const one=value=>'Bolt length (mm),Bolt length (in)\n120,'+value+'\n';
+  const release=(name,content)=>queuePairs.evaluate(async(p,[n,t])=>{
+   if(!p.has(n))throw new Error('Missing delayed reference '+n);
+   p.get(n)(t);p.delete(n);
+   await new Promise(r=>setTimeout(r,0));
+  },[name,content]);
+  await selectPair('race-slow-first.csv',one('4 1/2'));
+  await selectPair('race-latest.csv',one('4 3/4'));
+  await wordDraft.getByText(/Nominal reference: race-latest\.csv/).waitFor();
+  await release('race-slow-first.csv',one('4 1/2'));
+  assert.match(await wordDraft.innerText(),/Nominal reference: race-latest\.csv/);
+  await selectPair('race-slow-valid.csv',one('4 1/2'));
+  await selectPair('race-invalid.csv','bad,headers\n120,4\n');
+  await wordDraft.getByText(/Previous reference retained/).waitFor();
+  await release('race-slow-valid.csv',one('4 1/2'));
+  assert.match(await wordDraft.innerText(),/Nominal reference: race-latest\.csv/);
+  assert.match(await wordDraft.innerText(),/Previous reference retained/);
+  await selectPair('race-slow-error.csv','bad,headers\n120,4\n');
+  await selectPair('race-final.csv',one('4 3/4'));
+  await wordDraft.getByText(/Nominal reference: race-final\.csv/).waitFor();
+  await release('race-slow-error.csv','bad,headers\n120,4\n');
+  assert.doesNotMatch(await wordDraft.innerText(),/Previous reference retained/);
+  const instrumentMaster=page.locator('#mesc-instrument-master');
+  await instrumentMaster.locator(':scope > details > summary').click();
+  const instrumentDraft=instrumentMaster.locator('[data-word-master-draft=instrument]');
+  await instrumentDraft.locator(':scope > summary').click();
+  const first=instrumentDraft.locator('[data-draft-row="1"]');
+  await first.getByText(/MESC 8138662761/).waitFor();
+  const nominal=instrumentDraft.getByLabel('Nominal length in (Y) row 1',{exact:true});
+  assert.equal(await nominal.inputValue(),'4\u00be');
+  assert.equal(await instrumentDraft.getByLabel('Use as row 1',{exact:true}).inputValue(),'reference-only');
+  await nominal.fill('4 1/2');
+  assert.match(await first.innerText(),/Edited by operator/);
+  assert.equal(await instrumentDraft.getByRole('button',{name:'Apply reviewed rows to this Word file'}).isEnabled(),false);
   await page.locator('[data-mesc-family=thermowell]').click();
   assert.match(await page.locator('#mesc-first-results').innerText(),/Stem length \(mm\)/);
   const [thermoDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#mesc-first-audit').click()]);
@@ -118,6 +169,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   const checked=JSON.parse(fs.readFileSync(await preflight.path(),'utf8'));
   assert.equal(checked.schema,'caps-mesc-first-batch/v1');
   assert.equal(checked.download,null);
+  assert.equal(checked.inputs.exportPolicy.nominalMaster,null);
   assert.equal(checked.families.length,10);
   assert.ok(checked.totals.ready>200&&checked.totals.held>0);
   assert.equal(checked.csvRecords.length,checked.totals.ready);
@@ -152,6 +204,32 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await page.getByRole('button',{name:'Continue to Pipe mapping',exact:true}).click();
   assert.equal(await page.locator('#family-precision').inputValue(),'4');
   assert.equal(await page.getByRole('button',{name:'Run classic batch'}).isVisible(),true);
+  await page.getByRole('button',{name:/1\. DOCX.*HTML/}).click();
+  await page.locator('#fileInput').setInputFiles('R5.docx');
+  await page.locator('#family-convert').click();
+  await page.locator('#family-next').click({timeout:90000});
+  await page.locator('[data-mesc-family=standard]').click();
+  const afterSwitch=page.locator('#mesc-nominal-master');
+  for(const selector of [':scope > details','[data-word-master-draft=nominal]']){
+   const details=afterSwitch.locator(selector);
+   if(!await details.evaluate(el=>el.open))await details.locator(':scope > summary').click();
+  }
+  await afterSwitch.getByLabel('Nominal reference pairs CSV').setInputFiles({
+   name:'race-slow-old-source.csv',mimeType:'text/csv',buffer:Buffer.from(one('4 1/2'))});
+  await page.getByRole('button',{name:/1\. DOCX.*HTML/}).click();
+  await page.locator('#fileInput').setInputFiles({name:'R5-reopened.docx',
+   mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:fs.readFileSync('R5.docx')});
+  await release('race-slow-old-source.csv',one('4 1/2'));
+  await page.locator('#family-convert').click();
+  await page.locator('#family-next').click({timeout:90000});
+  await page.locator('[data-mesc-family=standard]').click();
+  const reopened=page.locator('#mesc-nominal-master');
+  for(const selector of [':scope > details','[data-word-master-draft=nominal]']){
+   const details=reopened.locator(selector);
+   if(!await details.evaluate(el=>el.open))await details.locator(':scope > summary').click();
+  }
+  await reopened.locator('[data-word-master-draft=nominal]').getByText(/Nominal reference: race-final\.csv/).waitFor();
+  assert.doesNotMatch(await reopened.locator('[data-word-master-draft=nominal]').innerText(),/race-slow-old-source/);
   assert.deepEqual(errors,[]);
  } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1});
