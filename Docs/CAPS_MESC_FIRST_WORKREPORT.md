@@ -237,3 +237,5 @@ An optional private JSON catalog prepopulates H suggestions by exact bolt family
 
 - The expanded Word range list separates ready and held run DNs; unresolved ranges without an eligible Word DN are not counted as ready rows. The R5 browser regression covers a mixed outcome.
 - Column H is a single native short-name selector. With a private catalog loaded, pick existing suggestions directly; without one, the selector offers Load catalog or explicit manual entry. Selection stages a draft only and still requires an approved source. No benchmark values are bundled in public assets.
+
+- Boltset review is valid only in the family tab in which it was completed. Switching tabs keeps typed drafts but resets Apply and Save until the visible family is reviewed again.

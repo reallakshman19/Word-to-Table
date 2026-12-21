@@ -387,7 +387,7 @@
         for(const b of [saved,keepPairs,pagePrev,pageNext,validate,use,saveReviewed])b.type='button';
         saved.disabled=!savedEntries||!Object.keys(savedEntries).length;
         const clearReview=()=>{
-            state.reviewed=null;state.reviewedCsv=null;use.disabled=saveReviewed.disabled=true;preview.textContent='';
+            state.reviewed=null;state.reviewedCsv=null;state.reviewedFamily=null;use.disabled=saveReviewed.disabled=true;preview.textContent='';
         };
         const skips=kind==='variant'?mappingSkips(word):new Set();
         const selected=rows=>kind==='variant'&&mescFamily!=='all'?rows.filter(r=>r.values.family===mescFamily):rows;
@@ -629,6 +629,7 @@
                         throw Error('One or more approved instrument rows do not match all Word uses, dimensions and material. Keep them reference-only or resolve the evidence.');
                 }
                 state.reviewed=result.entries;state.reviewedCsv=result.csv;
+                state.reviewedFamily=kind==='variant'?mescFamily:null;
                 preview.textContent=(result.entries?Object.keys(result.entries).length:0)+' rows ready to apply; '+
                     result.omitted+' incomplete rows stay out of the lookup. '+(kind==='instrument'?'Reference-only rows never export.':'');
                 use.disabled=saveReviewed.disabled=!result.entries;
@@ -641,8 +642,10 @@
                     .map(e=>[e.classId,e.revision,e.family,e.title,e.wordCode,e.variantCode,e.reference].map(quote).join(',')).join('\n');
             return CapsFamily.parseVariantMaster(csv);
         };
+        const currentReview=()=>source===word&&state.scope===scope()&&!!state.reviewed&&
+            (kind!=='variant'||state.reviewedFamily===mescFamily&&host.contains(panel));
         use.onclick=()=>{
-            if(source!==word||state.scope!==scope()||!state.reviewed)return;
+            if(!currentReview())return;
             let reviewed=state.reviewed;
             if(kind==='variant'&&policy.variantMaster){
                 try{reviewed=fileVariantEntries();}
@@ -651,7 +654,7 @@
             activate(reviewed);
         };
         saveReviewed.onclick=()=>{
-            if(source!==word||state.scope!==scope()||!state.reviewed||!state.reviewedCsv)return;
+            if(!currentReview()||!state.reviewedCsv)return;
             let applied;
             try{
                 const merged=CapsFamily.mergeReviewedMaster(kind,localStorage.getItem(config.store),state.reviewedCsv);
@@ -709,6 +712,11 @@
     }
     function renderMasterLookup(config,forceOpen=false){
         const host=el(config.id),isVariant=config.id==='mesc-variant-master';
+        // Draft edits are per Word file, but a review is only valid in the tab where it was made.
+        const boltDraft=isVariant&&masterDrafts.get(source)?.get('variant');
+        if(boltDraft?.reviewed&&boltDraft.reviewedFamily!==mescFamily){
+            boltDraft.reviewed=null;boltDraft.reviewedCsv=null;boltDraft.reviewedFamily=null;
+        }
         const activeBoltTab=mescFamily==='coated'||mescFamily==='standard';
         const wasOpen=forceOpen||(isVariant&&host.dataset.mappingFamily!==mescFamily?activeBoltTab:
             (host.querySelector('details')?.open??(isVariant&&activeBoltTab)));
