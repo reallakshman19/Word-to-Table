@@ -399,7 +399,7 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  const dim={table:10,row:4,diameter:'\u00be',mm:'70',diameterFact:cell('\u00be').fact,mmFact:cell('70').fact};
  const g={...insGroup,uses:[insUse,second],suggestion:dim,matches:[dim]};
  const head=Caps.instrumentMasterColumns.join(',');
- const exact='12345,A,standard,40,0123400002,STUD,IBS,4,3/4,70,3,GRADE-B,approved,Instrument connection DN 40|Instrument connection DN 40 Fig HS,workbook row 8';
+ const exact='12345,A,standard,40,0123400002,STUD,IBS,4,3/4,70,3,GRADE-B,approved,Instrument connection DN 40|Instrument connection DN 40 Fig HS,approved engineering catalogue row 8';
  const inactive=exact.replace(',approved,',',reference-only,').replace('0123400002','0123400003');
  const go=(group,line=exact)=>Caps.mescFirst(source,{...bolts,instrumentBolts:[group]},'standard',
     {...bs,matrixIds:[]},null,Caps.exportPolicy({instrumentMaster:Caps.parseInstrumentMaster([head,line,inactive].join('\n'))}));
@@ -408,7 +408,7 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.equal(r.rows.length,1);
  assert.deepEqual(plain(r.accepted[0].cells.slice(22,27)),['\u00be',70,'3',4,'0123400002']);
  assert.deepEqual(plain(r.rows[0].instrumentUses.map(v=>[v.table,v.row,v.count])),[[22,4,'4'],[23,4,'4']]);
- assert.equal(r.rows[0].catalogueSource.reference,'workbook row 8');
+ assert.equal(r.rows[0].catalogueSource.reference,'approved engineering catalogue row 8');
  const batch=Caps.mescBatch(source,{...bolts,instrumentBolts:[g]},{standard:{...bs,matrixIds:[]}},null,
     Caps.exportPolicy({instrumentMaster:Caps.parseInstrumentMaster([head,exact,inactive].join('\n'))}));
  const standard=batch.entries.find(e=>e.family==='standard');
@@ -659,9 +659,9 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  const nominalCsv=id=>Caps.nominalMasterColumns.join(',')+'\n'+
      [id,'L','standard',assembly,40,'8138661591',4,nominal.values.bolt_diameter_in,90,run([c]).entries['nominal-1'].value,cite].join(',');
  const variantCsv=id=>Caps.variantMasterColumns.join(',')+'\n'+[id,'L','standard',assembly,'STBT','BSFT','Reference: '+cite].join(',');
- assert.equal(Object.keys(Caps.parseNominalMaster(nominalCsv('13421'))).length,1);
+ assert.throws(()=>Caps.parseNominalMaster(nominalCsv('13421')),/reference only/);
  assert.throws(()=>Caps.parseNominalMaster(nominalCsv('13421T0')),/reference only/);
- assert.equal(Object.keys(Caps.parseVariantMaster(variantCsv('13421'))).length,1);
+ assert.throws(()=>Caps.parseVariantMaster(variantCsv('13421')),/reference only/);
  assert.throws(()=>Caps.parseVariantMaster(variantCsv('13421T0')),/reference only/);
  console.log('Ordinary bolt workbooks: positive witness, revision/class scope, duplicate, physical and material controls passed.');
 }
@@ -693,4 +693,43 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  for(const [i,x] of [[10,title+' other'],[20,'80'],[22,'3/4'],[23,'280'],[25,'4'],[26,'8138662742']])
   assert.equal(run([c.map((x0,j)=>i===j?x:x0)]).matched,0);
  console.log('Compact popup comparison: exact dimensions, identity, rating, duplicates and lookup-only evidence controls passed.');
+}
+
+{
+ const h=Caps.variantMasterColumns.join(',');
+ const prefix='12345,A,standard,Std boltset flange,STBT,BSFT,';
+ for(const citation of ['CAPS 12345 Rev A; workbook abcdef123456; row 8','User confirmed; CAPS 12345 Rev A; abcdef123456; workbook rows 8','Comparison workbook 12345 Rev A; row 8','13421_n26.xlsx Sheet1 row 8'])
+    assert.throws(()=>Caps.parseVariantMaster(h+'\n'+prefix+citation),/reference only/);
+ assert.equal(Object.keys(Caps.parseVariantMaster(h+'\n'+prefix+'Independent approved catalogue 8')).length,1);
+ const e=(field,key)=>JSON.stringify([field,key]);
+ const saved=Caps.savedCompactProfile({codes:{flange:'OLD',spacer:'OLDER',unknown:'NONE'},lengths:{60:'2',70:'3'},
+   reviewChoices:{60:true,70:true},evidence:{
+     [e('codes','flange')]:{workbookSha:'abcdef123456',workbookClass:'12345'},
+     [e('codes','spacer')]:{reference:'User confirmed; CAPS 12345 Rev A; abcdef123456; workbook rows 8'},
+     [e('lengths','60')]:{reference:'Comparison workbook different Rev A; row 8'},
+     [e('lengths','70')]:{reference:'Owner nominal length CSV: approved.csv'}
+   }});
+ assert.equal(saved.quarantined,4);
+ assert.equal(Object.keys(saved.codes).length,0);
+ assert.deepEqual(plain(saved.lengths),{70:'3'});
+ assert.deepEqual(plain(saved.reviewChoices),{70:true});
+ const v2=Caps.savedCompactProfile({authorityVersion:2,codes:{flange:'OK'},evidence:{[e('codes','flange')]:{sourceType:'approved-input',reference:'Operator entered'}}});
+ assert.equal(v2.codes.flange,'OK');
+ assert.equal(Caps.exportPolicy({variantMaster:{one:{reference:'CAPS 12345 Rev A; workbook abcdef123456'}},nominalMaster:{two:{reference:'Owner table'}}}).variantMaster,null);
+ assert.equal(Caps.exportPolicy({nominalMaster:{two:{reference:'Owner table'}}}).nominalMaster.two.reference,'Owner table');
+ console.log('Benchmark authority: tagged imports blocked; old compact values and flags quarantined; owner values retained.');
+}
+
+{
+ const title='Coated boltset std flange';
+ const row=Array(30).fill('');
+ Object.assign(row,{0:'13421',1:'Steel',2:'0',3:'0',4:'150',5:'N',6:'STB1',7:'BSF1',9:'Studbolt with nuts',10:title,11:'OT',20:'15',21:'½',22:'½',23:'60',24:'2⅜',25:'4',26:'8140170231',28:'Material A'});
+ const r={family:'coated',classId:'13421',revision:'N',accepted:[{key:Caps.boltKey('coated',title,'15','8140170231'),cells:row}]};
+ const Verify=vm.runInContext('CapsFamilyVerify',sandbox);
+ const run=(index,value)=>{const w=[...row];w[5]='M';if(index!==null)w[index]=value;return Verify.compare(r,{rows:[{number:2,cells:w}]});};
+ assert.equal(run(null).matched,1);assert.equal(run(null).conflicts.length,0);
+ assert.equal(run(null).revisionDifferences.M,1);
+ assert.deepEqual(plain(run(7,'BAD').conflicts[0].differences.map(x=>x.field)),[Caps.columns[7]]);
+ assert.deepEqual(plain(run(24,'2¾').conflicts[0].differences.map(x=>x.field)),[Caps.columns[24]]);
+ console.log('Same-class benchmark: revision metadata only; H and Y differences reported independently.');
 }

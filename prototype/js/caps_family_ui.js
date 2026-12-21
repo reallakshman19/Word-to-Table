@@ -103,7 +103,7 @@
         '<p id="pipeline-status" role="status"></p>'+
         '<section class="pipeline-workbook" aria-labelledby="pipeline-workbook-heading">'+
         '<h4 id="pipeline-workbook-heading" tabindex="-1">Workbook comparison (optional)</h4>'+
-        '<p>Verify compares the reference workbook. Standard Boltsets can separately suggest editable profile values, and only applies them when you approve.</p>'+
+        '<p>Compare the generated CSV with a CAPS benchmark. Loading a benchmark never changes the export.</p>'+
         '<label>Reference CAPS workbook <input id="family-reference" type="file" accept=".xlsx"></label>'+
         '<p id="family-reference-status" role="status"></p>'+
         '<div id="family-reference-scope" hidden><label>Workbook class for comparison <select id="family-reference-class"></select></label>'+
@@ -334,69 +334,18 @@
         pairLabel.append(pairInput);
         const saved=make('button','Use saved lookup as draft reference'), keepPairs=make('button','Keep reference pairs in this browser');
         const pagePrev=make('button','Previous draft rows'),pageNext=make('button','Next draft rows');
-        const validate=make('button','Review completed draft rows'),use=make('button','Apply reviewed rows to this Word file');
-        for(const b of [saved,keepPairs,pagePrev,pageNext,validate,use])b.type='button';
+        const validate=make('button','Review completed draft rows'),use=make('button','Apply reviewed rows to this Word file'),
+            saveReviewed=make('button','Save reviewed rows and apply');
+        for(const b of [saved,keepPairs,pagePrev,pageNext,validate,use,saveReviewed])b.type='button';
         saved.disabled=!savedEntries||!Object.keys(savedEntries).length;
         const clearReview=()=>{
-            state.reviewed=null;use.disabled=true;preview.textContent='';
-        };
-        const workbookInput=make('input'), workbookClass=make('select'), workbookBox=make('div');
-        const workbookLabel=make('label','Load CAPS workbook as a draft reference ');
-        const classLabel=make('label','Workbook class ');
-        workbookInput.type='file';workbookInput.accept='.xlsx';
-        workbookInput.setAttribute('aria-label','CAPS workbook for '+kind+' draft');
-        workbookClass.setAttribute('aria-label','Workbook class for '+kind+' draft');
-        workbookLabel.append(workbookInput);classLabel.append(workbookClass);
-        workbookBox.append(workbookLabel,classLabel);
-        const wordId=word.classIdentity??{}, wordRating=word.classRating?.status==='mapped'?word.classRating.rating:null;
-        const refreshWorkbookChoices=()=>{
-            workbookClass.replaceChildren();
-            const addChoice=(value,label)=>{const choice=make('option',label);choice.value=value;workbookClass.append(choice);};
-            addChoice('','Choose workbook class for Rev '+(wordId.classRevision??'?'));
-            const candidates=[...new Set(state.workbook?.rows.filter(r=>String(r.cells[5]).trim()===String(wordId.classRevision)&&
-                String(r.cells[4]).trim()===String(wordRating)).map(r=>String(r.cells[0]).trim()).filter(Boolean)??[])];
-            for(const name of candidates)addChoice(name,name===String(wordId.classId)?name:name+' (reference only)');
-            workbookClass.value=state.workbookClass??'';
-            classLabel.hidden=!candidates.length;
-            return candidates;
-        };
-        refreshWorkbookChoices();
-        let bookNonce=0;
-        workbookInput.onchange=async()=>{
-            const token=++bookNonce,file=workbookInput.files?.[0];
-            const current=()=>token===bookNonce&&source===word&&host.contains(workbookInput)&&state.scope===scope();
-            state.workbook=null;state.workbookClass='';state.entryRefs=null;clearReview();reset();refreshWorkbookChoices();
-            if(!file)return;
-            status.textContent='Reading CAPS reference. Nothing applied.';
-            try{
-                const book=await CapsFamilyVerify.read(file);
-                if(!current())return;
-                state.workbook=book;
-                const candidates=refreshWorkbookChoices();
-                state.workbookClass=candidates.includes(String(wordId.classId))?String(wordId.classId):'';
-                refreshWorkbookChoices();clearReview();reset();
-                status.textContent=!candidates.length?'No workbook class with Word Rev '+(wordId.classRevision??'?')+
-                    ' and rating '+(wordRating??'?')+'. No workbook values staged.':!state.workbookClass?
-                    'Choose a workbook class explicitly. Word class stays unchanged.':'Workbook staged for review. Nothing applied.';
-            }catch(error){if(current())status.textContent=error.message;}
-        };
-        workbookClass.onchange=()=>{
-            state.workbookClass=workbookClass.value;clearReview();reset();
-            status.textContent=state.workbookClass===String(wordId.classId)?
-                'Same-class workbook staged for review. Nothing applied.':
-                'Reference only: a different CAPS class cannot prefill this Word class.';
+            state.reviewed=null;state.reviewedCsv=null;use.disabled=saveReviewed.disabled=true;preview.textContent='';
         };
         const draft=()=>{
             if(!state.draft){
                 const sels=getSelections();
-                const book=state.workbook&&kind!=='instrument'?CapsFamilyVerify.ordinaryBoltMasterReferences(
-                    CapsFamily.buildMasterDraft('nominal',word,discovery,sels).rows,
-                    CapsFamily.buildMasterDraft('variant',word,discovery,sels).rows,state.workbook,
-                    {classId:wordId.classId,revision:wordId.classRevision,rating:wordRating,referenceClass:state.workbookClass}):null;
                 state.draft=CapsFamily.buildMasterDraft(kind,word,discovery,sels,
-                    {entries:book?.entries??state.entryRefs,notes:book?.notes,pairs:state.includePairs?nominalPairReference?.values:null,
-                        pairLabel:nominalPairReference?.label});
-                state.draft.workbook=book;
+                    {entries:state.entryRefs,pairs:state.includePairs?nominalPairReference?.values:null,pairLabel:nominalPairReference?.label});
                 for(const row of state.draft.rows){
                     const patch=state.edits.get(row.key);
                     if(!patch)continue;
@@ -414,16 +363,13 @@
             const q=draft(), size=25,last=Math.max(0,Math.ceil(q.rows.length/size)-1);
             state.page=Math.min(state.page,last);
             const begin=size*state.page;
-            header.textContent='Word fields are locked. Edit reference or missing values below; nothing applies to export until reviewed. '+
+            header.textContent='Word fields are locked. Enter missing values from independently approved sources, never from a CAPS benchmark. Nothing applies until reviewed. '+
                 (state.includePairs&&nominalPairReference?'Nominal reference: '+nominalPairReference.label+'. ':'')+
                 (state.entryRefs?'Saved/imported lookup checked for exact reference matches only. ':'')+
-                (q.workbook?.referenceOnly?'Reference only. No workbook master values staged. ':
-                    q.workbook&&state.workbookClass?q.workbook.nominalCount+' nominal length matches; '+
-                    q.workbook.variantCount+' eligible variant suggestions; '+q.workbook.materialConflicts+' dimensional matches with a grade conflict. ':'')+
                 (q.held?q.held+' unsupported or duplicate Word positions are not eligible for a draft.':'');
             review.replaceChildren();
             pagePrev.disabled=!state.page;pageNext.disabled=state.page>=last;validate.disabled=!q.rows.length;
-            use.disabled=!state.reviewed;
+            use.disabled=saveReviewed.disabled=!state.reviewed;
             if(!q.rows.length){
                 review.append(make('p','No eligible Word rows in the selected source tables.'));
                 return;
@@ -486,8 +432,7 @@
         }
         panel.addEventListener('toggle',()=>{state.open=panel.open;if(panel.open)show();});
         const setRefs=(entries)=>{
-            state.entryRefs=entries;state.workbook=null;state.workbookClass='';++bookNonce;workbookInput.value='';
-            refreshWorkbookChoices();clearReview();panel.open=true;
+            state.entryRefs=entries;clearReview();panel.open=true;
             status.textContent='Reference values staged, not active. Unmatched rows stay blank.';
             reset();
         };
@@ -529,10 +474,10 @@
                     if(wanted.length!==Object.values(instrumentInputs).filter(x=>x.confirmed).length)
                         throw Error('One or more approved instrument rows do not match all Word uses, dimensions and material. Keep them reference-only or resolve the evidence.');
                 }
-                state.reviewed=result.entries;
+                state.reviewed=result.entries;state.reviewedCsv=result.csv;
                 preview.textContent=(result.entries?Object.keys(result.entries).length:0)+' rows ready to apply; '+
                     result.omitted+' incomplete rows stay out of the lookup. '+(kind==='instrument'?'Reference-only rows never export.':'');
-                use.disabled=!result.entries;
+                use.disabled=saveReviewed.disabled=!result.entries;
             }catch(error){preview.textContent=error.message;}
         };
         use.onclick=()=>{
@@ -540,8 +485,13 @@
             const reviewed=state.reviewed;
             activate(reviewed);
         };
-        controls.append(pagePrev,pageNext,validate,use);
-        panel.append(caption,header,...(kind==='nominal'?[pairLabel,keepPairs]:[]),...(kind!=='instrument'?[workbookBox]:[]),saved,status,review,controls,preview);
+        saveReviewed.onclick=()=>{
+            if(source!==word||state.scope!==scope()||!state.reviewed||!state.reviewedCsv)return;
+            try{localStorage.setItem(config.store,JSON.stringify({schema:'caps-approved-master/v2',csv:state.reviewedCsv}));}catch{preview.textContent='Unable to save. You can still apply for this file.';return;}
+            activate(state.reviewed);
+        };
+        controls.append(pagePrev,pageNext,validate,use,saveReviewed);
+        panel.append(caption,header,...(kind==='nominal'?[pairLabel,keepPairs]:[]),saved,status,review,controls,preview);
         if(panel.open)show();
         return {panel,setRefs};
     }
@@ -563,14 +513,22 @@
         const off=make('button','Turn off for this Word file');
         for(const b of [apply,use,off])b.type='button';
         const status=make('p');status.setAttribute('role','status');
-        const preview=make('div');let candidate=null,saved=null,nonce=0;
+        const preview=make('div');let candidate=null,saved=null,nonce=0,legacySaved=false;
         const visible=rows=>config.filterFamily&&mescFamily!=='all'?rows.filter(([,e])=>e.family===mescFamily):rows;
         const classRows=entries=>Object.entries(entries).filter(([,e])=>e.classId===String(source.classIdentity?.classId)&&
             e.revision===source.classIdentity?.classRevision);
         try{
             const raw=localStorage.getItem(config.store);
-            if(raw)saved=config.parse(raw);
-        }catch{status.textContent='The saved lookup could not be read. Import a valid replacement CSV.';}
+            if(raw){
+                legacySaved=raw.trimStart()[0]!=='{';
+                if(legacySaved)saved=config.parse(raw,{restoreLegacy:true});
+                else{
+                    const stored=JSON.parse(raw);
+                    if(stored.schema!=='caps-approved-master/v2'||typeof stored.csv!=='string')throw Error('Unrecognized saved lookup.');
+                    saved=config.parse(stored.csv);
+                }
+            }
+        }catch(error){status.textContent='The saved lookup needs review and was not activated. '+error.message;}
         apply.disabled=true;use.disabled=!saved||!classRows(saved).length||!!policy[config.policyKey];off.disabled=!policy[config.policyKey];
         if(config.filterFamily&&(policy[config.policyKey]||saved)){
             const listed=visible(Object.entries(policy[config.policyKey]??Object.fromEntries(classRows(saved))));
@@ -581,6 +539,7 @@
         if(!status.textContent)status.textContent=policy[config.policyKey]?
             Object.keys(policy[config.policyKey]).length+' master rows active for this class/revision.':
             saved?classRows(saved).length+' saved rows for this class/revision; not active.':'No master CSV active.';
+        if(legacySaved)status.append(' Legacy lookup values without approved production provenance stay inactive. Re-enter them from an independent source.');
         const change=(entries)=>{
             policy[config.policyKey]=entries?Object.fromEntries(classRows(entries)):null;
             renderMescFirst();
@@ -599,7 +558,7 @@
                 if(token!==nonce||!host.contains(input))return;
                 const scoped=classRows(entries);
                 candidate={csv,entries};apply.disabled=!scoped.length;hint.disabled=!scoped.length;
-                status.textContent=Object.keys(entries).length+' valid rows; '+scoped.length+' for this class/revision. Preview only. Saving replaces the previous browser master.';
+                status.textContent=Object.keys(entries).length+' valid rows; '+scoped.length+' for this class/revision. Preview only. Save only independently approved input; never use an output benchmark. Saving replaces the previous browser master.';
                 const displayed=visible(scoped);
                 if(displayed.length){
                     const table=make('table'),head=make('tr');
@@ -615,7 +574,7 @@
         };
         apply.onclick=()=>{
             if(!candidate||!classRows(candidate.entries).length)return;
-            try{localStorage.setItem(config.store,candidate.csv);}
+            try{localStorage.setItem(config.store,JSON.stringify({schema:'caps-approved-master/v2',csv:candidate.csv}));}
             catch{status.textContent='Unable to save the master in this browser. The active lookup was not changed.';return;}
             change(candidate.entries);
         };
@@ -781,6 +740,47 @@
         };
         updateRevisions();render();
     }
+    let mescBenchmark=null, mescBenchmarkEpoch=0;
+    function benchmarkMescRun(view){
+        const {source:word,family,result}=view;
+        if(!mescBenchmark||mescBenchmark.word!==word)return;
+        const {classId,classRevision:revision}=word.classIdentity??{};
+        if(!classId)return;
+        const acceptedByFamily=family==='all'?Object.fromEntries(result.entries.map(e=>[e.family,[]])):{[family]:result.accepted};
+        if(family==='all')result.accepted.forEach((row,i)=>acceptedByFamily[result.exports[i].family].push(row));
+        return Object.fromEntries(Object.entries(acceptedByFamily).map(([name,accepted])=>[name,
+            CapsFamilyVerify.compare({family:name,classId,revision,accepted},mescBenchmark.book)]));
+    }
+    function renderMescBenchmark(parent,view){
+        const details=make('details');details.open=mescBenchmark?.word===view.source;
+        details.append(make('summary','Compare CAPS benchmark (read-only)'),
+            make('p','The Word revision controls the CSV. This workbook is only compared with the rows already ready to export.'));
+        const label=make('label','CAPS benchmark workbook '),input=make('input'),status=make('p');
+        input.type='file';input.accept='.xlsx';input.setAttribute('aria-label','MESC CAPS benchmark workbook');status.setAttribute('role','status');
+        label.append(input);details.append(label,status);parent.append(details);
+        input.onchange=async()=>{
+            const file=input.files?.[0], token=++mescBenchmarkEpoch;if(!file)return;
+            status.textContent='Reading benchmark. Export inputs unchanged.';
+            try{const book=await CapsFamilyVerify.read(file);
+                if(token!==mescBenchmarkEpoch||view.source!==source)return;
+                mescBenchmark={book,word:source,label:file.name};paintMescFirst();
+            }catch(error){if(token===mescBenchmarkEpoch&&input.isConnected)status.textContent=error.message;}
+        };
+        const checks=benchmarkMescRun(view);if(!checks)return;
+        const clear=make('button','Clear benchmark');clear.type='button';clear.onclick=()=>{++mescBenchmarkEpoch;mescBenchmark=null;paintMescFirst();};
+        status.textContent=mescBenchmark.label+' · comparison only';details.append(clear);
+        for(const [family,check] of Object.entries(checks)){
+            if(!check.matched&&!check.conflicts.length&&!check.missing.length&&!check.extra.length)continue;
+            details.append(make('p',CapsFamily.families[family].title+': '+check.matched+' matched row identities · '+
+                check.conflicts.length+' conflicts · '+check.missing.length+' benchmark-only · '+check.extra.length+' output-only.'));
+            for(const [rev,count] of Object.entries(check.revisionDifferences))
+                details.append(make('p','Benchmark Rev '+rev+' differs from Word for '+count+' rows; ignored for field comparison.'));
+            for(const conflict of check.conflicts.slice(0,10)){
+                const cols=(conflict.differences??[]).map(d=>d.field).filter(Boolean).join(', ');
+                details.append(make('p',(conflict.reason??'Field conflict')+(cols?' · '+cols:'')+' · '+conflict.key));
+            }
+        }
+    }
     function paintMescFirst(){
         const status=el('mesc-first-status'), host=el('mesc-first-results'), csv=el('mesc-first-export'), audit=el('mesc-first-audit');
         const more=el('mesc-first-more'), view=mescView;
@@ -798,6 +798,7 @@
             status.textContent=source&&mescFamily==='all'?'Review all families to check the current selections together.':
                 'Load and convert Word in Step 1 to read its MESC tables.';return;
         }
+        renderMescBenchmark(host,view);
         if(view.family==='all'){paintMescBatch(view,host,status,more);return;}
         const {result,family}=view;
         if(!result.supported){status.textContent='This family needs a different MESC table layout. Use the existing family converter for now.';return;}
@@ -1925,7 +1926,7 @@
         function put(field,key,value,evidence,manual=false){
             if(manual)profile.touched[evidenceKey(field,key)]=true;
             if(field==='short')profile.short=value;else profile[field][key]=value;
-            if(evidence)profile.evidence[evidenceKey(field,key)]=evidence;else delete profile.evidence[evidenceKey(field,key)];
+            if(evidence||manual&&value)profile.evidence[evidenceKey(field,key)]=evidence??{sourceType:'approved-input',reference:'User-entered in this Word file'};else delete profile.evidence[evidenceKey(field,key)];
         }
         function input(parent,label,value,edit){
             const wrap=make('label',label+' '), el=make('input');el.type='text';el.maxLength=12;el.value=value??'';
@@ -1944,17 +1945,13 @@
             const word=source, dlg=make('dialog'), title=make('h3','Review boltset choices');
             dlg.style.cssText='width:min(720px,92vw);max-height:85vh;overflow:auto;padding:1rem';
             title.id='caps-bolt-choice-title';title.tabIndex=-1;dlg.setAttribute('aria-labelledby',title.id);
-            const owner=make('input'),book=make('input'),refScope=make('select'),checks=make('div'),notice=make('p');
-            notice.setAttribute('role','status');
-            for(const [file,accept,label] of [[owner,'.csv','Owner nominal length CSV'],[book,'.xlsx','Comparison CAPS workbook']]){
-                file.type='file';file.accept=accept;file.setAttribute('aria-label',label);
-            }
-            const scopeLabel=make('label','Comparison workbook class and revision ');
-            refScope.setAttribute('aria-label','Comparison workbook class and revision');scopeLabel.append(refScope);
+            const owner=make('input'),checks=make('div'),notice=make('p');
+            notice.setAttribute('role','status');owner.type='file';owner.accept='.csv,text/csv';
+            owner.setAttribute('aria-label','Owner nominal length CSV');
             const close=make('button','Cancel'),apply=make('button','Apply choices to this Word file');
             close.type=apply.type='button';close.onclick=()=>dlg.close();
-            let loaded=null,pairs=nominalPairReference?.values??{},ownerName=nominalPairReference?.label??'owner CSV';
-            let epoch=0, ownerEpoch=0, controls=[], codeInput={}, pendingOwner=false, pendingBook=false, codeNotes={};
+            let pairs=nominalPairReference?.values??{},ownerName=nominalPairReference?.label??'owner CSV';
+            let ownerEpoch=0, controls=[], codeInput={}, pendingOwner=false;
             const labels={flange:'Flange joint CAPS code',spacer:'Blind/spacer CAPS code'};
             const sizeCount=new Map();
             for(const r of physical.variants)sizeCount.set(r.mm,(sizeCount.get(r.mm)??0)+1);
@@ -1964,44 +1961,21 @@
                 wrap.append(node);parent.append(wrap);
             }
             function draw(){
-                const priorCodes=Object.fromEntries(Object.entries(codeInput).filter(([g])=>!codeNotes[g]).map(([g,el])=>[g,el.value]));
+                const priorCodes=Object.fromEntries(Object.entries(codeInput).map(([g,el])=>[g,el.value]));
                 const priorChoices=new Map(controls.map(c=>[c.mm,{type:c.select.value,manual:c.manual.value}]));
-                checks.replaceChildren();controls=[];codeInput={};codeNotes={};
-                const [cls, rev]=refScope.value?JSON.parse(refScope.value):['',''];
-                const e=CapsFamilyVerify.compactBoltReview(physical,loaded,cls,rev,source.classRating?.rating);
-                if(loaded)checks.append(make('p',e.matched+' / '+physical.variants.length+' Word occurrences match workbook assembly, DN, MESC and physical bolt values. Workbook entries are evidence only; no Word fields are replaced.'));
+                checks.replaceChildren();controls=[];codeInput={};
                 const section=make('fieldset');section.append(make('legend','Variant codes (column H)'));
                 for(const group of ['flange','spacer']){
-                    const el=make('input');el.maxLength=12;el.value=priorCodes[group]??profile.codes[group]??'';codeInput[group]=el;el.oninput=()=>delete codeNotes[group];
+                    const el=make('input');el.maxLength=12;el.value=priorCodes[group]??profile.codes[group]??'';codeInput[group]=el;
                     field(section,labels[group],el);
-                    const options=[...e.groups[group]];
-                    if(options.length){
-                        const ownScope=cls===id.classId&&rev===id.classRevision;
-                        const eligible=ownScope&&options.length===1&&e.unqualified[group].size===0;
-                        if(eligible){
-                            const rows=e.codeRows.get(JSON.stringify([group,options[0]]))??[];
-                            const pick=make('button','Use '+options[0]+' for '+(group==='flange'?'flange joints':'blinds/spacers'));
-                            pick.type='button';pick.onclick=()=>{
-                                el.value=options[0];
-                                codeNotes[group]='CAPS '+cls+' Rev '+rev+'; '+loaded.sha256.slice(0,12)+'; workbook rows '+rows.slice(0,12).join(', ');
-                            };
-                            section.append(pick);
-                        }else section.append(make('p',options.join(' / ')+' — comparison only (scope or mixed evidence). Enter a separately confirmed code.'));
-                    }
-                    if(e.unqualified[group].size)section.append(make('p',[...e.unqualified[group]].join(' / ')+
-                        ' — comparison only: Word short name or material does not agree.'));
                 }
                 checks.append(section);
-                const useAgreed=make('button','Select owner values without a disagreement');
+                const useAgreed=make('button','Select available owner values');
                 useAgreed.type='button';
-                useAgreed.onclick=()=>{for(const c of controls)if(c.ownerOption&&!c.conflict&&c.select.value==='hold')c.select.value=c.ownerOption;};
+                useAgreed.onclick=()=>{for(const c of controls)if(c.ownerOption&&c.select.value==='hold')c.select.value=c.ownerOption;};
                 checks.append(make('h4','Nominal inch lengths (column Y)'),useAgreed);
-                const disputed=mm=>{
-                    const values=e.lengths.get(mm)??new Map();
-                    return values.size>1||!!pairs[mm]&&[...values.keys()].some(value=>value!==pairs[mm]);
-                };
-                for(const [mm,count] of [...sizeCount].sort((a,b)=>Number(disputed(b[0]))-Number(disputed(a[0]))||a[0]-b[0])){
-                    const sel=make('select'), values=e.lengths.get(mm)??new Map();
+                for(const [mm,count] of [...sizeCount].sort((a,b)=>a[0]-b[0])){
+                    const sel=make('select');
                     const opts=new Map(), manual=make('input');
                     manual.setAttribute('aria-label','Custom inches for '+mm+' mm');manual.maxLength=12;manual.hidden=true;
                     opt(sel,'hold','Leave unresolved');
@@ -2009,35 +1983,20 @@
                     if(existing){opt(sel,'existing','Keep existing: '+existing+' in');opts.set('existing',{value:existing,reference:profile.evidence?.[evidenceKey('lengths',mm)]?.reference??'Existing Word-file profile'});}
                     const ownerValue=pairs[mm];
                     if(ownerValue){opt(sel,'owner','Owner table: '+ownerValue+' in');opts.set('owner',{value:ownerValue,reference:'Owner nominal length CSV: '+ownerName});}
-                    for(const [inch,rows] of values){
-                        const key='book:'+inch;
-                        opt(sel,key,'CAPS '+cls+' Rev '+rev+': '+inch+' in ('+rows.length+' witness'+(rows.length===1?'':'es')+' / '+count+' uses)');
-                        opts.set(key,{value:inch,reference:'Comparison workbook '+cls+' Rev '+rev+'; '+loaded.sha256.slice(0,12)+'; rows '+rows.slice(0,12).join(', ')});
-                    }
-                    const conflict=disputed(mm);
                     opt(sel,'manual','Enter a value…');
-                    const prior=priorChoices.get(mm);sel.value=prior?.type==='manual'?'manual':prior?.type==='hold'?'hold':existing?'existing':'hold';
+                    const prior=priorChoices.get(mm);sel.value=prior&&([...sel.options].some(o=>o.value===prior.type))?prior.type:existing?'existing':'hold';
                     if(prior?.type==='manual'){manual.value=prior.manual;manual.hidden=false;}
                     sel.onchange=()=>{manual.hidden=sel.value!=='manual';};
-                    const row=make('div');field(row,mm+' mm'+(conflict?' · values disagree':'')+' ('+count+' uses)',sel);
-                    if(conflict){
-                        const hint=make('small',[
-                            ownerValue?'Owner table: '+ownerValue+' in':'',
-                            values.size?'CAPS '+cls+' Rev '+rev+': '+[...values.keys()].join(' / ')+' in':''
-                        ].filter(Boolean).join(' · '));
-                        hint.style.display='block';row.append(hint);
-                    }
+                    const row=make('div');field(row,mm+' mm ('+count+' uses)',sel);
                     row.append(manual);
-                    checks.append(row);controls.push({mm,select:sel,opts,manual,ownerOption:ownerValue?'owner':null,conflict});
+                    checks.append(row);controls.push({mm,select:sel,opts,manual,ownerOption:ownerValue?'owner':null});
                 }
             }
             field(dlg.appendChild(make('div')),'Owner nominal length CSV',owner);
-            field(dlg.appendChild(make('div')),'Comparison CAPS workbook (optional)',book);
             dlg.prepend(title,make('p','Word '+id.classId+' Rev '+id.classRevision+'. Keep the original short name, grade, metric dimensions and separate assembly labels. Nothing changes until Apply.'));
             const footer=make('footer');footer.style.cssText='position:sticky;bottom:-1rem;background:Canvas;color:CanvasText;padding:.35rem 0;border-top:1px solid GrayText';
             footer.append(notice,close,document.createTextNode(' '),apply);
-            dlg.append(scopeLabel,checks,footer);
-            refScope.onchange=draw;
+            dlg.append(checks,footer);
             owner.onchange=async()=>{
                 const token=++ownerEpoch, f=owner.files[0];if(!f)return;
                 pendingOwner=true;apply.disabled=true;
@@ -2046,23 +2005,10 @@
                     if(token!==ownerEpoch||!dlg.open)return;
                     pairs=next;ownerName=f.name;notice.textContent='Owner table loaded for review.';draw();
                 }catch(err){if(token===ownerEpoch&&dlg.open)notice.textContent=err.message;}
-                finally{if(token===ownerEpoch&&dlg.open){pendingOwner=false;apply.disabled=pendingBook;}}
-            };
-            book.onchange=async()=>{
-                const token=++epoch, f=book.files[0];if(!f)return;
-                pendingBook=true;apply.disabled=true;
-                try{
-                    const next=await CapsFamilyVerify.read(f);
-                    if(token!==epoch||!dlg.open)return;
-                    loaded=next;refScope.replaceChildren();opt(refScope,'','Choose comparison scope');
-                    const scopes=new Set(next.rows.map(r=>JSON.stringify([String(r.cells[0]).trim(),String(r.cells[5]).trim()])));
-                    for(const value of scopes){const [cls,rev]=JSON.parse(value);if(cls&&rev)opt(refScope,value,cls+' Rev '+rev+(cls===id.classId?'':' (different class)'));}
-                    notice.textContent='Comparison loaded. Choose its internal class and revision.';draw();
-                }catch(err){if(token===epoch&&dlg.open)notice.textContent=err.message;}
-                finally{if(token===epoch&&dlg.open){pendingBook=false;apply.disabled=pendingOwner;}}
+                finally{if(token===ownerEpoch&&dlg.open){pendingOwner=false;apply.disabled=false;}}
             };
             apply.onclick=()=>{
-                if(pendingOwner||pendingBook)return;
+                if(pendingOwner)return;
                 if(source!==word||!box.isConnected||selected.compactBolt!==profile)return dlg.close();
                 const def=physical.definitions.length===1?physical.definitions[0]:null;
                 const codes=Object.fromEntries(Object.entries(codeInput).map(([g,el])=>[g,el.value.trim()]));
@@ -2077,10 +2023,10 @@
                     next.push([c.mm,chosen]);
                 }
                 selected.studboltCode=def.code; delete profile.short;
-                for(const [group,code] of Object.entries(codes))put('codes',group,code,{reference:codeNotes[group]?'User confirmed; '+codeNotes[group]:'User-entered code confirmed in Word-file review'},true);
+                for(const [group,code] of Object.entries(codes))put('codes',group,code,{sourceType:'approved-input',reference:'User-entered code confirmed in Word-file review'},true);
                 profile.reviewHolds={};profile.reviewChoices={};
                 for(const [mm,chosen] of next){
-                    put('lengths',mm,chosen?.value??'',chosen?{reference:chosen.reference}:null,true);
+                    put('lengths',mm,chosen?.value??'',chosen?{sourceType:'approved-input',reference:chosen.reference}:null,true);
                     if(!chosen)profile.reviewHolds[mm]=true;else profile.reviewChoices[mm]=true;
                 }
                 profile.consolidate=false;
@@ -2107,54 +2053,20 @@
             l.append(sel);labels.append(l);
         }
         if(profile.consolidate)box.append(labels);
-        const smart=make('details');smart.append(make('summary','Smart Fill'));
-        const upload=make('input'),uploadLabel=make('label','Load CAPS workbook for suggestions ');
-        upload.type='file';upload.accept='.xlsx';upload.onchange=async()=>{if(await loadReference(upload.files[0],status)&&upload.isConnected&&source)renderEditor();};
-        uploadLabel.append(upload);smart.append(uploadLabel);
-        const detail=make('div'), select=make('select'), lookup=make('label','Workbook class for Smart Fill ');
-        lookup.append(select);
-        if(reference){
-            smart.open=true;
-            const candidates=[...new Set(reference.rows.filter(r=>String(r.cells[5]).trim()===id.classRevision).map(r=>String(r.cells[0]).trim()).filter(Boolean))];
-            opt(select,'','Choose the matching workbook class');
-            for(const name of candidates)opt(select,name,name===id.classId?name:name+' (reference only)');
-            select.value=selected.smartClass??(candidates.includes(id.classId)?id.classId:'');
-            select.onchange=()=>{selected.smartClass=select.value;renderSuggestions();};smart.append(lookup,detail);
-            renderSuggestions();
-        }else smart.append(make('p','Suggestions are not applied until you approve them.'));
-        function renderSuggestions(){
-            detail.replaceChildren();
-            if(!select.value)return;
-            const snapshot=reference, cls=select.value;
-            const {proposals,holds}=CapsFamilyVerify.boltSuggestions(physical,snapshot,cls,id.classRevision,source.classRating?.rating,id.classId);
-            const list=make('details'), items=make('ul');
-            const blank=x=>!String(get(x.field,x.key)??'').trim()&&!profile.touched[evidenceKey(x.field,x.key)];
-            list.append(make('summary',proposals.length+' supported suggestions · '+proposals.filter(blank).length+' blank fields to fill · '+holds.length+' unresolved'));
-            for(const x of proposals)items.append(make('li',x.label+' → '+x.value+' (CAPS row'+(x.rows.length===1?' ':'s ')+x.rows.join(', ')+')'+
-                (blank(x)?'':' · existing value preserved')));
-            for(const h of holds)items.append(make('li',h));list.append(items);
-            const apply=make('button','Apply non-conflicting suggestions');apply.type='button';apply.disabled=!proposals.some(blank);
-            apply.onclick=()=>{
-                if(reference!==snapshot||select.value!==cls||source?.classIdentity?.classId!==cls)return;
-                for(const x of proposals.filter(blank))put(x.field,x.key,x.value,{workbookSha:snapshot.sha256,workbookClass:cls,rows:x.rows,value:x.value});
-                invalidate();renderEditor();
-            };
-            detail.append(list,apply);
-        }
-        box.append(smart);
         const save=make('button','Save approved boltset profile'), restore=make('button','Reuse saved boltset profile');
         save.type=restore.type='button';
         save.onclick=()=>{
             try{
-                const approved={short:profile.short,codes:profile.codes,lengths:profile.lengths,labels:profile.labels,evidence:profile.evidence,reviewHolds:profile.reviewHolds,reviewChoices:profile.reviewChoices};
+                const approved={authorityVersion:2,short:profile.short,codes:profile.codes,lengths:profile.lengths,labels:profile.labels,evidence:profile.evidence,reviewHolds:profile.reviewHolds,reviewChoices:profile.reviewChoices};
                 localStorage.setItem(savedKey,JSON.stringify(approved));restore.disabled=false;status.textContent='Saved for this exact Word document and revision.';
             }catch{status.textContent='Could not save this profile on this browser.';}
         };
         try{restore.disabled=!localStorage.getItem(savedKey);}catch{restore.disabled=true;}
         restore.onclick=()=>{
             try{
-                const saved=JSON.parse(localStorage.getItem(savedKey)||'null');
-                if(!saved)return;
+                const raw=JSON.parse(localStorage.getItem(savedKey)||'null');
+                if(!raw)return;
+                const saved=CapsFamily.savedCompactProfile(raw);
                 if(saved.reviewHolds&&!profile.reviewHolds)profile.reviewHolds=Object.fromEntries(Object.entries(saved.reviewHolds)
                     .filter(([mm,hold])=>/^[1-9]\d{0,4}$/.test(mm)&&hold===true&&!profile.lengths[mm]&&!profile.touched[evidenceKey('lengths',mm)]));
                 if(saved.reviewChoices&&!profile.reviewChoices)profile.reviewChoices=Object.fromEntries(Object.entries(saved.reviewChoices)
@@ -2163,10 +2075,10 @@
                     for(const [key,value] of Object.entries(items??{}))
                         {
                             const evidence=saved.evidence?.[evidenceKey(field,key)];
-                            if(evidence?.workbookSha&&evidence.workbookClass!==id.classId)continue;
                             if(typeof value==='string'&&value&&!get(field,key)&&!profile.touched[evidenceKey(field,key)])put(field,key,value,evidence);
                         }
                 invalidate();renderEditor();
+                if(saved.quarantined){const alert=make('p',saved.quarantined+' legacy bolt values need an independent source before reuse.');alert.setAttribute('role','status');document.querySelector('[data-resolve="bolt-profile"]')?.append(alert);}
             }catch{status.textContent='Could not read the saved profile.';}
         };
         box.append(save,restore,status);parent.append(box);
