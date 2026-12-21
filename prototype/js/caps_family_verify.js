@@ -257,5 +257,52 @@ const CapsFamilyVerify = (() => {
             });
         });
     }
-    return {read,compare,boltSuggestions,reducingInchReview};
+    // Identifiers are a starting point; both ends and the full Word
+    // specification must agree before this review shows workbook wall values.
+    function reducingPairReview(accepted,reference,scope){
+        const classId=norm(scope.classId), wordRevision=norm(scope.wordRevision), revision=norm(scope.revision||wordRevision);
+        const historical=!!revision&&revision!==wordRevision;
+        const referenceRows=new Map(), seen=new Set(), rows=[];
+        let eligible=0;
+        for(const record of reference?.rows??[]){
+            const c=record.cells;
+            if(!classId||!revision||!valid('reducing',c)||norm(c[11])!=='RF'||norm(c[0])!==classId||norm(c[5])!==revision)continue;
+            const k=key('reducing',c);
+            if(!referenceRows.has(k))referenceRows.set(k,[]);
+            referenceRows.get(k).push(record);eligible++;
+        }
+        const columns=[16,17,18,19];
+        for(const row of accepted??[]){
+            const c=row.cells;
+            if(!valid('reducing',c)||norm(c[5])!==wordRevision)continue;
+            const k=key('reducing',c);
+            const candidates=referenceRows.get(k)??[], hit=candidates.length===1?candidates[0]:null;
+            if(candidates.length)seen.add(k);
+            const usingSpecification=hit&&[4,9,28].every(i=>norm(c[i])&&norm(c[i])===norm(hit.cells[i]));
+            const ref=usingSpecification?columns.map(i=>norm(hit.cells[i])):null;
+            const word=columns.map(i=>norm(c[i]));
+            const ends=[0,2].map((start,i)=>{
+                const a=word.slice(start,start+2),b=ref?.slice(start,start+2)??null;
+                const mode=a[0]?decimalWall(a[0])?'metric wall':'schedule':'missing';
+                // Do not read a plain workbook number as mm merely because the
+                // Word side is decimal. Likewise, never substitute a schedule
+                // for a reported wall thickness.
+                const comparison=!b?'Not matched':!a[0]?'Word field missing':!b[0]?'Workbook field missing':
+                    decimalWall(a[0])!==decimalWall(b[0])?'Different wall type':
+                    a.every((v,j)=>v===b[j]||mode==='metric wall'&&v&&b[j]&&Number(v)===Number(b[j]))?'Match':'Different';
+                return {end:i?'Branch':'Run',mode,word:a,workbook:b,state:comparison,
+                    catalogueEligible:!historical&&comparison==='Match',
+                    source:[16+start,17+start].flatMap(j=>row.fields?.filter(f=>f.index===j).flatMap(f=>f.sources??[])??[])};
+            });
+            rows.push({component:norm(c[6]),description:norm(c[9]),mesc:norm(c[26]),run:norm(c[12]),branch:norm(c[14]),
+                rating:norm(c[4]),material:norm(c[28]),referenceRating:norm(hit?.cells[4]),referenceMaterial:norm(hit?.cells[28]),
+                wordAt:row.at,referenceRows:candidates.map(r=>r.number),status:!reference?'No workbook loaded':
+                    !candidates.length?'No matching size pair':!hit?'Multiple workbook rows':!usingSpecification?'Specification conflict':
+                    historical?'Historical comparison only':'Qualified identity',ends});
+        }
+        const workbookOnly=[...referenceRows.entries()].filter(([k])=>!seen.has(k)).flatMap(([,rs])=>rs.map(r=>({
+            row:r.number,component:norm(r.cells[6]),mesc:norm(r.cells[26]),run:norm(r.cells[12]),branch:norm(r.cells[14])})));
+        return {rows,eligible,workbookOnly,historical,reviewOnly:true};
+    }
+    return {read,compare,boltSuggestions,reducingInchReview,reducingPairReview};
 })();

@@ -160,3 +160,10 @@ Regression coverage: Eight positive component pairs, ambiguous material scope, m
 ## Reducing Fittings: wall thickness in inches
 
 Use **Review wall thickness in inches** under Reducing Fittings. A decimal dot identifies metric wall thickness, even 20.0; plain 20 is a schedule designation. The existing Word-derived inch value is mm divided by 25.4, rounded to 0.001 in. Optional CAPS comparisons require the same revision and an exact component, material, class selection, MESC and size match; they never unhold rows. The original workbook inch value stays visible even when a comparison note is edited. Download the separate comparison to retain the review; the CAPS CSV and export settings do not consume it.
+
+## MESC-61: Reducing fitting size-pair reference review
+
+- Match on internal class/revision, reducing component code, MESC, and both ordered DN ends before comparing rating, description, material, and both wall/schedule values.
+- An operator-selected different revision remains historical evidence only, never a qualified lookup or an export input. Word ranges and existing held rows remain unchanged.
+
+- Windows Chrome 159 replayed three original pairs. Same-revision positive: 253 ready identities and 506 ends with no differences. Same-revision class alias: 344 ready identities, 8 held Word codes, 12 unmatched workbook rows and 52 expected decimal conversion differences. Explicit historical revision: 352 identity matches, 52 expected decimal differences, zero qualified lookup values. Exports remained byte-identical in all three cases. Node tests cover both DNs, MESC, mixed revisions, duplicates, description/rating/material and wall token type. No private sources or exports committed.
