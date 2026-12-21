@@ -68,6 +68,7 @@
         '<button type="button" id="mesc-pair-download" disabled>Download size-pair review</button></details></details>'+
         '<div class="mesc-preview-controls"><label>Find MESC or DN <input id="mesc-first-query" type="search"></label>'+
         '<button type="button" id="mesc-first-setup">Review source and definition tables</button>'+
+        '<button type="button" id="mesc-bolt-review" aria-haspopup="dialog" hidden>Review boltset choices</button>'+
         '<button type="button" id="mesc-first-batch-run" hidden>Review all families</button></div>'+
         '<div class="mesc-export-bar"><p id="mesc-first-status" role="status"></p><div class="mesc-export-actions">'+
         '<button type="button" id="mesc-first-preview" aria-haspopup="dialog" disabled>Table preview</button>'+
@@ -162,6 +163,11 @@
     el('mesc-first-setup').onclick=()=>{
         if(!source){openPage('source');return;}
         activeFamily=mescFamily;openPage('caps');el('family-heading').focus();
+    };
+    el('mesc-bolt-review').onclick=()=>{
+        reviewFamily('standard',null,'[data-resolve=bolt-choice-review]');
+        const trigger=el('family-editor').querySelector('[data-resolve=bolt-choice-review]');
+        if(trigger){trigger.dataset.returnToMesc='true';trigger.click();}
     };
     const mescRange=el('mesc-first-range'), mescPrecision=el('mesc-first-precision');
     let precisionSource=null;
@@ -742,6 +748,7 @@
         host.replaceChildren();csv.disabled=true;audit.disabled=true;el('mesc-first-preview').disabled=true;more.hidden=true;
         el('mesc-first-batch-run').hidden=mescFamily!=='all';el('mesc-first-batch-run').disabled=!source;
         el('mesc-first-setup').hidden=!source||mescFamily==='all';
+        el('mesc-bolt-review').hidden=!source||!['all','standard'].includes(mescFamily)||!(selections.get('standard')??initial('standard')).compactBolt;
         el('mesc-first-range-option').hidden=!source||!['reducing','all'].includes(mescFamily);
         if(!view||view.source!==source){
             status.textContent=source&&mescFamily==='all'?'Review all families to check the current selections together.':
@@ -1885,9 +1892,149 @@
         input(box,'CAPS short-name override',profile.short,v=>put('short','short',v,null,true));
         input(box,'Flange joint CAPS code',profile.codes.flange,v=>put('codes','flange',v,null,true));
         input(box,'Blind/spacer CAPS code',profile.codes.spacer,v=>put('codes','spacer',v,null,true));
+
+        const openReview=make('button','Review boltset choices…');openReview.type='button';
+        openReview.dataset.resolve='bolt-choice-review';
+        box.append(openReview);
+        openReview.onclick=()=>{
+            const word=source, dlg=make('dialog'), title=make('h3','Review boltset choices');
+            dlg.style.cssText='width:min(720px,92vw);max-height:85vh;overflow:auto;padding:1rem';
+            title.id='caps-bolt-choice-title';title.tabIndex=-1;dlg.setAttribute('aria-labelledby',title.id);
+            const owner=make('input'),book=make('input'),refScope=make('select'),checks=make('div'),notice=make('p');
+            notice.setAttribute('role','status');
+            for(const [file,accept,label] of [[owner,'.csv','Owner nominal length CSV'],[book,'.xlsx','Comparison CAPS workbook']]){
+                file.type='file';file.accept=accept;file.setAttribute('aria-label',label);
+            }
+            const scopeLabel=make('label','Comparison workbook class and revision ');
+            refScope.setAttribute('aria-label','Comparison workbook class and revision');scopeLabel.append(refScope);
+            const close=make('button','Cancel'),apply=make('button','Apply choices to this Word file');
+            close.type=apply.type='button';close.onclick=()=>dlg.close();
+            let loaded=null,pairs=nominalPairReference?.values??{},ownerName=nominalPairReference?.label??'owner CSV';
+            let epoch=0, ownerEpoch=0, controls=[], codeInput={};
+            const labels={flange:'Flange joint CAPS code',spacer:'Blind/spacer CAPS code'};
+            const sizeCount=new Map();
+            for(const r of physical.variants)sizeCount.set(r.mm,(sizeCount.get(r.mm)??0)+1);
+            function field(parent,label,node){
+                const wrap=make('label',label+' ');
+                wrap.style.cssText='display:block;margin:.35rem 0';
+                wrap.append(node);parent.append(wrap);
+            }
+            function draw(){
+                checks.replaceChildren();controls=[];codeInput={};
+                const [cls, rev]=refScope.value?JSON.parse(refScope.value):['',''];
+                const e=CapsFamilyVerify.compactBoltReview(physical,loaded,cls,rev,source.classRating?.rating);
+                if(loaded)checks.append(make('p',e.matched+' / '+physical.variants.length+' Word occurrences match workbook assembly, DN, MESC and physical bolt values. Workbook entries are evidence only; no Word fields are replaced.'));
+                const section=make('fieldset');section.append(make('legend','Variant codes (column H)'));
+                for(const group of ['flange','spacer']){
+                    const el=make('input');el.maxLength=12;el.value=profile.codes[group]??'';codeInput[group]=el;
+                    field(section,labels[group],el);
+                    const options=[...e.groups[group]];
+                    if(options.length) {
+                        const pick=make('button','Use '+options.join(' / ')+' for '+(group==='flange'?'flange joints':'blinds/spacers'));
+                        pick.type='button';pick.disabled=options.length!==1;pick.onclick=()=>{el.value=options[0];};
+                        section.append(pick);
+                    }
+                }
+                checks.append(section);
+                const useAgreed=make('button','Select owner values without a disagreement');
+                useAgreed.type='button';
+                useAgreed.onclick=()=>{for(const c of controls)if(c.ownerOption&&!c.conflict&&c.select.value==='hold')c.select.value=c.ownerOption;};
+                checks.append(make('h4','Nominal inch lengths (column Y)'),useAgreed);
+                const disputed=mm=>{
+                    const values=e.lengths.get(mm)??new Map();
+                    return values.size>1||!!pairs[mm]&&[...values.keys()].some(value=>value!==pairs[mm]);
+                };
+                for(const [mm,count] of [...sizeCount].sort((a,b)=>Number(disputed(b[0]))-Number(disputed(a[0]))||a[0]-b[0])){
+                    const sel=make('select'), values=e.lengths.get(mm)??new Map();
+                    const opts=new Map(), manual=make('input');
+                    manual.setAttribute('aria-label','Custom inches for '+mm+' mm');manual.maxLength=12;manual.hidden=true;
+                    opt(sel,'hold','Leave unresolved');
+                    const existing=profile.lengths[mm];
+                    if(existing){opt(sel,'existing','Keep existing: '+existing+' in');opts.set('existing',{value:existing,reference:profile.evidence?.[evidenceKey('lengths',mm)]?.reference??'Existing Word-file profile'});}
+                    const ownerValue=pairs[mm];
+                    if(ownerValue){opt(sel,'owner','Owner table: '+ownerValue+' in');opts.set('owner',{value:ownerValue,reference:'Owner nominal length CSV: '+ownerName});}
+                    for(const [inch,rows] of values){
+                        const key='book:'+inch;
+                        opt(sel,key,'CAPS '+cls+' Rev '+rev+': '+inch+' in');
+                        opts.set(key,{value:inch,reference:'Comparison workbook '+cls+' Rev '+rev+'; '+loaded.sha256.slice(0,12)+'; rows '+rows.slice(0,12).join(', ')});
+                    }
+                    const conflict=disputed(mm);
+                    opt(sel,'manual','Enter a value…');sel.value=existing?'existing':'hold';
+                    sel.onchange=()=>{manual.hidden=sel.value!=='manual';};
+                    const row=make('div');field(row,mm+' mm'+(conflict?' · values disagree':'')+' ('+count+' uses)',sel);
+                    if(conflict){
+                        const hint=make('small',[
+                            ownerValue?'Owner table: '+ownerValue+' in':'',
+                            values.size?'CAPS '+cls+' Rev '+rev+': '+[...values.keys()].join(' / ')+' in':''
+                        ].filter(Boolean).join(' · '));
+                        hint.style.display='block';row.append(hint);
+                    }
+                    row.append(manual);
+                    checks.append(row);controls.push({mm,select:sel,opts,manual,ownerOption:ownerValue?'owner':null,conflict});
+                }
+            }
+            field(dlg.appendChild(make('div')),'Owner nominal length CSV',owner);
+            field(dlg.appendChild(make('div')),'Comparison CAPS workbook (optional)',book);
+            dlg.prepend(title,make('p','Word '+id.classId+' Rev '+id.classRevision+'. Keep the original short name, grade, metric dimensions and separate assembly labels. Nothing changes until Apply.'));
+            const footer=make('footer');footer.style.cssText='position:sticky;bottom:-1rem;background:Canvas;color:CanvasText;padding:.35rem 0;border-top:1px solid GrayText';
+            footer.append(notice,close,document.createTextNode(' '),apply);
+            dlg.append(scopeLabel,checks,footer);
+            refScope.onchange=draw;
+            owner.onchange=async()=>{
+                const token=++ownerEpoch, f=owner.files[0];if(!f)return;
+                try{if(f.size>1500000)throw Error('Choose a CSV below 1.5 MB.');
+                    const next=CapsFamily.parseNominalReferencePairs(await f.text());
+                    if(token!==ownerEpoch||!dlg.open)return;
+                    pairs=next;ownerName=f.name;notice.textContent='Owner table loaded for review.';draw();
+                }catch(err){if(token===ownerEpoch&&dlg.open)notice.textContent=err.message;}
+            };
+            book.onchange=async()=>{
+                const token=++epoch, f=book.files[0];if(!f)return;
+                apply.disabled=true;
+                try{
+                    const next=await CapsFamilyVerify.read(f);
+                    if(token!==epoch||!dlg.open)return;
+                    loaded=next;refScope.replaceChildren();opt(refScope,'','Choose comparison scope');
+                    const scopes=new Set(next.rows.map(r=>JSON.stringify([String(r.cells[0]).trim(),String(r.cells[5]).trim()])));
+                    for(const value of scopes){const [cls,rev]=JSON.parse(value);if(cls&&rev)opt(refScope,value,cls+' Rev '+rev+(cls===id.classId?'':' (different class)'));}
+                    notice.textContent='Comparison loaded. Choose its internal class and revision.';draw();
+                }catch(err){if(token===epoch&&dlg.open)notice.textContent=err.message;}
+                finally{if(token===epoch&&dlg.open)apply.disabled=false;}
+            };
+            apply.onclick=()=>{
+                if(source!==word||!box.isConnected||selected.compactBolt!==profile)return dlg.close();
+                const def=physical.definitions.length===1?physical.definitions[0]:null;
+                const codes=Object.fromEntries(Object.entries(codeInput).map(([g,el])=>[g,el.value.trim()]));
+                if(!def||Object.values(codes).some(v=>!/^[A-Z0-9]{2,12}$/.test(v))||codes.flange===codes.spacer){
+                    notice.textContent='Use a unique Word studbolt definition and two distinct CAPS variant codes.';return;
+                }
+                const next=[];
+                for(const c of controls){
+                    if(c.select.value==='hold'){next.push([c.mm,null]);continue;}
+                    const chosen=c.select.value==='manual'?{value:CapsFamily.boltInch(c.manual.value),reference:'User-entered value in Word-file review'}:c.opts.get(c.select.value);
+                    if(!chosen?.value){notice.textContent='Enter a valid inch value for '+c.mm+' mm.';return;}
+                    next.push([c.mm,chosen]);
+                }
+                selected.studboltCode=def.code; delete profile.short;
+                for(const [group,code] of Object.entries(codes))put('codes',group,code,{reference:'User confirmed in Word-file review'},true);
+                profile.reviewHolds={};profile.reviewChoices={};
+                for(const [mm,chosen] of next){
+                    put('lengths',mm,chosen?.value??'',chosen?{reference:chosen.reference}:null,true);
+                    if(!chosen)profile.reviewHolds[mm]=true;else profile.reviewChoices[mm]=true;
+                }
+                profile.consolidate=false;
+                dlg.close();invalidate();renderEditor();
+            };
+            dlg.addEventListener('close',()=>{
+                dlg.remove();
+                if(openReview.dataset.returnToMesc==='true'){openPage('mesc');el('mesc-bolt-review').focus();}
+                else if(openReview.isConnected)openReview.focus();
+            },{once:true});
+            document.body.append(dlg);draw();dlg.showModal();title.focus({preventScroll:true});
+        };
         const missing=[...new Set(physical.variants.filter(v=>v.missingLength).map(v=>v.mm))].sort((a,b)=>a-b);
         const lengths=make('details');lengths.dataset.resolve='bolt-lengths';lengths.append(make('summary','Nominal inch lengths · '+missing.length+' profile fields'));
-        for(const mm of missing)input(lengths,'Nominal inch length for '+mm+' mm',profile.lengths[mm],v=>put('lengths',mm,v,null,true));
+        for(const mm of missing)input(lengths,'Nominal inch length for '+mm+' mm',profile.lengths[mm],v=>{put('lengths',mm,v,null,true);if(v&&profile.reviewHolds)delete profile.reviewHolds[mm];});
         if(missing.length)box.append(lengths);
         const labels=make('details');labels.dataset.resolve='bolt-labels';labels.append(make('summary','Grouped label choices · '+multi.length+' groups'));
         for(const [k,vs] of multi){
@@ -1938,7 +2085,7 @@
         save.type=restore.type='button';
         save.onclick=()=>{
             try{
-                const approved={short:profile.short,codes:profile.codes,lengths:profile.lengths,labels:profile.labels,evidence:profile.evidence};
+                const approved={short:profile.short,codes:profile.codes,lengths:profile.lengths,labels:profile.labels,evidence:profile.evidence,reviewHolds:profile.reviewHolds,reviewChoices:profile.reviewChoices};
                 localStorage.setItem(savedKey,JSON.stringify(approved));restore.disabled=false;status.textContent='Saved for this exact Word document and revision.';
             }catch{status.textContent='Could not save this profile on this browser.';}
         };
@@ -1947,6 +2094,10 @@
             try{
                 const saved=JSON.parse(localStorage.getItem(savedKey)||'null');
                 if(!saved)return;
+                if(saved.reviewHolds&&!profile.reviewHolds)profile.reviewHolds=Object.fromEntries(Object.entries(saved.reviewHolds)
+                    .filter(([mm,hold])=>/^[1-9]\d{0,4}$/.test(mm)&&hold===true&&!profile.lengths[mm]&&!profile.touched[evidenceKey('lengths',mm)]));
+                if(saved.reviewChoices&&!profile.reviewChoices)profile.reviewChoices=Object.fromEntries(Object.entries(saved.reviewChoices)
+                    .filter(([mm,chosen])=>/^[1-9]\d{0,4}$/.test(mm)&&chosen===true&&!profile.lengths[mm]&&!profile.touched[evidenceKey('lengths',mm)]&&CapsFamily.boltInch(saved.lengths?.[mm])));
                 for(const [field,items] of Object.entries({short:{short:saved.short},codes:saved.codes,lengths:saved.lengths,labels:saved.labels}))
                     for(const [key,value] of Object.entries(items??{}))
                         {

@@ -295,6 +295,34 @@ const CapsFamilyVerify = (() => {
         }
         return {proposals,holds};
     }
+
+    // Comparison only: matched evidence is never an active lookup.
+    function compactBoltReview(physical,reference,classId,revision,rating){
+        const key=(title,k)=>JSON.stringify([norm(title).toLowerCase(),k]);
+        const pool=new Map(),groups={flange:new Set(),spacer:new Set()},lengths=new Map();
+        for(const r of reference?.rows??[]){
+            const c=r.cells.map(norm),group=CapsFamily.compactBoltGroup(c[10]),dia=CapsFamily.boltInch(c[22]);
+            if(c[0]!==classId||c[5]!==revision||c[4]!==String(rating)||!group||!dia||c[11]!=='OT'||
+                !/^Studbolt with nuts$/i.test(c[9])||![20,23,25].every(i=>/^[1-9]\d{0,4}$/.test(c[i]))||!/^\d{10}$/.test(c[26]))continue;
+            const k=key(c[10],CapsFamily.compactKey(group,c[20],c[25],dia,c[23],c[26]));
+            pool.set(k,[...(pool.get(k)??[]),{c,number:r.number}]);
+        }
+        let matched=0;
+        for(const v of physical.variants){
+            const hits=pool.get(key(v.title,v.key))??[];
+            if(hits.length!==1)continue;
+            matched++;
+            const {c,number}=hits[0];
+            if(/^[A-Z0-9]{2,12}$/.test(c[7]))groups[v.group].add(c[7]);
+            const inch=CapsFamily.boltInch(c[24]);
+            if(inch){
+                if(!lengths.has(v.mm))lengths.set(v.mm,new Map());
+                const values=lengths.get(v.mm);
+                values.set(inch,[...(values.get(inch)??[]),number]);
+            }
+        }
+        return {matched,groups,lengths};
+    }
     // Metric wall review is a comparison, not a source or export input.
     // A decimal point in Word means mm even when its fractional part is zero.
     const decimalWall=v=>/^(?:0|[1-9]\d{0,3})\.\d{1,6}$/.test(v)&&Number(v)>0;
@@ -393,5 +421,5 @@ const CapsFamilyVerify = (() => {
             row:r.number,component:norm(r.cells[6]),mesc:norm(r.cells[26]),run:norm(r.cells[12]),branch:norm(r.cells[14])})));
         return {rows,eligible,workbookOnly,materialHolds,historical,referenceOnly,reviewOnly:true};
     }
-    return {read,compare,boltSuggestions,reducingInchReview,reducingPairReview,ordinaryBoltMasterReferences};
+    return {read,compare,boltSuggestions,compactBoltReview,reducingInchReview,reducingPairReview,ordinaryBoltMasterReferences};
 })();

@@ -1546,7 +1546,9 @@ const CapsFamily = (() => {
                     const pipe=val(row,0), count=val(row,1), diameter=compact?boltInch(val(row,2)):val(row,2), mm=val(row,4), mesc=val(row,5);
                     const lengths=compact?boltProfile.lengths:selection.boltLengths;
                     const specified=Object.hasOwn(lengths??{},mm)?lengths[mm]:null;
-                    const nominal=resolveNominal(mm,policy,specified,identity?{classId:identity.classId,revision:identity.classRevision,
+                    const reviewLength=compact&&boltProfile.reviewChoices?.[mm]&&specified;
+                    const scopedNominalPolicy=reviewLength?{...policy,nominalDecisions:{}}:policy;
+                    const nominal=resolveNominal(mm,scopedNominalPolicy,specified,identity?{classId:identity.classId,revision:identity.classRevision,
                         family,title:m.title,pipe,mesc,count,diameter}:null), inch=nominal.value;
                     const at={table:m.number,row:m.start+i+1,column:6,section:m.section,dn:Number(pipe)};
                     const fact=cell(row,5)?.fact;
@@ -1558,6 +1560,7 @@ const CapsFamily = (() => {
                         !/^(?:[1-9]\d*|(?:[1-9]\d*)?[¼½¾⅛⅜⅝⅞])$/.test(diameter)){
                         issue('Pipe NPS or literal inch diameter is not supported by this profile.');continue;
                     }
+                    if(compact&&boltProfile.reviewHolds?.[mm]){issue('Nominal inch length left unresolved in boltset review for '+mm+' mm.');continue;}
                     if(variant?.error){issue(variant.error);continue;}
                     if(variant?.reference&&materialDefs.length!==1){
                         issue('Imported Word studbolt code '+part+' does not identify a unique selected Word definition.');continue;
@@ -1575,11 +1578,14 @@ const CapsFamily = (() => {
                     const direct=[identity.sources.classId,identity.sources.classRevision,materialCell.headingFact,
                         x.row[0].fact,x.row[1].fact,x.row[3].fact,m.titleFact,...[0,1,2,4,5].map(j=>row[j].fact)]
                         .filter(f=>f&&f.raw&&(normalize(f.raw)===f.raw||f===x.row[3].fact));
+                    const reviewedCodeRef=compact?boltProfile.evidence?.[JSON.stringify(['codes',m.group])]?.reference:null;
+                    const reviewedLengthRef=reviewLength?boltProfile.evidence?.[JSON.stringify(['lengths',Number(mm)])]?.reference:null;
+                    const lengthReference=nominal.reference??reviewedLengthRef;
                     const fields=[
                         ...commonFields(cells,identity,materialCell.headingFact,rating,corrosion),
                         field(cells,6,exportPart===part?'Selected Word studbolt short name':'Explicit CAPS short-name override',[x.row[0].fact],exportPart===part?'source':'input'),
                         {...field(cells,7,variant?.reference?'CSV master CAPS variant code':'User-supplied CAPS variant code',[m.titleFact],'input'),
-                            ...(variant?.reference?{reference:variant.reference,importRecord:variant.importRecord,masterKey:variant.masterKey}:{})},
+                            ...(variant?.reference?{reference:variant.reference,importRecord:variant.importRecord,masterKey:variant.masterKey}:reviewedCodeRef?{reference:reviewedCodeRef}:{})},
                         field(cells,9,'Word studbolt description',[x.row[1].fact],'source'),
                         field(cells,10,'Word boltset variant title',[m.titleFact],'source'),
                         field(cells,20,'Pipe DN from Word',[row[0].fact],'source'),
@@ -1587,7 +1593,7 @@ const CapsFamily = (() => {
                         field(cells,22,'Bolt diameter in inches from Word',[row[2].fact],'source'),
                         field(cells,23,'Bolt length in mm from Word',[row[4].fact],'source'),
                         {...field(cells,24,nominal.rule,[row[4].fact],inch?(nominal.preset?'rule':'input'):'unresolved'),
-                            ...(nominal.reference?{reference:nominal.reference}:{})},
+                            ...(lengthReference?{reference:lengthReference}:{})},
                         field(cells,25,'Bolt count from Word',[row[1].fact],'source'),
                         field(cells,26,'Full MESC in Word',[fact],'source'),
                         field(cells,28,'Word studbolt material',[x.row[3].fact],'source')

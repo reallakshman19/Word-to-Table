@@ -665,3 +665,24 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.throws(()=>Caps.parseVariantMaster(variantCsv('13421T0')),/reference only/);
  console.log('Ordinary bolt workbooks: positive witness, revision/class scope, duplicate, physical and material controls passed.');
 }
+
+{
+ const verify=vm.runInContext('CapsFamilyVerify',sandbox);
+ const title='Std bolt set flange Joint with PE x PE Lining';
+ const v={title,group:'flange',key:Caps.compactKey('flange',50,8,'\u215D',270,'8138662741'),mm:270};
+ const c=Array(30).fill('');
+ Object.entries({0:'base',4:'150',5:'01',7:'BSFT',9:'Studbolt with nuts',10:title,11:'OT',20:'50',22:'5/8',23:'270',24:'10 5/8',25:'8',26:'8138662741'}).forEach(([i,x])=>c[i]=x);
+ const run=(rows,cls='base',revision='01',rating=150)=>verify.compactBoltReview({variants:[v]},
+    {rows:rows.map((cells,i)=>({cells,number:i+2}))},cls,revision,rating);
+ const a=run([c]);
+ assert.equal(a.matched,1);
+ assert.deepEqual([...a.groups.flange],['BSFT']);
+ assert.deepEqual(plain([...a.lengths.get(270)]),[['10\u215D',[2]]]);
+ assert.equal(run([c,c]).matched,0);
+ assert.equal(run([c],'wrong').matched,0);
+ assert.equal(run([c],'base','02').matched,0);
+ assert.equal(run([c],'base','01',300).matched,0);
+ for(const [i,x] of [[10,title+' other'],[20,'80'],[22,'3/4'],[23,'280'],[25,'4'],[26,'8138662742']])
+  assert.equal(run([c.map((x0,j)=>i===j?x:x0)]).matched,0);
+ console.log('Compact popup comparison: exact dimensions, identity, rating, duplicates and lookup-only evidence controls passed.');
+}

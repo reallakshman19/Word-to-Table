@@ -192,3 +192,11 @@ Standard fittings use one ordered DN and retain competing Word material definiti
 - Acceptance: verify the project/base negative case and an exact-class positive using the real files privately, plus cross-class, historical-revision and saved-input controls.
 
 - Windows Chrome: base reference gives zero qualified fitting rows and zero nominal/variant fills; the project CSV is byte-identical and nine source holds remain. Matched source regression retains 64 qualified fittings and supplies 100 nominal, 10 reviewed variant entries; historical revision is still excluded from qualification. Added converter checks for foreign workbook citations and reference-only comparisons.
+
+## MESC-74: Per-file compact boltset review popup
+
+- MESC-first exposes Review boltset choices only for compact Standard Boltsets. The same control is available from Classic mapping.
+- The popup compares an owner nominal-length CSV and an explicitly scoped CAPS workbook, shows matching occurrence counts, and offers independent choices for variant codes and for nominal length. Different-class data is labeled comparison-only. No upload or default selects a conflicting value.
+- Cancel is non-destructive. Apply uses the uniquely selected Word definition, keeps class/revision/material/dimensions, keeps assembly rows separate, and holds every unresolved length. Decisions are scoped to the loaded Word file; no change to global lookups. Row-level audit records the chosen nominal source.
+- Acceptance replay: installed Windows Chrome, original R5 DOCX and original supplied workbook. 91/120 matched comparison occurrences; shown 270 mm values differ. Cancel preserves the original 351-row CSV byte-for-byte. Test-only choices produce 17 additional rows, with both input sources exercised and unresolved lengths held. No real export was expanded or published on the user's behalf.
+- Reversible work only. Keep this change in a stacked draft until the parent reference gate and user review are complete.
