@@ -58,6 +58,33 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.ok(await preview.evaluate(b=>b===document.activeElement));
   await page.locator('#mesc-first-query').fill('');
   assert.match(csv,/7430030181/);assert.match(download.suggestedFilename(),/MESC-first.*\.csv$/);
+
+  // A same-class workbook is an observer, not an export input. Only its field
+  // differences are counted; its revision never changes the generated CSV.
+  const candidate=matrix[1];
+  async function benchmark(revision,change){
+   const xlsx=await page.evaluate(async ({columns,candidate,revision,change})=>{
+    const z=new JSZip(), cellRef=i=>i<26?String.fromCharCode(65+i):'A'+String.fromCharCode(39+i);
+    const xml=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+    const row=candidate.slice();row[5]=revision;if(change)row[16]='999';
+    z.file('xl/workbook.xml','<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet r:id="rId1"/></sheets></workbook>');
+    z.file('xl/_rels/workbook.xml.rels','<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>');
+    z.file('xl/worksheets/sheet1.xml','<worksheet><sheetData>'+[columns,row].map((r,y)=>'<row r="'+(y+1)+'">'+r.map((v,i)=>'<c r="'+cellRef(i)+(y+1)+'" t="inlineStr"><is><t>'+xml(v)+'</t></is></c>').join('')+'</row>').join('')+'</sheetData></worksheet>');
+    return z.generateAsync({type:'base64'});
+   },{columns:matrix[0],candidate,revision,change});
+   const name='benchmark-'+revision+(change?'-changed':'')+'.xlsx';
+   await page.getByLabel('MESC CAPS benchmark workbook').setInputFiles({name,mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(xlsx,'base64')});
+   await page.getByText(name+' · comparison only',{exact:true}).waitFor();
+   const section=page.locator('#mesc-first-results details').filter({has:page.getByText('Compare CAPS benchmark (read-only)',{exact:true})});
+   assert.match(await section.innerText(),new RegExp('1 matched row identities.*'+(change?1:0)+' conflicts'));
+   if(revision!==candidate[5])assert.match(await section.innerText(),/ignored for field comparison/);
+   const [f]=await Promise.all([page.waitForEvent('download'),page.locator('#mesc-first-export').click()]);
+   assert.equal(fs.readFileSync(await f.path(),'utf8'),csv);
+  }
+  await benchmark(candidate[5],false);
+  await benchmark('ZZ',false);
+  await benchmark('ZZ',true);
+  await page.getByRole('button',{name:'Clear benchmark',exact:true}).click();
   await page.locator('[data-mesc-family=reducing]').click();
   assert.match(await page.locator('#mesc-first-results').innerText(),/Run DN[\s\S]*Branch DN/);
   const [reducingAudit]=await Promise.all([page.waitForEvent('download'),page.locator('#mesc-first-audit').click()]);

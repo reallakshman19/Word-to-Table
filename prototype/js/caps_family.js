@@ -101,13 +101,35 @@ const CapsFamily = (() => {
         if(!records.length||records.length>5000)throw Error('The CSV must contain 1 to 5,000 lookup rows.');
         return {header,records};
     }
-    // Reject old reviewed drafts whose embedded machine-generated workbook
-    // citation does not belong to the target Word class/revision.
-    function foreignWorkbookCitation(reference,classId,revision){
-        const witness=/\bCAPS ([A-Za-z0-9-]+) Rev ([A-Za-z0-9.-]+); workbook [a-f0-9]{12}\b/i.exec(reference??'');
-        return !!witness&&(witness[1]!==classId||witness[2]!==revision);
+    // Benchmark witnesses cannot authorize production, including restored v1 data.
+    function benchmarkEvidence(evidence){
+        if(!evidence)return false;
+        if(typeof evidence==='object'&&(evidence.sourceType==='benchmark'||evidence.workbookSha))return true;
+        const ref=typeof evidence==='string'?evidence:evidence.reference??'';
+        return /\b(?:comparison (?:CAPS )?workbook|CAPS [\w.-]+ Rev [\w.-]+;|cross-revision review candidate|workbook (?:rows?\b|[a-f0-9]{12}\b)|[^\s]+\.xlsx\b)/i.test(ref);
     }
-    function parseNominalMaster(csv){
+    function productionEntries(entries){
+        if(!entries)return null;
+        const safe=Object.entries(entries).filter(([,row])=>row&&!benchmarkEvidence(row));
+        return safe.length?Object.fromEntries(safe):null;
+    }
+    function savedCompactProfile(saved){
+        const next={codes:{},lengths:{},labels:{},evidence:{},reviewChoices:{},reviewHolds:{},quarantined:0};
+        for(const [field,items] of Object.entries({short:{short:saved.short},codes:saved.codes,lengths:saved.lengths,labels:saved.labels})){
+            for(const [key,value] of Object.entries(items??{})){
+                if(typeof value!=='string'||!value)continue;
+                const token=JSON.stringify([field,key]), ev=saved.evidence?.[token];
+                if(benchmarkEvidence(ev)||!(saved.authorityVersion===2&&ev?.sourceType==='approved-input'||
+                    /^(?:Owner nominal length CSV:|User-entered (?:code|value) )/i.test(ev?.reference??''))){next.quarantined++;continue;}
+                if(field==='short')next.short=value;else next[field][key]=value;
+                next.evidence[token]=ev;
+                if(field==='lengths'&&saved.reviewChoices?.[key]===true)next.reviewChoices[key]=true;
+            }
+        }
+        if(saved.authorityVersion===2)next.reviewHolds=saved.reviewHolds??{};
+        return next;
+    }
+    function parseNominalMaster(csv,{restoreLegacy=false}={}){
         const {header,records}=readMasterCsv(csv,nominalMasterColumns);
         const entries={};
         records.forEach((r,i)=>{
@@ -119,7 +141,8 @@ const CapsFamily = (() => {
                 boltFamilyForTitle(normalize(title))!==family||title.length>160||!dn(pipe)||!dn(count)||!dn(mm)||
                 !/^\d{10}$/.test(mesc)||!diameter||!value||!reference||reference.length>240||
                 /[\r\n]/.test(reference))fail('Invalid identity, dimensions, nominal inches, or source reference.');
-            if(foreignWorkbookCitation(reference,classId,revision))fail('Workbook citation is reference only for this class/revision.');
+            if(restoreLegacy&&(!/^Owner (?:supplied nominal length|nominal length CSV:)/i.test(reference)||benchmarkEvidence(reference)))return;
+            if(benchmarkEvidence(reference))fail('Benchmark evidence is reference only; use an independently approved production source.');
             const key=nominalMasterKey(classId,revision,family,title,pipe,mesc);
             if(Object.hasOwn(entries,key))fail('Duplicate class/revision/family/title/DN/MESC key.');
             entries[key]={classId,revision,family,title,pipe,mesc,count,diameter,mm,value,reference,rowNumber};
@@ -131,7 +154,7 @@ const CapsFamily = (() => {
         'word_studbolt_code','caps_variant_code','source_reference']);
     const variantMasterKey=(classId,revision,family,title)=>JSON.stringify(
         [String(classId),revision,family,normalize(title).toLowerCase()]);
-    function parseVariantMaster(csv){
+    function parseVariantMaster(csv,{restoreLegacy=false}={}){
         const {header,records}=readMasterCsv(csv,variantMasterColumns), entries={}, codes=new Set();
         records.forEach((r,i)=>{
             const rowNumber=i+2,fail=reason=>{throw Error('CSV record '+rowNumber+': '+reason);};
@@ -141,7 +164,8 @@ const CapsFamily = (() => {
                 !isBoltFamily(family)||boltFamilyForTitle(normalize(title))!==family||compactBoltGroup(title)||
                 title.length>160||!boltCode(wordCode)||!boltCode(variantCode)||!reference||reference.length>240||
                 /[\r\n]/.test(reference))fail('Invalid ordinary assembly, Word code, CAPS code, or source reference.');
-            if(foreignWorkbookCitation(reference,classId,revision))fail('Workbook citation is reference only for this class/revision.');
+            if(restoreLegacy)return; // Legacy code rows have no typed production approval.
+            if(benchmarkEvidence(reference))fail('Benchmark evidence is reference only; use an independently approved production source.');
             const key=variantMasterKey(classId,revision,family,title);
             const unique=JSON.stringify([classId,revision,family,variantCode]);
             if(Object.hasOwn(entries,key))fail('Duplicate class/revision/family/assembly key.');
@@ -166,7 +190,7 @@ const CapsFamily = (() => {
         'caps_variant_code','bolt_count','bolt_diameter_in','bolt_length_mm','nominal_length_in',
         'material_description','disposition','source_assemblies','source_reference']);
     const instrumentMasterKey=(classId,revision,family,pipe,mesc)=>JSON.stringify([String(classId),revision,family,String(pipe),mesc]);
-    function parseInstrumentMaster(csv){
+    function parseInstrumentMaster(csv,{restoreLegacy=false}={}){
         const {header,records}=readMasterCsv(csv,instrumentMasterColumns), entries={};
         records.forEach((r,i)=>{
             const rowNumber=i+2,fail=reason=>{throw Error('CSV record '+rowNumber+': '+reason);};
@@ -181,6 +205,8 @@ const CapsFamily = (() => {
                 !reference||reference.length>240||/[\r\n]/.test(reference)||!['approved','reference-only'].includes(disposition)||
                 assemblies.some(h=>!h||h.length>160)||new Set(assemblies).size!==assemblies.length)
                 fail('Invalid instrument identity, dimensions, disposition, or source reference.');
+            if(restoreLegacy&&disposition==='approved')return;
+            if(disposition==='approved'&&benchmarkEvidence(reference))fail('Benchmark evidence is reference only.');
             if(disposition==='approved'&&(family!=='standard'||!assemblies.length))fail(
                 'An approved row needs exact Standard Word assembly headings. Coated instrument references remain reference-only.');
             const key=instrumentMasterKey(classId,revision,family,pipe,mesc);
@@ -197,7 +223,7 @@ const CapsFamily = (() => {
         for(const g of discovery.instrumentBolts??[]){
             const key=instrumentMasterKey(identity.classId,identity.classRevision,'standard',g.dn,g.mesc);
             const r=Object.hasOwn(master,key)?master[key]:null;
-            if(!r||r.disposition!=='approved')continue;
+            if(!r||r.disposition!=='approved'||benchmarkEvidence(r))continue;
             const uses=g.uses.map(x=>normalize(x.heading)).sort(), claimed=[...r.assemblies].sort();
             const material=definitions.filter(x=>x.short===r.wordCode&&normalize(x.mat)===normalize(r.material));
             const error=g.count!==r.count||g.uses.some(x=>x.ambiguous||!x.headingFact?.id||!x.countFact?.id||!x.codeFact?.id)||
@@ -214,7 +240,7 @@ const CapsFamily = (() => {
     const policyVersion='caps-family-30/v1';
     function exportPolicy(input){
         return {version:policyVersion,includeGroup:input?.includeGroup!==false,
-            nominalLookup:input?.nominalLookup===true,nominalDecisions:input?.nominalDecisions??{}, nominalMaster:input?.nominalMaster??null,variantMaster:input?.variantMaster??null,instrumentMaster:input?.instrumentMaster??null};
+            nominalLookup:input?.nominalLookup===true,nominalDecisions:Object.fromEntries(Object.entries(input?.nominalDecisions??{}).filter(([,row])=>!benchmarkEvidence(row))), nominalMaster:productionEntries(input?.nominalMaster),variantMaster:productionEntries(input?.variantMaster),instrumentMaster:productionEntries(input?.instrumentMaster)};
     }
     function resolveNominal(mm,policy,explicit,scope){
         const decision=Object.hasOwn(policy.nominalDecisions,mm)?policy.nominalDecisions[mm]:null;
@@ -1357,7 +1383,11 @@ const CapsFamily = (() => {
         const rating=source.classRating?.status==='mapped'?source.classRating:null;
         const corrosion=corrosionDecision(source,inchesPlaces);
         const issues=[], excluded=[], rows=[], blockedByClass=[], draftRows=[], rangePlans=[];
-        const boltProfile=selection.compactBolt??{};
+        const boltProfile=selection.compactBolt?{...selection.compactBolt}:{};
+        for(const field of ['codes','lengths','labels'])boltProfile[field]=Object.fromEntries(Object.entries(boltProfile[field]??{})
+            .filter(([key])=>!benchmarkEvidence(boltProfile.evidence?.[JSON.stringify([field,key])])));
+        if(benchmarkEvidence(boltProfile.evidence?.[JSON.stringify(['short','short'])]))delete boltProfile.short;
+        boltProfile.reviewChoices=Object.fromEntries(Object.entries(boltProfile.reviewChoices??{}).filter(([key])=>Object.hasOwn(boltProfile.lengths,key)));
         const classIssues=[
             [!classMaterial,'class-material','Class material description is not available from the class table.'],
             [!rating,'class-rating','Rating is not uniquely stated in Word.'],
@@ -1998,5 +2028,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

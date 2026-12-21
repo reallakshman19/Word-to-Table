@@ -206,3 +206,13 @@ Standard fittings use one ordered DN and retain competing Word material definiti
 - Boltset code shortcuts now require a matching workbook class/revision, one Word short name and material, and a unique supported code. A different reference code or missing/conflicting material is comparison only. Manual code confirmation remains available; nominal inch evidence remains independent and shows workbook witness counts versus affected Word occurrences.
 - Valve review is an opt-in for source-anchored split valve identifiers only. Require the exact Word stem, suffix, DN and unique qualified definition; repeated identifiers are held across the whole Word source even if scoped out. Review never edits Word or preselects new rows. Cancel, clearing choices and reloading cannot leak approvals.
 - Regression: real R5 shows unqualified code evidence without a shortcut. On the R5 363-row baseline, local test-only selection of all nine showed 372; Cancel and clearing restored the identical original data. No current deliverable was changed.
+
+## MESC-84: Word and approved lookup inputs; CAPS output benchmarks only
+
+This supersedes the workbook-to-master and workbook-to-profile write paths above. The Word revision and source dimensions still govern. Read-only comparison accepts same-class revision differences as metadata; alternate classes stay reference-only.
+
+- Classic Audit and MESC-first compare completed rows without modifying any export policy. No workbook file picker remains in editable bolt masters, the compact review dialog or Smart Fill.
+- Review missing fields and optionally save the reviewed Word-scoped master directly from the browser, without a required CSV transfer. Approved nominal lengths and variant codes remain separate.
+- Unversioned browser masters and compact profiles do not activate benchmark-derived or unknown code values. Known owner nominal evidence remains eligible. Imported/edited benchmark citations do not qualify as production data. Review and re-enter held values from an independent approved source.
+- Browser regressions compare downloads with no workbook, a matching workbook, a revision-only change and an actual field difference. Unit controls detect H and Y differences separately and cover old saved values/flags.
+- No production variant mapping, private fixture or generated customer CSV is included. This fix does not clear any rows whose independent production code is still missing.
