@@ -45,8 +45,8 @@
         '<p id="mesc-precision-status"></p></div>'+
         '<label id="mesc-first-range-option" hidden><input type="checkbox" id="mesc-first-range"> Expand run ranges from the selected Word DN table</label></div></section>'+
         '<div id="mesc-nominal-master" hidden></div><div id="mesc-variant-master" hidden></div><div id="mesc-instrument-master" hidden></div>'+
-        '<details id="mesc-inch-review" hidden><summary>Review wall thickness in inches</summary>'+
-        '<p>Decimal Word values, including 20.0, are mm: divide by 25.4 and round to 0.001 in. Whole schedule designations such as 20 are not converted.</p>'+
+        '<details id="mesc-inch-review" hidden><summary id="mesc-ref-caption">Review wall thickness in inches</summary>'+
+        '<p id="mesc-decimal-note">Decimal Word values, including 20.0, are mm: divide by 25.4 and round to 0.001 in. Whole schedule designations such as 20 are not converted.</p>'+
         '<p>Workbook values and edits are comparison only. The CAPS CSV always keeps the Word-derived values.</p>'+
         '<label>Reducing wall reference workbook <input type="file" id="mesc-inch-file" accept=".xlsx"></label> '+
         '<select id="mesc-inch-class" aria-label="Workbook class for inch comparison" hidden></select>'+
@@ -56,14 +56,15 @@
         '<th scope="col">Word-derived inches</th><th scope="col">Historical CAPS inches</th><th scope="col">Editable review only</th>'+
         '</tr></thead><tbody id="mesc-inch-rows"></tbody></table></div>'+
         '<button type="button" id="mesc-inch-download" disabled>Download inch comparison</button>'+
-        '<details id="mesc-size-pair"><summary>Review both ends against CAPS</summary>'+
+        '<details id="mesc-size-pair"><summary id="mesc-pair-caption">Review both ends against CAPS</summary>'+
         '<p>Review only. A different workbook revision can be compared as historical evidence; it never qualifies lookup values.</p>'+
         '<label>Workbook revision <select id="mesc-pair-revision" aria-label="Workbook revision"></select></label> '+
         '<label>Find component, MESC or DN <input type="search" id="mesc-pair-query"></label>'+
         '<p id="mesc-pair-status" role="status"></p><p id="mesc-pair-count"></p>'+
-        '<div class="family-scroll"><table><thead><tr><th scope="col">Component / MESC</th><th scope="col">Run × branch DN</th>'+
-        '<th scope="col">Word source</th><th scope="col">Run: Word → CAPS</th><th scope="col">Branch: Word → CAPS</th>'+
+        '<div class="family-scroll"><table><thead><tr><th scope="col">Component / MESC</th><th scope="col" id="mesc-pair-dn-heading">Run × branch DN</th>'+
+        '<th scope="col">Word source</th><th scope="col">Run: Word → CAPS</th><th scope="col" id="mesc-pair-branch-heading">Branch: Word → CAPS</th>'+
         '<th scope="col">Workbook evidence</th></tr></thead><tbody id="mesc-pair-rows"></tbody></table></div>'+
+        '<details id="mesc-pair-material" hidden><summary>Held Word material definitions</summary><ul id="mesc-pair-material-list"></ul></details>'+
         '<button type="button" id="mesc-pair-download" disabled>Download size-pair review</button></details></details>'+
         '<div class="mesc-preview-controls"><label>Find MESC or DN <input id="mesc-first-query" type="search"></label>'+
         '<button type="button" id="mesc-first-setup">Review source and definition tables</button>'+
@@ -577,11 +578,20 @@
         const input=el('mesc-inch-file'), select=el('mesc-inch-class'), save=el('mesc-inch-download');
         const reviewRev=el('mesc-pair-revision'), pairQuery=el('mesc-pair-query'), pairSave=el('mesc-pair-download'),
             pairBody=el('mesc-pair-rows'), pairStatus=el('mesc-pair-status'), pairCount=el('mesc-pair-count');
-        const word=view?.family==='reducing'&&view.source===source?source:null;
+        const standard=view?.family==='fittings',family=standard?'fittings':'reducing';
+        const word=(standard||view?.family==='reducing')&&view.source===source?source:null;
+        const group=CapsFamily.families[family].group;
+        el('mesc-ref-caption').textContent=standard?'Review Standard Fittings against CAPS':'Review wall thickness in inches';
+        el('mesc-pair-caption').textContent=standard?'Review fittings and held materials':'Review both ends against CAPS';
+        el('mesc-pair-dn-heading').textContent=standard?'DN':'Run × branch DN';
+        el('mesc-pair-branch-heading').hidden=standard;
+        input.setAttribute('aria-label',standard?'Standard fittings reference workbook':'Reducing wall reference workbook');
+        el('mesc-decimal-note').hidden=standard;
+        s.hidden=save.hidden=standard;
         panel.hidden=!word;
         if(!word){save.disabled=true;return;}
-        if(!wallReview||wallReview.word!==word){
-            wallReview={word,book:null,label:'',edits:new Map(),nonce:0};
+        if(!wallReview||wallReview.word!==word||wallReview.family!==family){
+            wallReview={word,family,book:null,label:'',edits:new Map(),nonce:0};
             input.value='';select.replaceChildren();select.hidden=true;reviewRev.replaceChildren();pairQuery.value='';
             el('mesc-inch-load').textContent='';panel.open=false;
         }
@@ -590,7 +600,7 @@
         const option=(value,label)=>{const o=make('option',label);o.value=value;return o;};
         const updateRevisions=()=>{
             const keep=reviewRev.value;
-            const revisions=[...new Set(state.book?.rows.filter(r=>String(r.cells[0]).trim()===(select.value||classId)&&String(r.cells[11]).trim()==='RF')
+            const revisions=[...new Set(state.book?.rows.filter(r=>String(r.cells[0]).trim()===(select.value||classId)&&String(r.cells[11]).trim()===group)
                 .map(r=>String(r.cells[5]).trim()).filter(x=>/^[A-Za-z0-9.-]{1,12}$/.test(x))??[])].sort();
             reviewRev.replaceChildren(option('',revision+' (Word revision)'),
                 ...revisions.filter(x=>x!==revision).map(x=>option(x,x+' (historical only)')));
@@ -601,7 +611,7 @@
             if(source!==word||mescView!==view||wallReview!==state)return;
             const chosenClass=select.value||classId, chosenRevision=reviewRev.value||revision;
             const audit=CapsFamilyVerify.reducingPairReview(view.result.accepted,state.book,
-                {classId:chosenClass,wordRevision:revision,revision:chosenRevision});
+                {classId:chosenClass,wordRevision:revision,revision:chosenRevision,family,held:view.result.rows,rating:word.classRating?.rating});
             const held=view.result.rows.filter(r=>r.status==='held').length;
             const countStatus=x=>audit.rows.filter(r=>r.status===x).length;
             const ends=audit.rows.flatMap(r=>r.ends);
@@ -612,6 +622,18 @@
                     countStatus('Specification conflict')+' specification conflicts; '+audit.workbookOnly.length+' workbook rows with no ready Word identity. '+
                     ends.filter(e=>e.state==='Different'||e.state==='Different wall type').length+' end-value differences. ':
                     'Load a workbook to compare both ends.');
+            const heldList=el('mesc-pair-material-list');
+            heldList.replaceChildren();el('mesc-pair-material').hidden=!audit.materialHolds.length;
+            for(const r of audit.materialHolds){
+                const li=make('li','DN '+r.dn+' · MESC '+r.mesc+' · '+r.reason);
+                const defs=make('ul');
+                for(const d of r.candidates){
+                    const evidence=make('li',d.component+' · '+d.material+' · Word table '+d.table+' row '+d.row+
+                        (d.referenceRows.length?' · CAPS row '+d.referenceRows.join(', '):'')+' ');
+                    wordLink(evidence,d.materialSource,'Open material in Word');defs.append(evidence);
+                }
+                li.append(defs);heldList.append(li);
+            }
             pairBody.replaceChildren();
             const needle=pairQuery.value.trim().toLowerCase();
             const shown=audit.rows.filter(r=>!needle||[r.component,r.mesc,r.run,r.branch,r.status,r.material].some(v=>v.toLowerCase().includes(needle)));
@@ -623,7 +645,7 @@
                 const ref=make('td',r.status+(r.referenceRows.length?' · CAPS row '+r.referenceRows.join(', '):''));
                 if(r.status==='Specification conflict')ref.append(make('small',' Word: '+r.rating+' / '+r.material+
                     '; CAPS: '+r.referenceRating+' / '+r.referenceMaterial));
-                tr.append(make('td',r.component+' / '+r.mesc),make('td',r.run+' × '+r.branch),wordCell,
+                tr.append(make('td',r.component+' / '+r.mesc),make('td',standard?r.run:r.run+' × '+r.branch),wordCell,
                     ...r.ends.map(e=>make('td',format(e,'word')+' → '+format(e,'workbook')+' ('+e.state+')')),ref);
                 pairBody.append(tr);
             }
@@ -631,12 +653,13 @@
             pairSave.disabled=!audit.rows.length;
             pairSave.onclick=()=>{
                 if(source!==word||mescView!==view||wallReview!==state)return;
-                download('CAPS-reducing-size-pair-review.json',JSON.stringify({schema:'caps-reducing-size-pair-review/v1',
+                download(standard?'CAPS-standard-fitting-review.json':'CAPS-reducing-size-pair-review.json',JSON.stringify({schema:'caps-fitting-reference-review/v1',family,
                     wordSha:word.revision,wordClass:classId,wordRevision:revision,referenceClass:chosenClass,
                     referenceRevision:chosenRevision,referenceWorkbook:state.label,referenceSha:state.book?.sha256??null,
                     sourceHolds:held,runRangesExpanded:view.inputs.selection.mescExpandRanges,...audit},null,2),'application/json');
             };
 
+            if(standard){body.replaceChildren();el('mesc-inch-scroll').hidden=true;return;}
             const rows=CapsFamilyVerify.reducingInchReview(view.result.accepted,state.book,select.value||classId);
             const count=name=>rows.filter(r=>r.state===name).length;
             const affected=new Set(rows.filter(r=>r.state==='Different').map(r=>JSON.stringify([r.component,r.mesc,r.run,r.branch])));
@@ -689,9 +712,9 @@
             try{
                 const book=await CapsFamilyVerify.read(file);
                 if(!current())return;
-                const classes=[...new Set(book.rows.filter(r=>String(r.cells[11]).trim()==='RF')
+                const classes=[...new Set(book.rows.filter(r=>String(r.cells[11]).trim()===group)
                     .map(r=>String(r.cells[0]).trim()).filter(x=>/^[A-Za-z0-9-]{1,32}$/.test(x)))].sort();
-                if(!classes.length)throw Error('No reducing fittings found in this workbook.');
+                if(!classes.length)throw Error('No '+(standard?'standard':'reducing')+' fittings found in this workbook.');
                 state.book=book;state.label=file.name;state.edits.clear();
                 reviewRev.value='';
                 select.replaceChildren(option('',classId+' (exact Word class)'),...classes.filter(x=>x!==classId).map(x=>option(x,x+' (comparison only)')));

@@ -327,26 +327,28 @@ const CapsFamilyVerify = (() => {
     function reducingPairReview(accepted,reference,scope){
         const classId=norm(scope.classId), wordRevision=norm(scope.wordRevision), revision=norm(scope.revision||wordRevision);
         const historical=!!revision&&revision!==wordRevision;
+        const family=scope.family==='fittings'?'fittings':'reducing',standard=family==='fittings';
+        const group=CapsFamily.families[family].group;
         const referenceRows=new Map(), seen=new Set(), rows=[];
         let eligible=0;
         for(const record of reference?.rows??[]){
             const c=record.cells;
-            if(!classId||!revision||!valid('reducing',c)||norm(c[11])!=='RF'||norm(c[0])!==classId||norm(c[5])!==revision)continue;
-            const k=key('reducing',c);
+            if(!classId||!revision||!valid(family,c)||norm(c[11])!==group||norm(c[0])!==classId||norm(c[5])!==revision)continue;
+            const k=key(family,c);
             if(!referenceRows.has(k))referenceRows.set(k,[]);
             referenceRows.get(k).push(record);eligible++;
         }
-        const columns=[16,17,18,19];
+        const columns=standard?[16,17]:[16,17,18,19];
         for(const row of accepted??[]){
             const c=row.cells;
-            if(!valid('reducing',c)||norm(c[5])!==wordRevision)continue;
-            const k=key('reducing',c);
+            if(!valid(family,c)||norm(c[5])!==wordRevision)continue;
+            const k=key(family,c);
             const candidates=referenceRows.get(k)??[], hit=candidates.length===1?candidates[0]:null;
             if(candidates.length)seen.add(k);
             const usingSpecification=hit&&[4,9,28].every(i=>norm(c[i])&&norm(c[i])===norm(hit.cells[i]));
             const ref=usingSpecification?columns.map(i=>norm(hit.cells[i])):null;
             const word=columns.map(i=>norm(c[i]));
-            const ends=[0,2].map((start,i)=>{
+            const ends=(standard?[0]:[0,2]).map((start,i)=>{
                 const a=word.slice(start,start+2),b=ref?.slice(start,start+2)??null;
                 const mode=a[0]?decimalWall(a[0])?'metric wall':'schedule':'missing';
                 // Do not read a plain workbook number as mm merely because the
@@ -358,7 +360,7 @@ const CapsFamilyVerify = (() => {
                     mode==='metric wall'&&!b[1]?'Workbook inch value missing':
                     mode==='metric wall'&&(!reviewInches(a[1])||!reviewInches(b[1]))?'Invalid metric inch evidence':
                     a.every((v,j)=>v===b[j]||mode==='metric wall'&&v&&b[j]&&Number(v)===Number(b[j]))?'Match':'Different';
-                return {end:i?'Branch':'Run',mode,word:a,workbook:b,state:comparison,
+                return {end:standard?'Fitting':i?'Branch':'Run',mode,word:a,workbook:b,state:comparison,
                     catalogueEligible:!historical&&comparison==='Match',
                     source:[16+start,17+start].flatMap(j=>row.fields?.filter(f=>f.index===j).flatMap(f=>f.sources??[])??[])};
             });
@@ -368,9 +370,19 @@ const CapsFamilyVerify = (() => {
                     !candidates.length?'No matching size pair':!hit?'Multiple workbook rows':!usingSpecification?'Specification conflict':
                     historical?'Historical comparison only':'Qualified identity',ends});
         }
+        const materialHolds=standard?(scope.held??[]).filter(r=>r.definitionCandidates?.length>1).map(r=>{
+            const candidates=r.definitionCandidates.map(d=>{
+                const cells=[]; cells[6]=d.component;cells[12]=r.at.dn;cells[14]='';cells[26]=r.mesc;
+                const k=key(family,cells);
+                const matches=(referenceRows.get(k)??[]).filter(x=>norm(x.cells[4])===norm(scope.rating)&&
+                    norm(x.cells[9])===norm(d.description)&&norm(x.cells[28])===norm(d.material));
+                return {...d,referenceRows:matches.map(x=>x.number)};
+            });
+            return {mesc:r.mesc,dn:r.at.dn,wordAt:r.at,reason:r.reason,candidates};
+        }):[];
         const workbookOnly=[...referenceRows.entries()].filter(([k])=>!seen.has(k)).flatMap(([,rs])=>rs.map(r=>({
             row:r.number,component:norm(r.cells[6]),mesc:norm(r.cells[26]),run:norm(r.cells[12]),branch:norm(r.cells[14])})));
-        return {rows,eligible,workbookOnly,historical,reviewOnly:true};
+        return {rows,eligible,workbookOnly,materialHolds,historical,reviewOnly:true};
     }
     return {read,compare,boltSuggestions,reducingInchReview,reducingPairReview,ordinaryBoltMasterReferences};
 })();

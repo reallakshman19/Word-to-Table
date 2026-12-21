@@ -566,6 +566,19 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.equal(pair(change(17,'BAD')).rows[0].ends[0].state,'Invalid metric inch evidence');
 
  assert.equal(pair(change(12,100)).workbookOnly.length,1);
+
+ const fi=c.map((v,i)=>({6:'E45B',9:'Elbow 45 deg LR bw',11:'FI',14:'',15:'',18:'',19:'',28:'Grade A'})[i]??v);
+ const fd={component:'E45B',description:'Elbow 45 deg LR bw',material:'Grade A'};
+ const held=[{mesc:fi[26],at:{dn:+fi[12]},reason:'Ambiguous Word material',definitionCandidates:[fd,{...fd,material:'Grade B'}]}];
+ const f2=fi.map((v,i)=>i===28?'Grade B':v), f3=fi.map((v,i)=>i===5?'X':v);
+ const book={rows:[{number:8,cells:fi},{number:9,cells:f2},{number:10,cells:f3}]};
+ const std=Verify.reducingPairReview([],book,{...scoped,family:'fittings',rating:fi[4],held});
+ assert.equal(std.rows.length,0);
+ assert.deepEqual(plain(std.materialHolds[0].candidates.map(d=>d.referenceRows)),[[8],[9]]);
+ const notSameRating=Verify.reducingPairReview([],book,{...scoped,family:'fittings',rating:'999',held});
+ assert.deepEqual(plain(notSameRating.materialHolds[0].candidates.map(d=>d.referenceRows)),[[],[]]);
+ assert.equal(std.workbookOnly.length,2);
+
  assert.equal(a.cells[17],'0.787');
 
  console.log('Reducing inch comparison passed: decimal token, literal schedule, both ends, unique class/revision/equivalent wall and material, comparison-only.');

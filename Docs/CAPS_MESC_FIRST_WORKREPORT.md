@@ -179,3 +179,9 @@ Use **Review wall thickness in inches** under Reducing Fittings. A decimal dot i
 ## Combined reference replay
 
 One isolated candidate retains both the boltset workbook master and reducing size-pair panel. On Windows Chrome 159, positive and negative original pairs passed. On the positive pair, switching tabs retained 100 approved Y entries and 10 H entries; the initial combined CSV was byte-identical to the bolt-only draft run. Metric inch blanks/invalid values are incomplete evidence, never a match; regression tests keep this distinct from real differences. No fixture payloads added.
+
+## MESC-63: Standard Fittings reference review
+
+Standard fittings use one ordered DN and retain competing Word material definitions with source links. A workbook can show matching witnesses for either Word definition but cannot select one or add a held row to the export.
+
+- Installed Windows Chrome 159: same-revision positive 64 ready rows, no end differences; same-revision class alias 71 ready, 9 material holds with 18 anchored definitions and 18 CAPS witnesses, 8 historical decimal differences; historical revision 80 matching identities with 8 decimal differences, no lookup approval. Exports byte-identical in all three. Node controls prevent grade candidates, other ratings or other workbook revisions from resolving a hold.

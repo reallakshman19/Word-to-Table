@@ -1226,7 +1226,7 @@ const CapsFamily = (() => {
     function mescFirst(source,discovery,family,selection,inchesPlaces,settings){
         if(family==='standard'&&settings?.instrumentMaster)selection={...selection,
             instrumentCatalogue:instrumentCatalogue(discovery,selection,source.classIdentity,settings.instrumentMaster)};
-        const basis=mescBasis(discovery,family,selection), accepted=[],counts=new Map(),resolved=new Map(),issues=new Map();
+        const basis=mescBasis(discovery,family,selection), accepted=[],counts=new Map(),resolved=new Map(),issues=new Map(),definitionIssues=new Map();
         const expand=family==='reducing'&&selection.mescExpandRanges===true;
         const isRangeHold=row=>row.rangePending===true;
         let classIssues=[],error=null,seeds=basis.rows;
@@ -1238,6 +1238,7 @@ const CapsFamily = (() => {
             classIssues=result.issues.filter(x=>x.scope==='class').map(x=>x.reason);
             for(const x of result.issues)if(x.row!=null){
                 issues.set(physicalMescKey(x),x.reason);
+                if(x.definitionCandidates)definitionIssues.set(physicalMescKey(x),x.definitionCandidates);
                 if(expand&&x.dn==null)issues.set(rangePositionKey(x),x.reason);
             }
             if(expand){
@@ -1291,6 +1292,7 @@ const CapsFamily = (() => {
             const match=options.length===1?options[0]:null;
             const missing=match?.fields.find(f=>f.basis==='unresolved');
             if(!match||missing)return {...row,status:'held',
+                ...(definitionIssues.has(at)?{definitionCandidates:definitionIssues.get(at)}:{}),
                 reason:issues.get(at)??error??missing?.rule??(classIssues.join(' ')||'No uniquely qualified CAPS row from the selected earlier Word tables.')};
             accepted.push(match);
             return {...row,status:'ready',fields:match.fields,cells:match.cells,context:match.context};
@@ -1384,7 +1386,13 @@ const CapsFamily = (() => {
         function emit({m,at,d,branch=null,mesc,matching,codeFact,descriptionFact,runFact,branchFact,derivation,thermowellInput=null}){
             const issue=reason=>issues.push({...at,reason,source:codeFact??null});
             if(matching.length!==1){
-                issue(matching.length?'Multiple component definitions match this section and size.':'No exact component definition in this section for this size.');return;
+                const reason=matching.length?'Multiple component definitions match this section and size.':'No exact component definition in this section for this size.';
+                if(family==='fittings'&&matching.length>1){
+                    issues.push({...at,reason,source:codeFact??null,definitionCandidates:matching.map(x=>({
+                        component:x.short,description:x.desc,material:x.mat,lo:x.lo,hi:x.hi,table:x.table,row:x.row,
+                        materialSource:x.from[3]?.fact??null}))});
+                }else issue(reason);
+                return;
             }
             const x=matching[0], description=x.desc, needsSchedule=scheduleRule(family,description,m.dialect,x.short);
             if(needsSchedule===null){issue('Schedule applicability is not mapped for this component description.');return;}
