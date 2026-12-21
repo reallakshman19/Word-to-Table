@@ -69,6 +69,7 @@
         '<div class="mesc-preview-controls"><label>Find MESC or DN <input id="mesc-first-query" type="search"></label>'+
         '<button type="button" id="mesc-first-setup">Review source and definition tables</button>'+
         '<button type="button" id="mesc-bolt-review" aria-haspopup="dialog" hidden>Review boltset choices</button>'+
+        '<button type="button" id="mesc-valve-id-review" aria-haspopup="dialog" hidden>Review valve identifiers</button>'+
         '<button type="button" id="mesc-first-batch-run" hidden>Review all families</button></div>'+
         '<div class="mesc-export-bar"><p id="mesc-first-status" role="status"></p><div class="mesc-export-actions">'+
         '<button type="button" id="mesc-first-preview" aria-haspopup="dialog" disabled>Table preview</button>'+
@@ -168,6 +169,47 @@
         reviewFamily('standard',null,'[data-resolve=bolt-choice-review]');
         const trigger=el('family-editor').querySelector('[data-resolve=bolt-choice-review]');
         if(trigger){trigger.dataset.returnToMesc='true';trigger.click();}
+    };
+
+    el('mesc-valve-id-review').onclick=()=>{
+        if(!source)return;
+        const word=source,selected=selections.get('valves')??initial('valves'), opener=el('mesc-valve-id-review');
+        const rows=CapsFamily.valveAlphaReview(word,discovery,selected,classInchesPlaces,policy);
+        const dialog=make('dialog'), title=make('h3','Review valve identifiers');
+        dialog.style.cssText='width:min(710px,92vw);max-height:85vh;overflow:auto;padding:1rem';
+        title.id='caps-valve-id-title';title.tabIndex=-1;dialog.setAttribute('aria-labelledby',title.id);
+        dialog.append(title,make('p','Word '+word.classIdentity.classId+' Rev '+word.classIdentity.classRevision+
+            '. Select only identifiers you want in this file’s export. Formats, approvals and values do not carry over to another Word file.'));
+        if(!rows.length)dialog.append(make('p','No alphanumeric identifiers in the selected Valve tables.'));
+        const prior=new Set(selected.valveAlphaApprovals??[]), inputs=[];
+        for(const r of rows){
+            const panel=make('fieldset'),label=make('label'),box=make('input');
+            panel.append(make('legend',r.wordCode+' · DN '+r.at.dn));
+            const ready=r.status==='ready';
+            box.type='checkbox';box.disabled=!ready;box.checked=ready&&prior.has(r.valveAlphaKey);
+            box.setAttribute('aria-label','Include '+r.wordCode+' DN '+r.at.dn);
+            label.append(box,document.createTextNode(' Include this Word row'));panel.append(label,
+                make('p',ready?r.cells[6]+' · '+r.cells[9]+' · '+r.cells[28]:r.description+' · '+r.reason));
+            const trace=make('p','Word evidence: ');
+            wordLink(trace,r.evidence.stem,'Open identifier stem');trace.append(' ');
+            wordLink(trace,r.evidence.mesc,'Open identifier suffix');trace.append(' ');
+            wordLink(trace,r.evidence.size,'Open DN header');
+            const material=r.fields?.find(f=>f.index===28)?.sources?.[0];
+            if(material){trace.append(' ');wordLink(trace,material,'Open valve definition');}
+            panel.append(trace);dialog.append(panel);inputs.push({r,box});
+        }
+        const footer=make('footer'), cancel=make('button','Cancel'),save=make('button','Apply valve selections to this Word file');
+        footer.style.cssText='position:sticky;bottom:-1rem;background:Canvas;color:CanvasText;padding:.35rem 0;border-top:1px solid GrayText';
+        cancel.type=save.type='button';cancel.onclick=()=>dialog.close();save.disabled=!rows.some(r=>r.status==='ready')&&!prior.size;
+        save.onclick=()=>{
+            if(source!==word||JSON.stringify(selections.get('valves')??initial('valves'))!==JSON.stringify(selected))return dialog.close();
+            selections.set('valves',{...selected,valveAlphaApprovals:inputs.filter(({r,box})=>r.status==='ready'&&box.checked).map(({r})=>r.valveAlphaKey)});
+            results.delete('valves');outputs.delete('valves');invalidateBatch();
+            dialog.close();renderMescFirst();
+        };
+        footer.append(cancel,document.createTextNode(' '),save);dialog.append(footer);
+        dialog.addEventListener('close',()=>{dialog.remove();if(opener.isConnected&&!opener.hidden)opener.focus();},{once:true});
+        document.body.append(dialog);dialog.showModal();title.focus({preventScroll:true});
     };
     const mescRange=el('mesc-first-range'), mescPrecision=el('mesc-first-precision');
     let precisionSource=null;
@@ -749,6 +791,8 @@
         el('mesc-first-batch-run').hidden=mescFamily!=='all';el('mesc-first-batch-run').disabled=!source;
         el('mesc-first-setup').hidden=!source||mescFamily==='all';
         el('mesc-bolt-review').hidden=!source||!['all','standard'].includes(mescFamily)||!(selections.get('standard')??initial('standard')).compactBolt;
+        el('mesc-valve-id-review').hidden=!source||!['all','valves'].includes(mescFamily)||
+            !CapsFamily.mescBasis(discovery,'valves',selections.get('valves')??initial('valves')).rows.some(r=>r.valveAlphaKey);
         el('mesc-first-range-option').hidden=!source||!['reducing','all'].includes(mescFamily);
         if(!view||view.source!==source){
             status.textContent=source&&mescFamily==='all'?'Review all families to check the current selections together.':
@@ -1910,7 +1954,7 @@
             const close=make('button','Cancel'),apply=make('button','Apply choices to this Word file');
             close.type=apply.type='button';close.onclick=()=>dlg.close();
             let loaded=null,pairs=nominalPairReference?.values??{},ownerName=nominalPairReference?.label??'owner CSV';
-            let epoch=0, ownerEpoch=0, controls=[], codeInput={};
+            let epoch=0, ownerEpoch=0, controls=[], codeInput={}, pendingOwner=false, pendingBook=false, codeNotes={};
             const labels={flange:'Flange joint CAPS code',spacer:'Blind/spacer CAPS code'};
             const sizeCount=new Map();
             for(const r of physical.variants)sizeCount.set(r.mm,(sizeCount.get(r.mm)??0)+1);
@@ -1920,20 +1964,32 @@
                 wrap.append(node);parent.append(wrap);
             }
             function draw(){
-                checks.replaceChildren();controls=[];codeInput={};
+                const priorCodes=Object.fromEntries(Object.entries(codeInput).filter(([g])=>!codeNotes[g]).map(([g,el])=>[g,el.value]));
+                const priorChoices=new Map(controls.map(c=>[c.mm,{type:c.select.value,manual:c.manual.value}]));
+                checks.replaceChildren();controls=[];codeInput={};codeNotes={};
                 const [cls, rev]=refScope.value?JSON.parse(refScope.value):['',''];
                 const e=CapsFamilyVerify.compactBoltReview(physical,loaded,cls,rev,source.classRating?.rating);
                 if(loaded)checks.append(make('p',e.matched+' / '+physical.variants.length+' Word occurrences match workbook assembly, DN, MESC and physical bolt values. Workbook entries are evidence only; no Word fields are replaced.'));
                 const section=make('fieldset');section.append(make('legend','Variant codes (column H)'));
                 for(const group of ['flange','spacer']){
-                    const el=make('input');el.maxLength=12;el.value=profile.codes[group]??'';codeInput[group]=el;
+                    const el=make('input');el.maxLength=12;el.value=priorCodes[group]??profile.codes[group]??'';codeInput[group]=el;el.oninput=()=>delete codeNotes[group];
                     field(section,labels[group],el);
                     const options=[...e.groups[group]];
-                    if(options.length) {
-                        const pick=make('button','Use '+options.join(' / ')+' for '+(group==='flange'?'flange joints':'blinds/spacers'));
-                        pick.type='button';pick.disabled=options.length!==1;pick.onclick=()=>{el.value=options[0];};
-                        section.append(pick);
+                    if(options.length){
+                        const ownScope=cls===id.classId&&rev===id.classRevision;
+                        const eligible=ownScope&&options.length===1&&e.unqualified[group].size===0;
+                        if(eligible){
+                            const rows=e.codeRows.get(JSON.stringify([group,options[0]]))??[];
+                            const pick=make('button','Use '+options[0]+' for '+(group==='flange'?'flange joints':'blinds/spacers'));
+                            pick.type='button';pick.onclick=()=>{
+                                el.value=options[0];
+                                codeNotes[group]='CAPS '+cls+' Rev '+rev+'; '+loaded.sha256.slice(0,12)+'; workbook rows '+rows.slice(0,12).join(', ');
+                            };
+                            section.append(pick);
+                        }else section.append(make('p',options.join(' / ')+' — comparison only (scope or mixed evidence). Enter a separately confirmed code.'));
                     }
+                    if(e.unqualified[group].size)section.append(make('p',[...e.unqualified[group]].join(' / ')+
+                        ' — comparison only: Word short name or material does not agree.'));
                 }
                 checks.append(section);
                 const useAgreed=make('button','Select owner values without a disagreement');
@@ -1955,11 +2011,13 @@
                     if(ownerValue){opt(sel,'owner','Owner table: '+ownerValue+' in');opts.set('owner',{value:ownerValue,reference:'Owner nominal length CSV: '+ownerName});}
                     for(const [inch,rows] of values){
                         const key='book:'+inch;
-                        opt(sel,key,'CAPS '+cls+' Rev '+rev+': '+inch+' in');
+                        opt(sel,key,'CAPS '+cls+' Rev '+rev+': '+inch+' in ('+rows.length+' witness'+(rows.length===1?'':'es')+' / '+count+' uses)');
                         opts.set(key,{value:inch,reference:'Comparison workbook '+cls+' Rev '+rev+'; '+loaded.sha256.slice(0,12)+'; rows '+rows.slice(0,12).join(', ')});
                     }
                     const conflict=disputed(mm);
-                    opt(sel,'manual','Enter a value…');sel.value=existing?'existing':'hold';
+                    opt(sel,'manual','Enter a value…');
+                    const prior=priorChoices.get(mm);sel.value=prior?.type==='manual'?'manual':prior?.type==='hold'?'hold':existing?'existing':'hold';
+                    if(prior?.type==='manual'){manual.value=prior.manual;manual.hidden=false;}
                     sel.onchange=()=>{manual.hidden=sel.value!=='manual';};
                     const row=make('div');field(row,mm+' mm'+(conflict?' · values disagree':'')+' ('+count+' uses)',sel);
                     if(conflict){
@@ -1982,15 +2040,17 @@
             refScope.onchange=draw;
             owner.onchange=async()=>{
                 const token=++ownerEpoch, f=owner.files[0];if(!f)return;
+                pendingOwner=true;apply.disabled=true;
                 try{if(f.size>1500000)throw Error('Choose a CSV below 1.5 MB.');
                     const next=CapsFamily.parseNominalReferencePairs(await f.text());
                     if(token!==ownerEpoch||!dlg.open)return;
                     pairs=next;ownerName=f.name;notice.textContent='Owner table loaded for review.';draw();
                 }catch(err){if(token===ownerEpoch&&dlg.open)notice.textContent=err.message;}
+                finally{if(token===ownerEpoch&&dlg.open){pendingOwner=false;apply.disabled=pendingBook;}}
             };
             book.onchange=async()=>{
                 const token=++epoch, f=book.files[0];if(!f)return;
-                apply.disabled=true;
+                pendingBook=true;apply.disabled=true;
                 try{
                     const next=await CapsFamilyVerify.read(f);
                     if(token!==epoch||!dlg.open)return;
@@ -1999,9 +2059,10 @@
                     for(const value of scopes){const [cls,rev]=JSON.parse(value);if(cls&&rev)opt(refScope,value,cls+' Rev '+rev+(cls===id.classId?'':' (different class)'));}
                     notice.textContent='Comparison loaded. Choose its internal class and revision.';draw();
                 }catch(err){if(token===epoch&&dlg.open)notice.textContent=err.message;}
-                finally{if(token===epoch&&dlg.open)apply.disabled=false;}
+                finally{if(token===epoch&&dlg.open){pendingBook=false;apply.disabled=pendingOwner;}}
             };
             apply.onclick=()=>{
+                if(pendingOwner||pendingBook)return;
                 if(source!==word||!box.isConnected||selected.compactBolt!==profile)return dlg.close();
                 const def=physical.definitions.length===1?physical.definitions[0]:null;
                 const codes=Object.fromEntries(Object.entries(codeInput).map(([g,el])=>[g,el.value.trim()]));
@@ -2016,7 +2077,7 @@
                     next.push([c.mm,chosen]);
                 }
                 selected.studboltCode=def.code; delete profile.short;
-                for(const [group,code] of Object.entries(codes))put('codes',group,code,{reference:'User confirmed in Word-file review'},true);
+                for(const [group,code] of Object.entries(codes))put('codes',group,code,{reference:codeNotes[group]?'User confirmed; '+codeNotes[group]:'User-entered code confirmed in Word-file review'},true);
                 profile.reviewHolds={};profile.reviewChoices={};
                 for(const [mm,chosen] of next){
                     put('lengths',mm,chosen?.value??'',chosen?{reference:chosen.reference}:null,true);

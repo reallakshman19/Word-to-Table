@@ -230,6 +230,35 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   }
   await reopened.locator('[data-word-master-draft=nominal]').getByText(/Nominal reference: race-final\.csv/).waitFor();
   assert.doesNotMatch(await reopened.locator('[data-word-master-draft=nominal]').innerText(),/race-slow-old-source/);
+
+  await page.locator('#mesc-first-precision').selectOption('4');
+  await page.locator('[data-mesc-family=valves]').click();
+  async function valveCsv(){
+   const [f]=await Promise.all([page.waitForEvent('download'),page.locator('#mesc-first-export').click()]);
+   return fs.readFileSync(await f.path(),'utf8');
+  }
+  const valveBaseline=await valveCsv();
+  const valveReview=page.getByRole('dialog',{name:'Review valve identifiers'});
+  const valveStart=page.getByRole('button',{name:'Review valve identifiers',exact:true});
+  await valveStart.click();
+  assert.equal(await valveReview.getByRole('checkbox').count(),9);
+  const firstAlpha=valveReview.getByRole('checkbox',{name:'Include 77PSET B059 DN 50'});
+  assert.equal(await firstAlpha.isChecked(),false);
+  await firstAlpha.check();
+  await valveReview.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.equal(await valveCsv(),valveBaseline);
+  await valveStart.click();
+  await firstAlpha.check();
+  await valveReview.getByRole('button',{name:'Apply valve selections to this Word file'}).click();
+  const revised=await valveCsv();
+  assert.match(revised,/77PSET B059/);
+  assert.doesNotMatch(revised,/77NDET B059/);
+  const lines=revised.split('\r\n');
+  assert.equal(lines.filter(x=>!x.includes('77PSET B059')).join('\r\n'),valveBaseline);
+  await valveStart.click();
+  await firstAlpha.uncheck();
+  await valveReview.getByRole('button',{name:'Apply valve selections to this Word file'}).click();
+  assert.equal(await valveCsv(),valveBaseline);
   assert.deepEqual(errors,[]);
  } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1});

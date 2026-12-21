@@ -670,14 +670,22 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  const verify=vm.runInContext('CapsFamilyVerify',sandbox);
  const title='Std bolt set flange Joint with PE x PE Lining';
  const v={title,group:'flange',key:Caps.compactKey('flange',50,8,'\u215D',270,'8138662741'),mm:270};
+ const definition={code:'STBT',material:'ASTM A193B7M/A1942HM'};
  const c=Array(30).fill('');
- Object.entries({0:'base',4:'150',5:'01',7:'BSFT',9:'Studbolt with nuts',10:title,11:'OT',20:'50',22:'5/8',23:'270',24:'10 5/8',25:'8',26:'8138662741'}).forEach(([i,x])=>c[i]=x);
- const run=(rows,cls='base',revision='01',rating=150)=>verify.compactBoltReview({variants:[v]},
+ Object.entries({0:'base',4:'150',5:'01',6:definition.code,7:'BSFT',9:'Studbolt with nuts',10:title,11:'OT',20:'50',22:'5/8',23:'270',24:'10 5/8',25:'8',26:'8138662741',28:definition.material}).forEach(([i,x])=>c[i]=x);
+ const run=(rows,cls='base',revision='01',rating=150)=>verify.compactBoltReview({variants:[v],definitions:[definition]},
     {rows:rows.map((cells,i)=>({cells,number:i+2}))},cls,revision,rating);
  const a=run([c]);
  assert.equal(a.matched,1);
  assert.deepEqual([...a.groups.flange],['BSFT']);
  assert.deepEqual(plain([...a.lengths.get(270)]),[['10\u215D',[2]]]);
+ for(const [i,value] of [[6,'STB1'],[28,''],[28,'Different material']]){
+  const changed=c.map((x,j)=>i===j?value:x);
+  const x=run([changed]);assert.equal(x.matched,1);
+  assert.deepEqual([...x.groups.flange],[]);
+  assert.deepEqual([...x.unqualified.flange],['BSFT']);
+  assert.deepEqual(plain([...x.lengths.get(270)]),[['10\u215D',[2]]]);
+ }
  assert.equal(run([c,c]).matched,0);
  assert.equal(run([c],'wrong').matched,0);
  assert.equal(run([c],'base','02').matched,0);

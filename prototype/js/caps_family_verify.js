@@ -299,7 +299,8 @@ const CapsFamilyVerify = (() => {
     // Comparison only: matched evidence is never an active lookup.
     function compactBoltReview(physical,reference,classId,revision,rating){
         const key=(title,k)=>JSON.stringify([norm(title).toLowerCase(),k]);
-        const pool=new Map(),groups={flange:new Set(),spacer:new Set()},lengths=new Map();
+        const pool=new Map(),groups={flange:new Set(),spacer:new Set()},unqualified={flange:new Set(),spacer:new Set()},codeRows=new Map(),lengths=new Map();
+        const def=physical.definitions?.length===1?physical.definitions[0]:null;
         for(const r of reference?.rows??[]){
             const c=r.cells.map(norm),group=CapsFamily.compactBoltGroup(c[10]),dia=CapsFamily.boltInch(c[22]);
             if(c[0]!==classId||c[5]!==revision||c[4]!==String(rating)||!group||!dia||c[11]!=='OT'||
@@ -313,7 +314,13 @@ const CapsFamilyVerify = (() => {
             if(hits.length!==1)continue;
             matched++;
             const {c,number}=hits[0];
-            if(/^[A-Z0-9]{2,12}$/.test(c[7]))groups[v.group].add(c[7]);
+            if(/^[A-Z0-9]{2,12}$/.test(c[7])){
+                const codeKey=JSON.stringify([v.group,c[7]]);
+                if(def&&norm(def.code)===c[6]&&!!c[28]&&norm(def.material)===c[28]){
+                    groups[v.group].add(c[7]);
+                    codeRows.set(codeKey,[...(codeRows.get(codeKey)??[]),number]);
+                }else unqualified[v.group].add(c[7]);
+            }
             const inch=CapsFamily.boltInch(c[24]);
             if(inch){
                 if(!lengths.has(v.mm))lengths.set(v.mm,new Map());
@@ -321,7 +328,7 @@ const CapsFamilyVerify = (() => {
                 values.set(inch,[...(values.get(inch)??[]),number]);
             }
         }
-        return {matched,groups,lengths};
+        return {matched,groups,unqualified,codeRows,lengths};
     }
     // Metric wall review is a comparison, not a source or export input.
     // A decimal point in Word means mm even when its fractional part is zero.

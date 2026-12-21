@@ -200,3 +200,9 @@ Standard fittings use one ordered DN and retain competing Word material definiti
 - Cancel is non-destructive. Apply uses the uniquely selected Word definition, keeps class/revision/material/dimensions, keeps assembly rows separate, and holds every unresolved length. Decisions are scoped to the loaded Word file; no change to global lookups. Row-level audit records the chosen nominal source.
 - Acceptance replay: installed Windows Chrome, original R5 DOCX and original supplied workbook. 91/120 matched comparison occurrences; shown 270 mm values differ. Cancel preserves the original 351-row CSV byte-for-byte. Test-only choices produce 17 additional rows, with both input sources exercised and unresolved lengths held. No real export was expanded or published on the user's behalf.
 - Reversible work only. Keep this change in a stacked draft until the parent reference gate and user review are complete.
+
+## MESC-78: Source-qualified shortcuts and valve identifier review
+
+- Boltset code shortcuts now require a matching workbook class/revision, one Word short name and material, and a unique supported code. A different reference code or missing/conflicting material is comparison only. Manual code confirmation remains available; nominal inch evidence remains independent and shows workbook witness counts versus affected Word occurrences.
+- Valve review is an opt-in for source-anchored split valve identifiers only. Require the exact Word stem, suffix, DN and unique qualified definition; repeated identifiers are held across the whole Word source even if scoped out. Review never edits Word or preselects new rows. Cancel, clearing choices and reloading cannot leak approvals.
+- Regression: real R5 shows unqualified code evidence without a shortcut. On the R5 363-row baseline, local test-only selection of all nine showed 372; Cancel and clearing restored the identical original data. No current deliverable was changed.

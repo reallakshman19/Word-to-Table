@@ -913,6 +913,35 @@ const CapsFamily = (() => {
             /^\d{1,9}$/.test(stem)&&/^\d+$/.test(suffix)&&stem.length+suffix.length===10;
         return ok?stem+suffix:null;
     }
+
+    // Separate opt-in path: a lexical candidate never changes the numeric mapper's default.
+    function valveAlphaKey(evidence,stem,suffix,dn){
+        if(!/^[A-Z0-9]{6}$/.test(stem)||!/^[A-Z0-9]{4}$/.test(suffix)||!/[A-Z]/.test(stem+suffix)||
+            !Object.hasOwn(npsByDn,dn))return null;
+        const facts=[evidence.stem,evidence.mesc,evidence.size];
+        const values=[stem,suffix,String(dn)];
+        if(facts.some((f,i)=>!f?.id||String(f.raw).trim()!==values[i]))return null;
+        return JSON.stringify([...facts.map(f=>f.id),stem+' '+suffix,String(dn)]);
+    }
+    function qualifiedValveAlphaKeys(discovery,selection){
+        // Count across the entire source; filtering a bundle/DN must not hide a collision.
+        const full=mescBasis(discovery,'valves',{matrixIds:discovery.matrices.valves.map(v=>v.id)});
+        const counts=new Map();
+        for(const row of full.rows)if(row.valveAlphaKey)counts.set(row.wordCode,(counts.get(row.wordCode)??0)+1);
+        const eligible=full.rows.filter(row=>row.valveAlphaKey&&counts.get(row.wordCode)===1);
+        const wanted=new Set(Array.isArray(selection.valveAlphaApprovals)?selection.valveAlphaApprovals:[]);
+        return new Set(eligible.filter(row=>wanted.has(row.valveAlphaKey)).map(row=>row.valveAlphaKey));
+    }
+    function valveAlphaReview(source,discovery,selection,inchesPlaces,settings){
+        const base=mescBasis(discovery,'valves',selection).rows.filter(x=>x.valveAlphaKey);
+        if(!base.length)return [];
+        const proposed={...selection,valveAlphaApprovals:base.map(r=>r.valveAlphaKey)};
+        const eligible=qualifiedValveAlphaKeys(discovery,proposed);
+        const checked=mescFirst(source,discovery,'valves',proposed,inchesPlaces,settings);
+        const matched=new Map(checked.rows.filter(r=>r.valveAlphaKey).map(r=>[r.valveAlphaKey,r]));
+        return base.map(r=>!eligible.has(r.valveAlphaKey)?{...r,reason:'Identifier repeats in the Word source; check the duplicate before export.'}:
+            matched.get(r.valveAlphaKey)??r);
+    }
     const mescFirstFamilies=Object.freeze(['pipe','flanges','fittings','valves','misc','reducing','coated','standard','thermowell','lap']);
     const physicalMescKey=at=>JSON.stringify([at?.section??null,at?.table,at?.row,at?.column,at?.dn,at?.branchDn??null]);
     const rangePositionKey=at=>physicalMescKey({...at,dn:null,branchDn:null});
@@ -1222,7 +1251,9 @@ const CapsFamily = (() => {
                     const reason=!mesc?'This MESC is not supported by the numeric CAPS layout.':
                         !dn(d)||!Object.hasOwn(npsByDn,d)?'Word DN has no supported CAPS size.':
                         Object.values(evidence).some(f=>!f?.id)?'The source MESC or size lacks an exact Word location.':null;
+                    const alphaKey=family==='valves'&&m.dialect===splitValveDialect?valveAlphaKey(evidence,stem,suffix,d):null;
                     rows.push({mesc,wordCode:mesc??[stem,suffix].filter(Boolean).join(' '),at,evidence,
+                        ...(alphaKey?{valveAlphaKey:alphaKey}:{}),
                         nps:dn(d)?npsByDn[d]??null:null,description:val(row,0),status:reason?'held':'candidate',reason});
                 }
             }
@@ -1239,6 +1270,11 @@ const CapsFamily = (() => {
         const isRangeHold=row=>row.rangePending===true;
         let classIssues=[],error=null,seeds=basis.rows;
         if(!basis.supported)return {...basis,columns,accepted};
+        if(family==='valves'&&selection.valveAlphaApprovals?.length){
+            const alpha=qualifiedValveAlphaKeys(discovery,selection);
+            seeds=seeds.map(row=>alpha.has(row.valveAlphaKey)?
+                {...row,mesc:row.wordCode,status:'candidate',reason:null}:row);
+        }
         if(seeds.some(row=>row.status==='candidate'||expand&&isRangeHold(row)))try{
             const mappingSelection={...selection,...(family==='reducing'?{expandRanges:expand}:{}),
                 ...(selection.compactBolt?{compactBolt:{...selection.compactBolt,consolidate:false}}:{})};
@@ -1491,7 +1527,7 @@ const CapsFamily = (() => {
                             [i<18?sch[0].from?.fact:bsch[0].from?.fact],i%2===0?'source':'derived'):
                         field(output,i,'Schedule from the selected Word table',[i<18?sch[0].from?.fact:bsch[0].from?.fact],'source'))),
                 ...(draftOnly?[18,19].map(i=>field(output,i,'Schedule missing in source',[branchNeed.blankCell],'unresolved')):[]),
-                field(output,26,m.kind==='wide'?'Join the Word MESC stem and suffix':'Full MESC in Word',
+                field(output,26,derivation?.valveAlphaApproval?'User approved this exact Word valve identifier':m.kind==='wide'?'Join the Word MESC stem and suffix':'Full MESC in Word',
                     [derivation?.stem,codeFact],m.kind==='wide'?'derived':'source'),
                 {...field(output,28,'Word component material',[x.from[3]?.fact],'source'),
                     ...(x.trim?{supporting:[{label:'Valve trim (audit only; no CAPS field)',value:x.trim.raw,source:x.trim}]}:{}),
@@ -1510,6 +1546,8 @@ const CapsFamily = (() => {
                     ...(branchScheduleInput?{branchScheduleInput}:{}),
                     npsRule:'family-profile-dn-nps/v1',inchesPlaces}});
         }
+        const alphaAllowed=family==='valves'&&selection.valveAlphaApprovals?.length?
+            qualifiedValveAlphaKeys(discovery,selection):new Set();
         const valveDn=family==='valves'?selection.valveDn:null;
         const valveIds=family==='valves'?new Set(matrixScopes.map(m=>m.id)):null;
         if(valveDn!=null&&!discovery.matrices.valves.some(m=>m.dns.includes(valveDn)))
@@ -1691,7 +1729,10 @@ const CapsFamily = (() => {
                         const splitMisc=m.dialect===splitMiscDialect;
                         const matching=definitions.filter(x=>x.dialect===m.dialect&&x.desc===description&&within(x,d)&&
                             (!m.definitionIds||m.definitionIds.includes(x.id)));
-                        if(splitValve&&/^[A-Z0-9]{6}$/.test(stemRaw)&&/^[A-Z0-9]{4}$/.test(code)&&/[A-Z]/.test(stemRaw+code)){
+                        const alphaKey=splitValve?valveAlphaKey({stem:cell(row,1)?.fact,mesc:codeFact,
+                            size:cell(dnHeader,col)?.fact},stemRaw,code,d):null;
+                        const alphaApproved=alphaKey&&alphaAllowed.has(alphaKey);
+                        if(!valveExcluded&&!alphaApproved&&splitValve&&/^[A-Z0-9]{6}$/.test(stemRaw)&&/^[A-Z0-9]{4}$/.test(code)&&/[A-Z]/.test(stemRaw+code)){
                             issues.push({...at,code:'valve-alphanumeric-identifier',mesc:stemRaw+code,
                                 component:matching.length===1?matching[0].short:null,source:codeFact??null,
                                 notExported:[cell(row,0)?.fact,cell(row,1)?.fact,codeFact,cell(dnHeader,col)?.fact,
@@ -1699,7 +1740,7 @@ const CapsFamily = (() => {
                                 reason:'Source valve has an alphanumeric identifier. The numeric CAPS export does not support it.'});
                             continue;
                         }
-                        const mesc=wideMesc(stemRaw,code,m.dialect);
+                        const mesc=alphaApproved?stemRaw+' '+code:wideMesc(stemRaw,code,m.dialect);
                         if(valveExcluded){
                             // Keep the precise source coordinate even when the whole bundle is excluded.
                             if(code)excluded.push({...at,code:'valve-user-scope',source:codeFact??null,
@@ -1712,7 +1753,7 @@ const CapsFamily = (() => {
                         }
                         emit({m,at,d,mesc,matching,
                             codeFact,descriptionFact:cell(row,0)?.fact,runFact:cell(dnHeader,col)?.fact,
-                            derivation:{stem:cell(row,1)?.fact,suffix:codeFact,...(m.dialect?{dialect:m.dialect,
+                            derivation:{stem:cell(row,1)?.fact,suffix:codeFact,...(alphaApproved?{valveAlphaApproval:'User selected this Word row'}:{}),...(m.dialect?{dialect:m.dialect,
                                 dnHeaderTable:m.headerTable,dnHeader:cell(dnHeader,col)?.fact,
                                 scheduleTable:m.dialect==='split-pipe/v1'||m.dialect==='split-fittings/v1'?scheduleScope?.number??null:null,
                                 ...(m.dialect==='split-flanges/v1'?{scheduleRule:'No schedule specified in split flange matrix'}:{}),
@@ -1957,5 +1998,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,draftExport,valveBundles,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();
