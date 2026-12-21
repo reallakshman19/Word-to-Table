@@ -232,3 +232,5 @@ An optional private JSON catalog prepopulates H suggestions by exact bolt family
 - Compact boltset mapping: K and H are the only mapping columns, with alternatives, source history, and Skip/Reopen in Remarks. A single catalog code or a unique current class/Word revision code is shown as a suggestion, not an applied value; conflicts without a scoped match stay unselected. No private catalog data is committed.
 
 - File-specific boltset short-name approvals remain active when saving a separately reviewed group. Only reviewed keys merge into browser storage; the current-file union is separately validated before any write. Skip remains scoped to the Word file.
+
+- Reducing Fittings shows one “Expand N Word ranges” control beside readiness, with reversible Undo, an optional source-row list and remaining holds grouped by reason. It toggles the existing per-file Word-only expansion; the converter and workbook authority are unchanged.

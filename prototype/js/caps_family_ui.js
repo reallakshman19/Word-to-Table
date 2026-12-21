@@ -71,7 +71,8 @@
         '<button type="button" id="mesc-bolt-review" aria-haspopup="dialog" hidden>Review boltset choices</button>'+
         '<button type="button" id="mesc-valve-id-review" aria-haspopup="dialog" hidden>Review valve identifiers</button>'+
         '<button type="button" id="mesc-first-batch-run" hidden>Review all families</button></div>'+
-        '<div class="mesc-export-bar"><p id="mesc-first-status" role="status"></p><div class="mesc-export-actions">'+
+        '<div class="mesc-export-bar"><div><p id="mesc-first-status" role="status"></p>'+
+        '<div id="mesc-range-action" hidden></div></div><div class="mesc-export-actions">'+
         '<button type="button" id="mesc-first-preview" aria-haspopup="dialog" disabled>Table preview</button>'+
         '<button type="button" id="mesc-first-export" disabled>Download MESC-first CAPS CSV</button>'+
         '<button type="button" id="mesc-first-audit" disabled>Download MESC-first audit</button></div></div>'+
@@ -985,6 +986,57 @@
             }
         }
     }
+    function paintWordRangeAction(view,host){
+        const panel=el('mesc-range-action'), active=view.inputs.selection.mescExpandRanges;
+        const entries=new Map(), reasons=new Map();
+        for(const row of view.result.rows){
+            if(row.rangePending||row.expandedRun){
+                const id=JSON.stringify([row.at.table,row.at.row,row.at.column]);
+                if(!entries.has(id))entries.set(id,{row,sizes:[]});
+                if(row.expandedRun)entries.get(id).sizes.push(row.at.dn);
+            }
+            if(row.status==='held'&&(active||!row.rangePending)){
+                const reason=row.reason||'Unresolved Word evidence.';
+                reasons.set(reason,(reasons.get(reason)??0)+1);
+            }
+        }
+        const count=entries.size, outputRows=[...entries.values()].reduce((n,r)=>n+r.sizes.length,0);
+        if(count||active){
+            panel.hidden=false;
+            const label=active?'Undo expansion':'Expand '+count+' Word '+(count===1?'range':'ranges');
+            const action=make('button',label);action.type='button';action.id='mesc-word-range-toggle';
+            action.onclick=()=>{
+                if(source!==view.source||mescView!==view||mescFamily!=='reducing')return;
+                mescRange.checked=!active;renderMescFirst();el('mesc-word-range-toggle')?.focus();
+            };
+            const expansionNote=active?count+' Word '+(count===1?'range':'ranges')+' produced '+outputRows+' run/branch '+(outputRows===1?'row':'rows')+'.':
+                'Uses only DN sizes listed in the loaded Word file.';
+            panel.append(action,make('p',expansionNote));
+        }
+        if(reasons.size){
+            const details=make('details'),list=make('ul');
+            details.append(make('summary','View remaining holds'),list);
+            for(const [reason,n] of reasons)list.append(make('li',n+' '+(n===1?'row':'rows')+': '+reason));
+            host.append(details);
+        }
+        if(count){
+            const detail=make('details'),scroll=make('div'),table=make('table'),thead=make('thead'),head=make('tr'),body=make('tbody');
+            scroll.className='family-scroll';
+            for(const label of ['Component / MESC','Branch DN','Run DN range',...(active?['Run DNs produced']:[]),'Word source']){
+                const h=make('th',label);h.scope='col';head.append(h);
+            }
+            for(const {row,sizes} of entries.values()){
+                const tr=make('tr'),loc=make('td','Table '+row.at.table+' / row '+row.at.row+' / col '+row.at.column+' ');
+                wordLink(loc,row.evidence.mesc,'Open source');
+                tr.append(make('td',row.component+' · '+row.wordCode),make('td',row.at.branchDn??'—'),
+                    make('td',row.runRange.join('–')),...(active?[make('td',sizes.length?sizes.join(', '):'Held')]:[]),loc);
+                body.append(tr);
+            }
+            thead.append(head);table.append(thead,body);scroll.append(table);
+            detail.append(make('summary','View '+count+' Word '+(count===1?'range':'ranges')),scroll);
+            host.append(detail);
+        }
+    }
     function paintMescFirst(){
         const status=el('mesc-first-status'), host=el('mesc-first-results'), csv=el('mesc-first-export'), audit=el('mesc-first-audit');
         const more=el('mesc-first-more'), view=mescView;
@@ -997,7 +1049,9 @@
         el('mesc-bolt-review').hidden=!source||!['all','standard'].includes(mescFamily)||!(selections.get('standard')??initial('standard')).compactBolt;
         el('mesc-valve-id-review').hidden=!source||!['all','valves'].includes(mescFamily)||
             !CapsFamily.mescBasis(discovery,'valves',selections.get('valves')??initial('valves')).rows.some(r=>r.valveAlphaKey);
-        el('mesc-first-range-option').hidden=!source||!['reducing','all'].includes(mescFamily);
+        el('mesc-first-range-option').hidden=!source||mescFamily!=='all';
+        const rangeAction=el('mesc-range-action');
+        rangeAction.hidden=true;rangeAction.replaceChildren();
         if(!view||view.source!==source){
             status.textContent=source&&mescFamily==='all'?'Review all families to check the current selections together.':
                 'Load and convert Word in Step 1 to read its MESC tables.';return;
@@ -1019,6 +1073,7 @@
             ' · '+physicalCount+' populated MESC cells'+(expanded?' · '+result.rows.length+' run/branch rows':grouped?' · '+result.rows.length+' catalogue rows':'')+
             '.'+(result.notes.length?' '+result.notes.length+' source-scope issues.':'')+
             ' Showing '+Math.min(mescLimit,shown.length)+' of '+shown.length+'. Search only filters the preview.');
+        if(reducing)paintWordRangeAction(view,host);
         if(result.notes.length){
             const notices=make('details'),list=make('ul');notices.append(make('summary','Source-scope issues'),list);
             for(const note of result.notes)list.append(make('li',note));
@@ -1117,7 +1172,8 @@
     function setMescDownloads(view,partial,held,status){
         const {result,family}=view,all=family==='all';
         const csv=el('mesc-first-export'),audit=el('mesc-first-audit');
-        csv.textContent='Download '+(partial?'partial ':'')+(all?'consolidated ':'')+'MESC-first CAPS CSV';
+        csv.textContent=family==='reducing'?'Download '+result.accepted.length+(held?' ready':'')+' '+(result.accepted.length===1?'row':'rows'):
+            'Download '+(partial?'partial ':'')+(all?'consolidated ':'')+'MESC-first CAPS CSV';
         csv.disabled=!result.accepted.length;
         const current=()=>mescView===view&&source===view.source&&!el('family-mesc').hidden;
         const stem=[source.classIdentity?.classId,source.classIdentity?.classRevision,

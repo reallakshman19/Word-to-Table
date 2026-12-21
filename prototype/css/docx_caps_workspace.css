@@ -154,3 +154,6 @@
 #tab-docx-caps #mesc-table-scroll{max-height:58vh;overflow:auto;border:1px solid var(--border);margin-bottom:.65rem}
 #tab-docx-caps #mesc-table-scroll table{width:max-content;border-spacing:0}
 #tab-docx-caps #mesc-table-scroll th{position:sticky;top:0;z-index:1}
+
+#tab-docx-caps #mesc-range-action p{margin:.3rem 0 0}
+#tab-docx-caps #mesc-first-results > details{margin-block:.5rem}
