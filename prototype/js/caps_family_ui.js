@@ -623,29 +623,36 @@
                 use.disabled=saveReviewed.disabled=!result.entries;
             }catch(error){preview.textContent=error.message;}
         };
+        const fileVariantEntries=(saved={})=>{
+            const quote=x=>'"'+String(x).replace(/"/g,'""')+'"';
+            const csv=CapsFamily.variantMasterColumns.join(',')+'\n'+
+                Object.values({...saved,...policy.variantMaster,...state.reviewed})
+                    .map(e=>[e.classId,e.revision,e.family,e.title,e.wordCode,e.variantCode,e.reference].map(quote).join(',')).join('\n');
+            return CapsFamily.parseVariantMaster(csv);
+        };
         use.onclick=()=>{
             if(source!==word||state.scope!==scope()||!state.reviewed)return;
             let reviewed=state.reviewed;
             if(kind==='variant'&&policy.variantMaster){
-                const quote=x=>'"'+String(x).replace(/"/g,'""')+'"';
-                const csv=CapsFamily.variantMasterColumns.join(',')+'\n'+Object.values(policy.variantMaster)
-                    .map(e=>[e.classId,e.revision,e.family,e.title,e.wordCode,e.variantCode,e.reference].map(quote).join(',')).join('\n');
-                try{reviewed=CapsFamily.mergeReviewedMaster(kind,JSON.stringify({schema:'caps-approved-master/v2',csv}),state.reviewedCsv).entries;}
+                try{reviewed=fileVariantEntries();}
                 catch(error){preview.textContent=error.message+' Previously applied rows were left unchanged.';return;}
             }
             activate(reviewed);
         };
         saveReviewed.onclick=()=>{
             if(source!==word||state.scope!==scope()||!state.reviewed||!state.reviewedCsv)return;
-            let merged;
+            let applied;
             try{
-                merged=CapsFamily.mergeReviewedMaster(kind,localStorage.getItem(config.store),state.reviewedCsv);
+                const merged=CapsFamily.mergeReviewedMaster(kind,localStorage.getItem(config.store),state.reviewedCsv);
+                // A file-only approval must survive this save, but must not be written to storage.
+                // Check the combined active keys and codes before changing either state.
+                applied=kind==='variant'&&policy.variantMaster?fileVariantEntries(merged.entries):merged.entries;
                 localStorage.setItem(config.store,JSON.stringify(merged.stored));
             }catch(error){
                 preview.textContent='Not saved; your previous lookup was not replaced. '+error.message+' You can still apply reviewed rows to this file.';
                 return;
             }
-            activate(merged.entries);
+            activate(applied);
         };
         let referencePanel=null;
         if(kind==='variant'){
