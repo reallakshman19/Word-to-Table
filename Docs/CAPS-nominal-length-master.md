@@ -17,3 +17,37 @@ It replaces repeated manual code entry for ordinary Standard and Coated rows onl
 In MESC-first **Standard Boltsets** or **Coated Boltsets**, use **Master lookup: instrument boltsets**. One CSV can hold both families; each subtab shows its own rows. The CSV template includes class and revision, family, pipe DN and MESC, Word/CAPS codes, quantity per assembly, all bolt dimensions, material, disposition, exact Word assembly headings, and a reference. Separate multiple exact headings using `|`.
 
 Use `reference-only` for workbook entries not supported by the current Word source. They remain visible, never populate CAPS, and cannot create a counterpart in a different family. An `approved` Standard reference must match the entire set of Word headings for that DN and MESC, the same per-assembly bolt count, one exact Word material definition, and consistent Word MESC dimensions. It produces one catalogue row and preserves every use, location and count in the audit. Do not add assembly counts together. The existing manual flow remains available when the master is off. Coated instrument references are reference-only until source matching for that family is supported.
+
+## Review a table prefilled from the loaded Word document
+
+In MESC-first, expand a master lookup and then **Review Word-prefilled table**.
+The table uses the current Word document and selected source tables, across
+ordinary Standard and Coated assemblies. Literal Word dimensions and identity
+remain locked; unknown output fields stay blank unless there is a matching
+reference. Compact bolt variant codes still use their existing dedicated controls; nominal lengths use the same exact Word dimensions.
+Unsupported or duplicate positions do not become lookup rows.
+
+Nominal references may be loaded from a CSV with the exact headers
+`Bolt length (mm),Bolt length (in)`. Values are literal nominal pairs, not
+unit conversions. Choose **Keep reference pairs in this browser** to use the
+same pair file as suggestions on later Word files, without making it an active
+master. Separately, **Use this CSV as draft reference** or **Use saved lookup as
+draft reference** uses the current master layout and the exact class/revision
+and scope. A mismatching physical nominal record is not used; disagreeing
+references leave the value blank. Explicit edits remain labelled and invalidate
+prior review. There is no bundled user catalogue or silent cross-revision fallback.
+
+**Review completed draft rows** shows what is ready versus omitted. Only
+**Apply reviewed rows to this Word file** changes the active lookup for that
+file. It does not replace a saved CSV. Existing normal import/save controls
+remain separate. Instrument rows start reference-only. Approved Standard
+instrument rows still require the existing verified match to all Word uses,
+per-use quantity, dimensions, material, and heading scope; Coated entitlement
+does not change.
+
+Verified on the original 13421 Rev N in installed Windows Chrome: 116 nominal
+rows, ten assembly variants, and one instrument group spanning two Word uses.
+Before Apply, 670 rows ready; after the reviewed ordinary lookups, 786, with the
+reference-only instrument still held. Tested the deliberate local reference
+reuse when opening the distinct 13421T0 Rev L Word and verified that previously
+staged Rev N variant codes did not transfer. User data remains private.

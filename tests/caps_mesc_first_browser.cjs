@@ -76,6 +76,26 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   const instrument=bolts.rows.filter(r=>r.kind==='instrument-bolt'&&r.mesc==='8138662761');
   assert.deepEqual(instrument.map(r=>r.at.table),[39,40]);
   assert.ok(instrument.every(r=>r.status==='held'));
+  const master=page.locator('#mesc-nominal-master');
+  await master.locator(':scope > details > summary').click();
+  const wordDraft=master.locator('[data-word-master-draft=nominal]');
+  await wordDraft.locator(':scope > summary').click();
+  await wordDraft.getByLabel('Nominal reference pairs CSV').setInputFiles({
+     name:'test-pairs.csv',mimeType:'text/csv',
+     buffer:Buffer.from('Bolt length (mm),Bolt length (in)\n120,4 3/4\n')});
+  await wordDraft.getByText(/1 reference pairs loaded/).waitFor();
+  const instrumentMaster=page.locator('#mesc-instrument-master');
+  await instrumentMaster.locator(':scope > details > summary').click();
+  const instrumentDraft=instrumentMaster.locator('[data-word-master-draft=instrument]');
+  await instrumentDraft.locator(':scope > summary').click();
+  const first=instrumentDraft.locator('[data-draft-row="1"]');
+  await first.getByText(/MESC 8138662761/).waitFor();
+  const nominal=instrumentDraft.getByLabel('Nominal length in (Y) row 1',{exact:true});
+  assert.equal(await nominal.inputValue(),'4\u00be');
+  assert.equal(await instrumentDraft.getByLabel('Use as row 1',{exact:true}).inputValue(),'reference-only');
+  await nominal.fill('4 1/2');
+  assert.match(await first.innerText(),/Edited by operator/);
+  assert.equal(await instrumentDraft.getByRole('button',{name:'Apply reviewed rows to this Word file'}).isEnabled(),false);
   await page.locator('[data-mesc-family=thermowell]').click();
   assert.match(await page.locator('#mesc-first-results').innerText(),/Stem length \(mm\)/);
   const [thermoDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#mesc-first-audit').click()]);
