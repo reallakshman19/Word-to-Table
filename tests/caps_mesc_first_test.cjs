@@ -558,6 +558,13 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  }
  assert.equal(pair(change(16,'20')).rows[0].ends[0].state,'Different wall type');
  assert.equal(pair(change(18,'')).rows[0].ends[1].state,'Workbook field missing');
+ assert.equal(pair(change(17,'')).rows[0].ends[0].state,'Workbook inch value missing');
+ const omitted={...a,cells:a.cells.map((v,i)=>i===17?'':v)};
+ const bothBlank=Verify.reducingPairReview([omitted],change(17,''),scoped).rows[0].ends[0];
+ assert.equal(bothBlank.state,'Word inch value missing');
+ assert.equal(bothBlank.catalogueEligible,false);
+ assert.equal(pair(change(17,'BAD')).rows[0].ends[0].state,'Invalid metric inch evidence');
+
  assert.equal(pair(change(12,100)).workbookOnly.length,1);
  assert.equal(a.cells[17],'0.787');
 
@@ -597,7 +604,7 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
 }
 
 {
- vm.runInContext(fs.readFileSync(path.join(dir,'caps_family_verify.js'),'utf8'),sandbox,{filename:'caps_family_verify.js'});
+
  const Verify=vm.runInContext('CapsFamilyVerify',sandbox);
  const assembly='Std boltset standard flg', material='ASTM A320-L43/A194-7L';
  const nominal={key:'nominal-1',values:{family:'standard',assembly_title:assembly,pipe_dn:'40',mesc:'8138661591',

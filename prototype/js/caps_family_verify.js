@@ -354,6 +354,9 @@ const CapsFamilyVerify = (() => {
                 // for a reported wall thickness.
                 const comparison=!b?'Not matched':!a[0]?'Word field missing':!b[0]?'Workbook field missing':
                     decimalWall(a[0])!==decimalWall(b[0])?'Different wall type':
+                    mode==='metric wall'&&!a[1]?'Word inch value missing':
+                    mode==='metric wall'&&!b[1]?'Workbook inch value missing':
+                    mode==='metric wall'&&(!reviewInches(a[1])||!reviewInches(b[1]))?'Invalid metric inch evidence':
                     a.every((v,j)=>v===b[j]||mode==='metric wall'&&v&&b[j]&&Number(v)===Number(b[j]))?'Match':'Different';
                 return {end:i?'Branch':'Run',mode,word:a,workbook:b,state:comparison,
                     catalogueEligible:!historical&&comparison==='Match',
