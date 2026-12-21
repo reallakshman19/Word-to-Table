@@ -48,7 +48,7 @@ const CapsFamilyVerify = (() => {
             expected.get(k).push(row);
         }
         const missing=[], outsideSelection=[], scopedRelabels=[], extra=[], conflicts=[], materialNotation=[], unresolvedBoltLength=[], unresolvedOptional=new Map(), revisionDifferences=new Map();
-        let matched=0;
+        let matched=0, referenceOverlaps=0;
         // Retain exact short-name matching as the primary identity. A unique
         // compact thermowell with the same explicit variant description, DN
         // and MESC can expose a code conflict instead of a missing/extra pair.
@@ -76,7 +76,9 @@ const CapsFamilyVerify = (() => {
                     actual=candidate;
                     reconciled.add(candidate.key);
                 }
-            }else if(actual)matched++;
+            }else if(actual){
+                if(classMapping)referenceOverlaps++;else matched++;
+            }
             let relabelled=false;
             if(!actual){
                 const evidence=scopedOut?.get(k);
@@ -127,7 +129,7 @@ const CapsFamilyVerify = (() => {
             if(differences.length)conflicts.push({key:k,referenceRow:row.number,at:actual.at,differences});
         }
         for(const [k,r] of local)if(!expected.has(k)&&!reconciled.has(k))extra.push({key:k,at:r.at});
-        return {matched,missing,extra,conflicts,invalid,otherScope,...(scopedOut?{outsideSelection,scopedRelabels}:{}),...(result.family==='misc'?{otherScopeKinds,unclassified}:{}),
+        return {matched,referenceOverlaps,referenceOnly:!!classMapping,missing,extra,conflicts,invalid,otherScope,...(scopedOut?{outsideSelection,scopedRelabels}:{}),...(result.family==='misc'?{otherScopeKinds,unclassified}:{}),
             ...(unresolvedBoltLength.length?{unresolvedBoltLength}:{}),...(classMapping?{classMapping}:{}),...(materialNotation.length?{materialNotation}:{}),
             revisionDifferences:Object.fromEntries(revisionDifferences),unresolvedOptional:Object.fromEntries(unresolvedOptional)};
     }
@@ -184,7 +186,9 @@ const CapsFamilyVerify = (() => {
         const key=(...parts)=>JSON.stringify(parts.map(norm));
         const groupKey=v=>key(v.family,v.assembly_title);
         let scoped=0, nominalCount=0, variantCount=0, materialConflicts=0;
-        if(!classId||!revision||!rating||!selectedClass)return {entries,notes,scoped,nominalCount,variantCount,materialConflicts};
+        const referenceOnly=!!selectedClass&&selectedClass!==classId;
+        if(!classId||!revision||!rating||!selectedClass||referenceOnly)
+            return {entries,notes,scoped,nominalCount,variantCount,materialConflicts,referenceOnly};
         for(const r of reference.rows){
             const c=r.cells.map(norm);
             if(c[0]!==selectedClass||c[5]!==revision||c[4]!==rating||c[11]!=='OT'||c[9]!=='Studbolt with nuts')continue;
@@ -239,8 +243,10 @@ const CapsFamilyVerify = (() => {
         }
         return {entries,notes,scoped,nominalCount,variantCount,materialConflicts};
     }
-    function boltSuggestions(physical,reference,classId,revision,rating){
+    function boltSuggestions(physical,reference,classId,revision,rating,wordClass=classId){
         const proposals=[], holds=[];
+        if(!norm(wordClass)||norm(classId)!==norm(wordClass))
+            return {proposals,holds:['Reference only: workbook class differs from the Word class.']};
         const sourceGroups=new Map(), workbookGroups=new Map(), lengthKeys=new Set();
         const add=(map,k,v)=>map.set(k,[...(map.get(k)??[]),v]);
         for(const v of physical.variants){
@@ -317,6 +323,7 @@ const CapsFamilyVerify = (() => {
                 return [{id:JSON.stringify([row.key,row.at.table,row.at.row,row.at.column,i]),component:c[6],
                     mesc:c[26],run:c[12],branch:c[14],end,col,mm,inches,wordSource:source.sources[0],
                     referenceAddress:paired?col+hit.number:null,referenceValue:paired?refIn:null,
+                    referenceOnly:!!exactClass&&exactClass!==norm(c[0]),
                     state:paired?Number(inches)===Number(refIn)?'Match':'Different':!reference?'No workbook loaded':
                         matches.length>1?'Multiple workbook rows':hit?'Workbook wall/specification does not match':'No same-revision workbook row'}];
             });
@@ -327,26 +334,30 @@ const CapsFamilyVerify = (() => {
     function reducingPairReview(accepted,reference,scope){
         const classId=norm(scope.classId), wordRevision=norm(scope.wordRevision), revision=norm(scope.revision||wordRevision);
         const historical=!!revision&&revision!==wordRevision;
+        const wordClass=norm(scope.wordClass||(accepted??[])[0]?.cells?.[0]);
+        const referenceOnly=!!classId&&classId!==wordClass;
+        const family=scope.family==='fittings'?'fittings':'reducing',standard=family==='fittings';
+        const group=CapsFamily.families[family].group;
         const referenceRows=new Map(), seen=new Set(), rows=[];
         let eligible=0;
         for(const record of reference?.rows??[]){
             const c=record.cells;
-            if(!classId||!revision||!valid('reducing',c)||norm(c[11])!=='RF'||norm(c[0])!==classId||norm(c[5])!==revision)continue;
-            const k=key('reducing',c);
+            if(!classId||!revision||!valid(family,c)||norm(c[11])!==group||norm(c[0])!==classId||norm(c[5])!==revision)continue;
+            const k=key(family,c);
             if(!referenceRows.has(k))referenceRows.set(k,[]);
             referenceRows.get(k).push(record);eligible++;
         }
-        const columns=[16,17,18,19];
+        const columns=standard?[16,17]:[16,17,18,19];
         for(const row of accepted??[]){
             const c=row.cells;
-            if(!valid('reducing',c)||norm(c[5])!==wordRevision)continue;
-            const k=key('reducing',c);
+            if(!valid(family,c)||norm(c[5])!==wordRevision)continue;
+            const k=key(family,c);
             const candidates=referenceRows.get(k)??[], hit=candidates.length===1?candidates[0]:null;
             if(candidates.length)seen.add(k);
             const usingSpecification=hit&&[4,9,28].every(i=>norm(c[i])&&norm(c[i])===norm(hit.cells[i]));
             const ref=usingSpecification?columns.map(i=>norm(hit.cells[i])):null;
             const word=columns.map(i=>norm(c[i]));
-            const ends=[0,2].map((start,i)=>{
+            const ends=(standard?[0]:[0,2]).map((start,i)=>{
                 const a=word.slice(start,start+2),b=ref?.slice(start,start+2)??null;
                 const mode=a[0]?decimalWall(a[0])?'metric wall':'schedule':'missing';
                 // Do not read a plain workbook number as mm merely because the
@@ -358,19 +369,29 @@ const CapsFamilyVerify = (() => {
                     mode==='metric wall'&&!b[1]?'Workbook inch value missing':
                     mode==='metric wall'&&(!reviewInches(a[1])||!reviewInches(b[1]))?'Invalid metric inch evidence':
                     a.every((v,j)=>v===b[j]||mode==='metric wall'&&v&&b[j]&&Number(v)===Number(b[j]))?'Match':'Different';
-                return {end:i?'Branch':'Run',mode,word:a,workbook:b,state:comparison,
-                    catalogueEligible:!historical&&comparison==='Match',
+                return {end:standard?'Fitting':i?'Branch':'Run',mode,word:a,workbook:b,state:comparison,
+                    catalogueEligible:!historical&&!referenceOnly&&comparison==='Match',
                     source:[16+start,17+start].flatMap(j=>row.fields?.filter(f=>f.index===j).flatMap(f=>f.sources??[])??[])};
             });
             rows.push({component:norm(c[6]),description:norm(c[9]),mesc:norm(c[26]),run:norm(c[12]),branch:norm(c[14]),
                 rating:norm(c[4]),material:norm(c[28]),referenceRating:norm(hit?.cells[4]),referenceMaterial:norm(hit?.cells[28]),
                 wordAt:row.at,referenceRows:candidates.map(r=>r.number),status:!reference?'No workbook loaded':
                     !candidates.length?'No matching size pair':!hit?'Multiple workbook rows':!usingSpecification?'Specification conflict':
-                    historical?'Historical comparison only':'Qualified identity',ends});
+                    referenceOnly?'Base-class reference only':historical?'Historical comparison only':'Qualified identity',ends});
         }
+        const materialHolds=standard?(scope.held??[]).filter(r=>r.definitionCandidates?.length>1).map(r=>{
+            const candidates=r.definitionCandidates.map(d=>{
+                const cells=[]; cells[6]=d.component;cells[12]=r.at.dn;cells[14]='';cells[26]=r.mesc;
+                const k=key(family,cells);
+                const matches=(referenceRows.get(k)??[]).filter(x=>norm(x.cells[4])===norm(scope.rating)&&
+                    norm(x.cells[9])===norm(d.description)&&norm(x.cells[28])===norm(d.material));
+                return {...d,referenceRows:matches.map(x=>x.number)};
+            });
+            return {mesc:r.mesc,dn:r.at.dn,wordAt:r.at,reason:r.reason,candidates};
+        }):[];
         const workbookOnly=[...referenceRows.entries()].filter(([k])=>!seen.has(k)).flatMap(([,rs])=>rs.map(r=>({
             row:r.number,component:norm(r.cells[6]),mesc:norm(r.cells[26]),run:norm(r.cells[12]),branch:norm(r.cells[14])})));
-        return {rows,eligible,workbookOnly,historical,reviewOnly:true};
+        return {rows,eligible,workbookOnly,materialHolds,historical,referenceOnly,reviewOnly:true};
     }
     return {read,compare,boltSuggestions,reducingInchReview,reducingPairReview,ordinaryBoltMasterReferences};
 })();

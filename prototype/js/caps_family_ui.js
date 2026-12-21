@@ -45,8 +45,8 @@
         '<p id="mesc-precision-status"></p></div>'+
         '<label id="mesc-first-range-option" hidden><input type="checkbox" id="mesc-first-range"> Expand run ranges from the selected Word DN table</label></div></section>'+
         '<div id="mesc-nominal-master" hidden></div><div id="mesc-variant-master" hidden></div><div id="mesc-instrument-master" hidden></div>'+
-        '<details id="mesc-inch-review" hidden><summary>Review wall thickness in inches</summary>'+
-        '<p>Decimal Word values, including 20.0, are mm: divide by 25.4 and round to 0.001 in. Whole schedule designations such as 20 are not converted.</p>'+
+        '<details id="mesc-inch-review" hidden><summary id="mesc-ref-caption">Review wall thickness in inches</summary>'+
+        '<p id="mesc-decimal-note">Decimal Word values, including 20.0, are mm: divide by 25.4 and round to 0.001 in. Whole schedule designations such as 20 are not converted.</p>'+
         '<p>Workbook values and edits are comparison only. The CAPS CSV always keeps the Word-derived values.</p>'+
         '<label>Reducing wall reference workbook <input type="file" id="mesc-inch-file" accept=".xlsx"></label> '+
         '<select id="mesc-inch-class" aria-label="Workbook class for inch comparison" hidden></select>'+
@@ -56,14 +56,15 @@
         '<th scope="col">Word-derived inches</th><th scope="col">Historical CAPS inches</th><th scope="col">Editable review only</th>'+
         '</tr></thead><tbody id="mesc-inch-rows"></tbody></table></div>'+
         '<button type="button" id="mesc-inch-download" disabled>Download inch comparison</button>'+
-        '<details id="mesc-size-pair"><summary>Review both ends against CAPS</summary>'+
+        '<details id="mesc-size-pair"><summary id="mesc-pair-caption">Review both ends against CAPS</summary>'+
         '<p>Review only. A different workbook revision can be compared as historical evidence; it never qualifies lookup values.</p>'+
         '<label>Workbook revision <select id="mesc-pair-revision" aria-label="Workbook revision"></select></label> '+
         '<label>Find component, MESC or DN <input type="search" id="mesc-pair-query"></label>'+
         '<p id="mesc-pair-status" role="status"></p><p id="mesc-pair-count"></p>'+
-        '<div class="family-scroll"><table><thead><tr><th scope="col">Component / MESC</th><th scope="col">Run × branch DN</th>'+
-        '<th scope="col">Word source</th><th scope="col">Run: Word → CAPS</th><th scope="col">Branch: Word → CAPS</th>'+
+        '<div class="family-scroll"><table><thead><tr><th scope="col">Component / MESC</th><th scope="col" id="mesc-pair-dn-heading">Run × branch DN</th>'+
+        '<th scope="col">Word source</th><th scope="col">Run: Word → CAPS</th><th scope="col" id="mesc-pair-branch-heading">Branch: Word → CAPS</th>'+
         '<th scope="col">Workbook evidence</th></tr></thead><tbody id="mesc-pair-rows"></tbody></table></div>'+
+        '<details id="mesc-pair-material" hidden><summary>Held Word material definitions</summary><ul id="mesc-pair-material-list"></ul></details>'+
         '<button type="button" id="mesc-pair-download" disabled>Download size-pair review</button></details></details>'+
         '<div class="mesc-preview-controls"><label>Find MESC or DN <input id="mesc-first-query" type="search"></label>'+
         '<button type="button" id="mesc-first-setup">Review source and definition tables</button>'+
@@ -306,7 +307,7 @@
             addChoice('','Choose workbook class for Rev '+(wordId.classRevision??'?'));
             const candidates=[...new Set(state.workbook?.rows.filter(r=>String(r.cells[5]).trim()===String(wordId.classRevision)&&
                 String(r.cells[4]).trim()===String(wordRating)).map(r=>String(r.cells[0]).trim()).filter(Boolean)??[])];
-            for(const name of candidates)addChoice(name,name);
+            for(const name of candidates)addChoice(name,name===String(wordId.classId)?name:name+' (reference only)');
             workbookClass.value=state.workbookClass??'';
             classLabel.hidden=!candidates.length;
             return candidates;
@@ -333,7 +334,9 @@
         };
         workbookClass.onchange=()=>{
             state.workbookClass=workbookClass.value;clearReview();reset();
-            status.textContent='Workbook class selected for comparison only. Word class stays unchanged.';
+            status.textContent=state.workbookClass===String(wordId.classId)?
+                'Same-class workbook staged for review. Nothing applied.':
+                'Reference only: a different CAPS class cannot prefill this Word class.';
         };
         const draft=()=>{
             if(!state.draft){
@@ -366,7 +369,8 @@
             header.textContent='Word fields are locked. Edit reference or missing values below; nothing applies to export until reviewed. '+
                 (state.includePairs&&nominalPairReference?'Nominal reference: '+nominalPairReference.label+'. ':'')+
                 (state.entryRefs?'Saved/imported lookup checked for exact reference matches only. ':'')+
-                (q.workbook&&state.workbookClass?q.workbook.nominalCount+' nominal length matches; '+
+                (q.workbook?.referenceOnly?'Reference only. No workbook master values staged. ':
+                    q.workbook&&state.workbookClass?q.workbook.nominalCount+' nominal length matches; '+
                     q.workbook.variantCount+' eligible variant suggestions; '+q.workbook.materialConflicts+' dimensional matches with a grade conflict. ':'')+
                 (q.held?q.held+' unsupported or duplicate Word positions are not eligible for a draft.':'');
             review.replaceChildren();
@@ -577,11 +581,20 @@
         const input=el('mesc-inch-file'), select=el('mesc-inch-class'), save=el('mesc-inch-download');
         const reviewRev=el('mesc-pair-revision'), pairQuery=el('mesc-pair-query'), pairSave=el('mesc-pair-download'),
             pairBody=el('mesc-pair-rows'), pairStatus=el('mesc-pair-status'), pairCount=el('mesc-pair-count');
-        const word=view?.family==='reducing'&&view.source===source?source:null;
+        const standard=view?.family==='fittings',family=standard?'fittings':'reducing';
+        const word=(standard||view?.family==='reducing')&&view.source===source?source:null;
+        const group=CapsFamily.families[family].group;
+        el('mesc-ref-caption').textContent=standard?'Review Standard Fittings against CAPS':'Review wall thickness in inches';
+        el('mesc-pair-caption').textContent=standard?'Review fittings and held materials':'Review both ends against CAPS';
+        el('mesc-pair-dn-heading').textContent=standard?'DN':'Run × branch DN';
+        el('mesc-pair-branch-heading').hidden=standard;
+        input.setAttribute('aria-label',standard?'Standard fittings reference workbook':'Reducing wall reference workbook');
+        el('mesc-decimal-note').hidden=standard;
+        s.hidden=save.hidden=standard;
         panel.hidden=!word;
         if(!word){save.disabled=true;return;}
-        if(!wallReview||wallReview.word!==word){
-            wallReview={word,book:null,label:'',edits:new Map(),nonce:0};
+        if(!wallReview||wallReview.word!==word||wallReview.family!==family){
+            wallReview={word,family,book:null,label:'',edits:new Map(),nonce:0};
             input.value='';select.replaceChildren();select.hidden=true;reviewRev.replaceChildren();pairQuery.value='';
             el('mesc-inch-load').textContent='';panel.open=false;
         }
@@ -590,7 +603,7 @@
         const option=(value,label)=>{const o=make('option',label);o.value=value;return o;};
         const updateRevisions=()=>{
             const keep=reviewRev.value;
-            const revisions=[...new Set(state.book?.rows.filter(r=>String(r.cells[0]).trim()===(select.value||classId)&&String(r.cells[11]).trim()==='RF')
+            const revisions=[...new Set(state.book?.rows.filter(r=>String(r.cells[0]).trim()===(select.value||classId)&&String(r.cells[11]).trim()===group)
                 .map(r=>String(r.cells[5]).trim()).filter(x=>/^[A-Za-z0-9.-]{1,12}$/.test(x))??[])].sort();
             reviewRev.replaceChildren(option('',revision+' (Word revision)'),
                 ...revisions.filter(x=>x!==revision).map(x=>option(x,x+' (historical only)')));
@@ -601,17 +614,31 @@
             if(source!==word||mescView!==view||wallReview!==state)return;
             const chosenClass=select.value||classId, chosenRevision=reviewRev.value||revision;
             const audit=CapsFamilyVerify.reducingPairReview(view.result.accepted,state.book,
-                {classId:chosenClass,wordRevision:revision,revision:chosenRevision});
+                {classId:chosenClass,wordClass:classId,wordRevision:revision,revision:chosenRevision,family,held:view.result.rows,rating:word.classRating?.rating});
             const held=view.result.rows.filter(r=>r.status==='held').length;
             const countStatus=x=>audit.rows.filter(r=>r.status===x).length;
             const ends=audit.rows.flatMap(r=>r.ends);
             pairStatus.textContent=audit.rows.length+' ready Word rows; '+held+' Word rows held separately. '+
-                (state.book?(audit.historical?'Historical only, not qualified: '+countStatus('Historical comparison only')+' identity matches. ':
+                (state.book?(audit.referenceOnly?'Base-class reference only, not a validation pair: '+
+                    countStatus('Base-class reference only')+' comparable identities; 0 qualified identities. ':
+                    audit.historical?'Historical only, not qualified: '+countStatus('Historical comparison only')+' identity matches. ':
                     countStatus('Qualified identity')+' qualified identities. ')+
                     countStatus('No matching size pair')+' ready rows with no workbook pair; '+countStatus('Multiple workbook rows')+' duplicate identities; '+
                     countStatus('Specification conflict')+' specification conflicts; '+audit.workbookOnly.length+' workbook rows with no ready Word identity. '+
                     ends.filter(e=>e.state==='Different'||e.state==='Different wall type').length+' end-value differences. ':
                     'Load a workbook to compare both ends.');
+            const heldList=el('mesc-pair-material-list');
+            heldList.replaceChildren();el('mesc-pair-material').hidden=!audit.materialHolds.length;
+            for(const r of audit.materialHolds){
+                const li=make('li','DN '+r.dn+' · MESC '+r.mesc+' · '+r.reason);
+                const defs=make('ul');
+                for(const d of r.candidates){
+                    const evidence=make('li',d.component+' · '+d.material+' · Word table '+d.table+' row '+d.row+
+                        (d.referenceRows.length?' · CAPS row '+d.referenceRows.join(', '):'')+' ');
+                    wordLink(evidence,d.materialSource,'Open material in Word');defs.append(evidence);
+                }
+                li.append(defs);heldList.append(li);
+            }
             pairBody.replaceChildren();
             const needle=pairQuery.value.trim().toLowerCase();
             const shown=audit.rows.filter(r=>!needle||[r.component,r.mesc,r.run,r.branch,r.status,r.material].some(v=>v.toLowerCase().includes(needle)));
@@ -623,7 +650,7 @@
                 const ref=make('td',r.status+(r.referenceRows.length?' · CAPS row '+r.referenceRows.join(', '):''));
                 if(r.status==='Specification conflict')ref.append(make('small',' Word: '+r.rating+' / '+r.material+
                     '; CAPS: '+r.referenceRating+' / '+r.referenceMaterial));
-                tr.append(make('td',r.component+' / '+r.mesc),make('td',r.run+' × '+r.branch),wordCell,
+                tr.append(make('td',r.component+' / '+r.mesc),make('td',standard?r.run:r.run+' × '+r.branch),wordCell,
                     ...r.ends.map(e=>make('td',format(e,'word')+' → '+format(e,'workbook')+' ('+e.state+')')),ref);
                 pairBody.append(tr);
             }
@@ -631,12 +658,13 @@
             pairSave.disabled=!audit.rows.length;
             pairSave.onclick=()=>{
                 if(source!==word||mescView!==view||wallReview!==state)return;
-                download('CAPS-reducing-size-pair-review.json',JSON.stringify({schema:'caps-reducing-size-pair-review/v1',
+                download(standard?'CAPS-standard-fitting-review.json':'CAPS-reducing-size-pair-review.json',JSON.stringify({schema:'caps-fitting-reference-review/v1',family,
                     wordSha:word.revision,wordClass:classId,wordRevision:revision,referenceClass:chosenClass,
                     referenceRevision:chosenRevision,referenceWorkbook:state.label,referenceSha:state.book?.sha256??null,
                     sourceHolds:held,runRangesExpanded:view.inputs.selection.mescExpandRanges,...audit},null,2),'application/json');
             };
 
+            if(standard){body.replaceChildren();el('mesc-inch-scroll').hidden=true;return;}
             const rows=CapsFamilyVerify.reducingInchReview(view.result.accepted,state.book,select.value||classId);
             const count=name=>rows.filter(r=>r.state===name).length;
             const affected=new Set(rows.filter(r=>r.state==='Different').map(r=>JSON.stringify([r.component,r.mesc,r.run,r.branch])));
@@ -650,7 +678,8 @@
                 wordLink(sourceCell,r.wordSource,'Open Word');
                 const workbook=make('td',r.referenceValue===null?r.state:r.referenceValue+' in ('+r.referenceAddress+')');
                 const proposal=make('td',r.referenceValue===null?'Not matched':'');
-                if(r.referenceValue!==null){
+                if(r.referenceValue!==null&&r.referenceOnly)proposal.textContent='Reference only';
+                if(r.referenceValue!==null&&!r.referenceOnly){
                     const x=make('input');x.type='text';x.inputMode='decimal';x.size=9;x.maxLength=12;
                     x.setAttribute('aria-label','Review inches '+r.end+' '+r.component+' '+r.mesc+' DN '+r.run+' x '+r.branch);
                     const editKey=JSON.stringify([select.value||classId,r.id]);
@@ -677,7 +706,8 @@
                 download('CAPS-reducing-inch-comparison.json',JSON.stringify({schema:'caps-reducing-inch-comparison/v1',
                     wordSha:word.revision,classId,revision,referenceClass:refClass,referenceWorkbook:state.label,
                     referenceSha:state.book?.sha256??null,runRangesExpanded:view.inputs.selection.mescExpandRanges,
-                    reviewOnly:true,rows:rows.map(r=>({...r,reviewInches:(state.edits.get(JSON.stringify([refClass,r.id]))??r.referenceValue)?.trim()??null}))},null,2),'application/json');
+                    reviewOnly:true,referenceOnly:refClass!==classId,rows:rows.map(r=>({...r,
+                        reviewInches:r.referenceOnly?null:(state.edits.get(JSON.stringify([refClass,r.id]))??r.referenceValue)?.trim()??null}))},null,2),'application/json');
             };
         };
         select.onchange=()=>{reviewRev.value='';updateRevisions();render();};
@@ -689,15 +719,15 @@
             try{
                 const book=await CapsFamilyVerify.read(file);
                 if(!current())return;
-                const classes=[...new Set(book.rows.filter(r=>String(r.cells[11]).trim()==='RF')
+                const classes=[...new Set(book.rows.filter(r=>String(r.cells[11]).trim()===group)
                     .map(r=>String(r.cells[0]).trim()).filter(x=>/^[A-Za-z0-9-]{1,32}$/.test(x)))].sort();
-                if(!classes.length)throw Error('No reducing fittings found in this workbook.');
+                if(!classes.length)throw Error('No '+(standard?'standard':'reducing')+' fittings found in this workbook.');
                 state.book=book;state.label=file.name;state.edits.clear();
                 reviewRev.value='';
-                select.replaceChildren(option('',classId+' (exact Word class)'),...classes.filter(x=>x!==classId).map(x=>option(x,x+' (comparison only)')));
+                select.replaceChildren(option('',classId+' (exact Word class)'),...classes.filter(x=>x!==classId).map(x=>option(x,x+' (reference only)')));
                 select.hidden=false;
                 notice.textContent=classes.includes(classId)?'Workbook loaded for comparison.':
-                    'Choose the matching workbook class explicitly. Word class and export stay unchanged.';
+                    'Choose a base class for reference only. It cannot validate this Word export.';
                 paintInchReview(mescView);
             }catch(e){if(current())notice.textContent=e.message+(state.book?' Previous comparison retained.':'');}
         };
@@ -1879,7 +1909,7 @@
             smart.open=true;
             const candidates=[...new Set(reference.rows.filter(r=>String(r.cells[5]).trim()===id.classRevision).map(r=>String(r.cells[0]).trim()).filter(Boolean))];
             opt(select,'','Choose the matching workbook class');
-            for(const name of candidates)opt(select,name,name);
+            for(const name of candidates)opt(select,name,name===id.classId?name:name+' (reference only)');
             select.value=selected.smartClass??(candidates.includes(id.classId)?id.classId:'');
             select.onchange=()=>{selected.smartClass=select.value;renderSuggestions();};smart.append(lookup,detail);
             renderSuggestions();
@@ -1888,7 +1918,7 @@
             detail.replaceChildren();
             if(!select.value)return;
             const snapshot=reference, cls=select.value;
-            const {proposals,holds}=CapsFamilyVerify.boltSuggestions(physical,snapshot,cls,id.classRevision,source.classRating?.rating);
+            const {proposals,holds}=CapsFamilyVerify.boltSuggestions(physical,snapshot,cls,id.classRevision,source.classRating?.rating,id.classId);
             const list=make('details'), items=make('ul');
             const blank=x=>!String(get(x.field,x.key)??'').trim()&&!profile.touched[evidenceKey(x.field,x.key)];
             list.append(make('summary',proposals.length+' supported suggestions · '+proposals.filter(blank).length+' blank fields to fill · '+holds.length+' unresolved'));
@@ -1897,7 +1927,7 @@
             for(const h of holds)items.append(make('li',h));list.append(items);
             const apply=make('button','Apply non-conflicting suggestions');apply.type='button';apply.disabled=!proposals.some(blank);
             apply.onclick=()=>{
-                if(reference!==snapshot||select.value!==cls)return;
+                if(reference!==snapshot||select.value!==cls||source?.classIdentity?.classId!==cls)return;
                 for(const x of proposals.filter(blank))put(x.field,x.key,x.value,{workbookSha:snapshot.sha256,workbookClass:cls,rows:x.rows,value:x.value});
                 invalidate();renderEditor();
             };
@@ -1919,7 +1949,11 @@
                 if(!saved)return;
                 for(const [field,items] of Object.entries({short:{short:saved.short},codes:saved.codes,lengths:saved.lengths,labels:saved.labels}))
                     for(const [key,value] of Object.entries(items??{}))
-                        if(typeof value==='string'&&value&&!get(field,key)&&!profile.touched[evidenceKey(field,key)])put(field,key,value,saved.evidence?.[evidenceKey(field,key)]);
+                        {
+                            const evidence=saved.evidence?.[evidenceKey(field,key)];
+                            if(evidence?.workbookSha&&evidence.workbookClass!==id.classId)continue;
+                            if(typeof value==='string'&&value&&!get(field,key)&&!profile.touched[evidenceKey(field,key)])put(field,key,value,evidence);
+                        }
                 invalidate();renderEditor();
             }catch{status.textContent='Could not read the saved profile.';}
         };
@@ -2036,8 +2070,8 @@
             const selectedClass=el('family-reference-class').value;
             for(const e of run.entries.filter(e=>e.result)){
                 const m=compareWorkbook(e.result,selectedClass);
-                if(!m.matched&&!m.conflicts.length&&!m.missing.length&&!m.outsideSelection?.length&&!m.extra.length&&!m.invalid.length)continue;
-                const comparedLabel=e.title+': '+m.matched+' matched keys; '+m.conflicts.length+' conflicts, '+m.missing.length+' reference-only, '+m.extra.length+' export-only'+
+                if(!m.matched&&!m.referenceOverlaps&&!m.conflicts.length&&!m.missing.length&&!m.outsideSelection?.length&&!m.extra.length&&!m.invalid.length)continue;
+                const comparedLabel=e.title+': '+(m.referenceOnly?'reference only, '+m.referenceOverlaps+' overlapping keys; 0 validated; ':m.matched+' matched keys; ')+m.conflicts.length+' conflicts, '+m.missing.length+' reference-only, '+m.extra.length+' export-only'+
                     (m.outsideSelection?' · '+m.outsideSelection.length+' outside selected scope':'')+
                     (m.invalid.length?', '+m.invalid.length+' invalid or outside selected class/revision':'')+
                     (Object.keys(m.revisionDifferences).length?' · revision differs':'');
@@ -2658,8 +2692,8 @@
                 ' otherwise exportable workbook rows are outside the selected scope. They are not counted as missing.'));
             if(match.scopedRelabels?.length)node.append(make('p',match.scopedRelabels.length+
                 ' grouped bolt specifications remain under a different selected Word assembly label.'));
-            if(match.classMapping)node.append(make('p','Comparison only: Word class '+match.classMapping.source+' → workbook class '+match.classMapping.reference+' (Rev '+match.classMapping.revision+').'));
-            node.append(make('p',match.matched+' matched by '+(CapsFamily.isBoltFamily(family)?'Word variant title, pipe DN and MESC':family==='reducing'?'short name, run DN, branch DN and MESC':'short name, DN and MESC')+' · '+match.missing.length+' missing · '+match.extra.length+
+            if(match.classMapping)node.append(make('p','Reference only, not a validation pair: Word class '+match.classMapping.source+' → workbook class '+match.classMapping.reference+' (Rev '+match.classMapping.revision+').'));
+            node.append(make('p',(match.referenceOnly?match.referenceOverlaps+' reference overlaps (0 validated) by ':match.matched+' matched by ')+(CapsFamily.isBoltFamily(family)?'Word variant title, pipe DN and MESC':family==='reducing'?'short name, run DN, branch DN and MESC':'short name, DN and MESC')+' · '+match.missing.length+' missing · '+match.extra.length+
                 ' extra · '+match.conflicts.length+' conflicts · '+match.invalid.length+' invalid or other-class reference rows'+(family==='flanges'?' · '+match.otherScope.length+' Lap Joint rows reserved for their own tab':'')));
             if(family==='misc')node.append(make('p',match.otherScopeKinds.bolting+' boltset and '+
                 match.otherScopeKinds.alternative+' deferred Alternative reference rows excluded; '+

@@ -179,3 +179,16 @@ Use **Review wall thickness in inches** under Reducing Fittings. A decimal dot i
 ## Combined reference replay
 
 One isolated candidate retains both the boltset workbook master and reducing size-pair panel. On Windows Chrome 159, positive and negative original pairs passed. On the positive pair, switching tabs retained 100 approved Y entries and 10 H entries; the initial combined CSV was byte-identical to the bolt-only draft run. Metric inch blanks/invalid values are incomplete evidence, never a match; regression tests keep this distinct from real differences. No fixture payloads added.
+
+## MESC-63: Standard Fittings reference review
+
+Standard fittings use one ordered DN and retain competing Word material definitions with source links. A workbook can show matching witnesses for either Word definition but cannot select one or add a held row to the export.
+
+- Installed Windows Chrome 159: same-revision positive 64 ready rows, no end differences; same-revision class alias 71 ready, 9 material holds with 18 anchored definitions and 18 CAPS witnesses, 8 historical decimal differences; historical revision 80 matching identities with 8 decimal differences, no lookup approval. Exports byte-identical in all three. Node controls prevent grade candidates, other ratings or other workbook revisions from resolving a hold.
+
+## MESC-64: Reference authority boundary
+
+- Prior cross-class replay numbers are reference overlaps, not validation evidence. A derived project class stays distinct even when revision, component, dimensions and MESC coincide. Audit exports and fitting panels retain comparison data without qualification. Workbook-generated master proposals and old generated citations cannot supply another class; original Word holds remain unchanged.
+- Acceptance: verify the project/base negative case and an exact-class positive using the real files privately, plus cross-class, historical-revision and saved-input controls.
+
+- Windows Chrome: base reference gives zero qualified fitting rows and zero nominal/variant fills; the project CSV is byte-identical and nine source holds remain. Matched source regression retains 64 qualified fittings and supplies 100 nominal, 10 reviewed variant entries; historical revision is still excluded from qualification. Added converter checks for foreign workbook citations and reference-only comparisons.

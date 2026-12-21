@@ -101,6 +101,12 @@ const CapsFamily = (() => {
         if(!records.length||records.length>5000)throw Error('The CSV must contain 1 to 5,000 lookup rows.');
         return {header,records};
     }
+    // Reject old reviewed drafts whose embedded machine-generated workbook
+    // citation does not belong to the target Word class/revision.
+    function foreignWorkbookCitation(reference,classId,revision){
+        const witness=/\bCAPS ([A-Za-z0-9-]+) Rev ([A-Za-z0-9.-]+); workbook [a-f0-9]{12}\b/i.exec(reference??'');
+        return !!witness&&(witness[1]!==classId||witness[2]!==revision);
+    }
     function parseNominalMaster(csv){
         const {header,records}=readMasterCsv(csv,nominalMasterColumns);
         const entries={};
@@ -113,6 +119,7 @@ const CapsFamily = (() => {
                 boltFamilyForTitle(normalize(title))!==family||title.length>160||!dn(pipe)||!dn(count)||!dn(mm)||
                 !/^\d{10}$/.test(mesc)||!diameter||!value||!reference||reference.length>240||
                 /[\r\n]/.test(reference))fail('Invalid identity, dimensions, nominal inches, or source reference.');
+            if(foreignWorkbookCitation(reference,classId,revision))fail('Workbook citation is reference only for this class/revision.');
             const key=nominalMasterKey(classId,revision,family,title,pipe,mesc);
             if(Object.hasOwn(entries,key))fail('Duplicate class/revision/family/title/DN/MESC key.');
             entries[key]={classId,revision,family,title,pipe,mesc,count,diameter,mm,value,reference,rowNumber};
@@ -134,6 +141,7 @@ const CapsFamily = (() => {
                 !isBoltFamily(family)||boltFamilyForTitle(normalize(title))!==family||compactBoltGroup(title)||
                 title.length>160||!boltCode(wordCode)||!boltCode(variantCode)||!reference||reference.length>240||
                 /[\r\n]/.test(reference))fail('Invalid ordinary assembly, Word code, CAPS code, or source reference.');
+            if(foreignWorkbookCitation(reference,classId,revision))fail('Workbook citation is reference only for this class/revision.');
             const key=variantMasterKey(classId,revision,family,title);
             const unique=JSON.stringify([classId,revision,family,variantCode]);
             if(Object.hasOwn(entries,key))fail('Duplicate class/revision/family/assembly key.');
@@ -1226,7 +1234,7 @@ const CapsFamily = (() => {
     function mescFirst(source,discovery,family,selection,inchesPlaces,settings){
         if(family==='standard'&&settings?.instrumentMaster)selection={...selection,
             instrumentCatalogue:instrumentCatalogue(discovery,selection,source.classIdentity,settings.instrumentMaster)};
-        const basis=mescBasis(discovery,family,selection), accepted=[],counts=new Map(),resolved=new Map(),issues=new Map();
+        const basis=mescBasis(discovery,family,selection), accepted=[],counts=new Map(),resolved=new Map(),issues=new Map(),definitionIssues=new Map();
         const expand=family==='reducing'&&selection.mescExpandRanges===true;
         const isRangeHold=row=>row.rangePending===true;
         let classIssues=[],error=null,seeds=basis.rows;
@@ -1238,6 +1246,7 @@ const CapsFamily = (() => {
             classIssues=result.issues.filter(x=>x.scope==='class').map(x=>x.reason);
             for(const x of result.issues)if(x.row!=null){
                 issues.set(physicalMescKey(x),x.reason);
+                if(x.definitionCandidates)definitionIssues.set(physicalMescKey(x),x.definitionCandidates);
                 if(expand&&x.dn==null)issues.set(rangePositionKey(x),x.reason);
             }
             if(expand){
@@ -1291,6 +1300,7 @@ const CapsFamily = (() => {
             const match=options.length===1?options[0]:null;
             const missing=match?.fields.find(f=>f.basis==='unresolved');
             if(!match||missing)return {...row,status:'held',
+                ...(definitionIssues.has(at)?{definitionCandidates:definitionIssues.get(at)}:{}),
                 reason:issues.get(at)??error??missing?.rule??(classIssues.join(' ')||'No uniquely qualified CAPS row from the selected earlier Word tables.')};
             accepted.push(match);
             return {...row,status:'ready',fields:match.fields,cells:match.cells,context:match.context};
@@ -1384,7 +1394,13 @@ const CapsFamily = (() => {
         function emit({m,at,d,branch=null,mesc,matching,codeFact,descriptionFact,runFact,branchFact,derivation,thermowellInput=null}){
             const issue=reason=>issues.push({...at,reason,source:codeFact??null});
             if(matching.length!==1){
-                issue(matching.length?'Multiple component definitions match this section and size.':'No exact component definition in this section for this size.');return;
+                const reason=matching.length?'Multiple component definitions match this section and size.':'No exact component definition in this section for this size.';
+                if(family==='fittings'&&matching.length>1){
+                    issues.push({...at,reason,source:codeFact??null,definitionCandidates:matching.map(x=>({
+                        component:x.short,description:x.desc,material:x.mat,lo:x.lo,hi:x.hi,table:x.table,row:x.row,
+                        materialSource:x.from[3]?.fact??null}))});
+                }else issue(reason);
+                return;
             }
             const x=matching[0], description=x.desc, needsSchedule=scheduleRule(family,description,m.dialect,x.short);
             if(needsSchedule===null){issue('Schedule applicability is not mapped for this component description.');return;}
