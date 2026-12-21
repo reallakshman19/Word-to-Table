@@ -992,15 +992,17 @@
         for(const row of view.result.rows){
             if(row.rangePending||row.expandedRun){
                 const id=JSON.stringify([row.at.table,row.at.row,row.at.column]);
-                if(!entries.has(id))entries.set(id,{row,sizes:[]});
-                if(row.expandedRun)entries.get(id).sizes.push(row.at.dn);
+                if(!entries.has(id))entries.set(id,{row,ready:[],held:[]});
+                if(row.expandedRun)entries.get(id)[row.status==='ready'?'ready':'held'].push(row.at.dn);
             }
             if(row.status==='held'&&(active||!row.rangePending)){
                 const reason=row.reason||'Unresolved Word evidence.';
                 reasons.set(reason,(reasons.get(reason)??0)+1);
             }
         }
-        const count=entries.size, outputRows=[...entries.values()].reduce((n,r)=>n+r.sizes.length,0);
+        const ranges=[...entries.values()],count=ranges.length;
+        const ready=ranges.reduce((n,r)=>n+r.ready.length,0),held=ranges.reduce((n,r)=>n+r.held.length,0);
+        const withoutSize=ranges.filter(r=>!r.ready.length&&!r.held.length).length;
         if(count||active){
             panel.hidden=false;
             const label=active?'Undo expansion':'Expand '+count+' Word '+(count===1?'range':'ranges');
@@ -1009,7 +1011,8 @@
                 if(source!==view.source||mescView!==view||mescFamily!=='reducing')return;
                 mescRange.checked=!active;renderMescFirst();el('mesc-word-range-toggle')?.focus();
             };
-            const expansionNote=active?count+' Word '+(count===1?'range':'ranges')+' produced '+outputRows+' run/branch '+(outputRows===1?'row':'rows')+'.':
+            const expansionNote=active?count+' Word '+(count===1?'range':'ranges')+' reviewed: '+ready+' ready · '+held+' held run/branch rows'+
+                (withoutSize?' · '+withoutSize+' '+(withoutSize===1?'range':'ranges')+' without a resolved run DN':'')+'.':
                 'Uses only DN sizes listed in the loaded Word file.';
             panel.append(action,make('p',expansionNote));
         }
@@ -1022,14 +1025,14 @@
         if(count){
             const detail=make('details'),scroll=make('div'),table=make('table'),thead=make('thead'),head=make('tr'),body=make('tbody');
             scroll.className='family-scroll';
-            for(const label of ['Component / MESC','Branch DN','Run DN range',...(active?['Run DNs produced']:[]),'Word source']){
+            for(const label of ['Component / MESC','Branch DN','Run DN range',...(active?['Ready run DNs','Held run DNs']:[]),'Word source']){
                 const h=make('th',label);h.scope='col';head.append(h);
             }
-            for(const {row,sizes} of entries.values()){
+            for(const {row,ready,held} of ranges){
                 const tr=make('tr'),loc=make('td','Table '+row.at.table+' / row '+row.at.row+' / col '+row.at.column+' ');
                 wordLink(loc,row.evidence.mesc,'Open source');
                 tr.append(make('td',row.component+' · '+row.wordCode),make('td',row.at.branchDn??'—'),
-                    make('td',row.runRange.join('–')),...(active?[make('td',sizes.length?sizes.join(', '):'Held')]:[]),loc);
+                    make('td',row.runRange.join('–')),...(active?[make('td',ready.join(', ')||'—'),make('td',held.join(', ')||(ready.length?'—':'No resolved run DN'))]:[]),loc);
                 body.append(tr);
             }
             thead.append(head);table.append(thead,body);scroll.append(table);

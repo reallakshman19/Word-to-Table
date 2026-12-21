@@ -234,3 +234,5 @@ An optional private JSON catalog prepopulates H suggestions by exact bolt family
 - File-specific boltset short-name approvals remain active when saving a separately reviewed group. Only reviewed keys merge into browser storage; the current-file union is separately validated before any write. Skip remains scoped to the Word file.
 
 - Reducing Fittings shows one “Expand N Word ranges” control beside readiness, with reversible Undo, an optional source-row list and remaining holds grouped by reason. It toggles the existing per-file Word-only expansion; the converter and workbook authority are unchanged.
+
+- The expanded Word range list separates ready and held run DNs; unresolved ranges without an eligible Word DN are not counted as ready rows. The R5 browser regression covers a mixed outcome.

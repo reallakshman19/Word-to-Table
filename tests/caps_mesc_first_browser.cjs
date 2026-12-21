@@ -231,6 +231,20 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   const expanded=opt.rows.filter(r=>r.expandedRun);
   assert.ok(expanded.length>0);
   assert.ok(expanded.every(r=>r.evidence.size?.id&&r.runRange[0]<=r.at.dn&&r.at.dn<=r.runRange[1]));
+  const ready=expanded.filter(r=>r.status==='ready'),held=expanded.filter(r=>r.status==='held');
+  assert.deepEqual([ready.length,held.length],[23,8]);
+  assert.match(await page.locator('#mesc-range-action').innerText(),new RegExp(ready.length+' ready .* '+held.length+' held run/branch rows'));
+  await page.getByText(/^View \d+ Word ranges?$/).click();
+  assert.equal(await disclosure.getByRole('columnheader',{name:'Ready run DNs',exact:true}).count(),1);
+  assert.equal(await disclosure.getByRole('columnheader',{name:'Held run DNs',exact:true}).count(),1);
+  const summary=await disclosure.locator('tbody tr').evaluateAll(rows=>rows.map(r=>[
+    r.cells[0].textContent.match(/\d{10}/)?.[0],r.cells[1].textContent,
+    r.cells[3].textContent.match(/\d+/g)?.map(Number)??[],r.cells[4].textContent.match(/\d+/g)?.map(Number)??[]]));
+  for(const [mesc,branch,readyDn,heldDn] of summary){
+    const sizes=(group)=>group.filter(r=>r.mesc===mesc&&String(r.at.branchDn)===branch).map(r=>r.at.dn).sort((a,b)=>a-b);
+    assert.deepEqual(readyDn.sort((a,b)=>a-b),sizes(ready));
+    assert.deepEqual(heldDn.sort((a,b)=>a-b),sizes(held));
+  }
   await page.getByRole('button',{name:'Undo expansion',exact:true}).click();
   assert.equal(await expand.textContent(),msg);
   assert.equal(await rangeToggle.isChecked(),false);
