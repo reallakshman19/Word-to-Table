@@ -167,3 +167,15 @@ Use **Review wall thickness in inches** under Reducing Fittings. A decimal dot i
 - An operator-selected different revision remains historical evidence only, never a qualified lookup or an export input. Word ranges and existing held rows remain unchanged.
 
 - Windows Chrome 159 replayed three original pairs. Same-revision positive: 253 ready identities and 506 ends with no differences. Same-revision class alias: 344 ready identities, 8 held Word codes, 12 unmatched workbook rows and 52 expected decimal conversion differences. Explicit historical revision: 352 identity matches, 52 expected decimal differences, zero qualified lookup values. Exports remained byte-identical in all three cases. Node tests cover both DNs, MESC, mixed revisions, duplicates, description/rating/material and wall token type. No private sources or exports committed.
+
+## MESC-59: Word-first ordinary bolt lookup
+
+- Draft scope: retain Word fields; compare CAPS references by explicit class and internal revision. Nominal inch evidence and material-qualified variant evidence are independent.
+- Acceptance: both original Word/workbook pairs; wrong revision, class alias, duplicate identity, physical or grade conflict, review-before-apply and no change to unrelated output.
+
+- Installed Windows Chrome 159: wrong internal revision did not stage values for the first source; the second source required explicit class mapping, offered 116 nominal inch values and withheld all 10 variant proposals after 116 material conflicts. Preview did not activate. Applying only nominal values left the consolidated export byte-identical. Private originals and private audit files excluded from the branch.
+- Node controls: exact class and alias scope, mixed revisions, unique assembly and identity, diameter/quantity/length checks, independent material conflict handling, and positive authorized-field witness.
+
+## Combined reference replay
+
+One isolated candidate retains both the boltset workbook master and reducing size-pair panel. On Windows Chrome 159, positive and negative original pairs passed. On the positive pair, switching tabs retained 100 approved Y entries and 10 H entries; the initial combined CSV was byte-identical to the bolt-only draft run. Metric inch blanks/invalid values are incomplete evidence, never a match; regression tests keep this distinct from real differences. No fixture payloads added.

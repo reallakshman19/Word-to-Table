@@ -558,8 +558,79 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  }
  assert.equal(pair(change(16,'20')).rows[0].ends[0].state,'Different wall type');
  assert.equal(pair(change(18,'')).rows[0].ends[1].state,'Workbook field missing');
+ assert.equal(pair(change(17,'')).rows[0].ends[0].state,'Workbook inch value missing');
+ const omitted={...a,cells:a.cells.map((v,i)=>i===17?'':v)};
+ const bothBlank=Verify.reducingPairReview([omitted],change(17,''),scoped).rows[0].ends[0];
+ assert.equal(bothBlank.state,'Word inch value missing');
+ assert.equal(bothBlank.catalogueEligible,false);
+ assert.equal(pair(change(17,'BAD')).rows[0].ends[0].state,'Invalid metric inch evidence');
+
  assert.equal(pair(change(12,100)).workbookOnly.length,1);
  assert.equal(a.cells[17],'0.787');
 
  console.log('Reducing inch comparison passed: decimal token, literal schedule, both ends, unique class/revision/equivalent wall and material, comparison-only.');
+}
+
+{
+ const title='Std boltset standard flg',stock=row('15','4','½','x','60','0001230001');
+ const draftSource={...source,classIdentity:{...source.classIdentity,classId:'13421T0',classRevision:'L'}};
+ const wordTitle=cell(title).fact;
+ const frame={id:'bm',kind:'bolt',title,number:7,section:'Standard',start:0,titleFact:wordTitle};
+ const def={id:'bd',family:'standard',number:2,section:'Standard'};
+ const dd={...discovery,matrices:{...discovery.matrices,standard:[frame],coated:[]},
+    contexts:[def],tables:new Map([['bm',[stock]],['bd',[row('STBT','Studbolt with nuts','-','GRADE-A')]]])};
+ const ss={standard:{matrixIds:['bm'],contextIds:['bd'],scheduleId:''}};
+ const ref=Caps.parseNominalReferencePairs('Bolt length (mm),Bolt length (in)\r\n60,2⅜\r\n');
+ assert.throws(()=>Caps.parseNominalReferencePairs('Bolt length (mm),Bolt length (in)\n60,2⅜\n60,3\n'),/unique/);
+ const nominal=Caps.buildMasterDraft('nominal',draftSource,dd,ss,{pairs:ref,pairLabel:'owner table'}).rows[0];
+ assert.deepEqual(plain([nominal.values.class_number,nominal.values.mesc,nominal.values.nominal_length_in]),['13421T0','0001230001','2⅜']);
+ assert.match(nominal.values.source_reference,/Reference pairs: owner table; Word table 7, row 1/);
+ const compiled=Caps.compileMasterDraft('nominal',[nominal]);
+ assert.equal(Object.values(compiled.entries)[0].value,'2⅜');
+ const different=Object.fromEntries(Object.entries(compiled.entries).map(([k,r])=>[k,{...r,value:'3'}]));
+ const held=Caps.buildMasterDraft('nominal',draftSource,dd,ss,{pairs:ref,entries:different}).rows[0];
+ assert.equal(held.values.nominal_length_in,'');assert.match(held.authority,/Conflict/);
+ assert.equal(Caps.compileMasterDraft('nominal',[held]).omitted,1);
+ const v=Caps.buildMasterDraft('variant',draftSource,dd,ss).rows[0];
+ assert.deepEqual(plain([v.values.word_studbolt_code,v.values.caps_variant_code]),['STBT','']);
+ assert.equal(Caps.compileMasterDraft('variant',[v]).entries,null);
+ v.values.caps_variant_code='BSFT';v.values.source_reference='Owner accepted test reference';
+ const ve=Caps.compileMasterDraft('variant',[v]).entries;
+ assert.equal(Object.values(ve)[0].variantCode,'BSFT');
+ assert.equal(Caps.buildMasterDraft('variant',{...draftSource,classIdentity:{...draftSource.classIdentity,classRevision:'M'}},dd,ss,{entries:ve}).rows[0].values.caps_variant_code,'');
+ dd.tables.set('bm',[stock,stock]);const duplicates=Caps.buildMasterDraft('nominal',draftSource,dd,ss,{pairs:ref});
+ assert.equal(duplicates.held,2);assert.equal(duplicates.rows.length,0);
+ console.log('Word-first master drafts: literal nominal pairs, alphanumeric Word class, blocked conflicts, editable CAPS reference, revision isolation and duplicate rejection passed.');
+}
+
+{
+
+ const Verify=vm.runInContext('CapsFamilyVerify',sandbox);
+ const assembly='Std boltset standard flg', material='ASTM A320-L43/A194-7L';
+ const nominal={key:'nominal-1',values:{family:'standard',assembly_title:assembly,pipe_dn:'40',mesc:'8138661591',
+     bolt_count:'4',bolt_diameter_in:'½',bolt_length_mm:'90'}};
+ const variant={key:'variant-1',values:{family:'standard',assembly_title:assembly},wordDefinitions:[{code:'STBT',material}]};
+ const c=Array(30).fill('');Object.entries({0:'13421',4:'150',5:'L',6:'STBT',7:'BSFT',9:'Studbolt with nuts',
+     10:assembly,11:'OT',20:'40',22:'½',23:'90',24:'3⅝',25:'4',26:'8138661591',28:material}).forEach(([i,v])=>c[i]=v);
+ const input={classId:'13421T0',revision:'L',rating:150,referenceClass:'13421'};
+ const mutate=(i,v)=>c.map((x,k)=>k===i?v:x);
+ const run=(rows,inputDelta={})=>Verify.ordinaryBoltMasterReferences([nominal],[variant],
+     {sha256:'000000000000',rows:rows.map((cells,i)=>({cells,number:i+2}))},{...input,...inputDelta});
+ const rates=x=>[x.nominalCount,x.variantCount,x.materialConflicts];
+ assert.deepEqual(rates(run([c])),[1,1,0]);
+ assert.deepEqual(rates(run([c],{referenceClass:''})),[0,0,0]);
+ assert.deepEqual(rates(run([mutate(5,'M')])),[0,0,0]);
+ assert.deepEqual(rates(run([mutate(5,'M')],{classId:'13421'})),[0,0,0]);
+ assert.deepEqual(rates(run([c,mutate(5,'M')],{classId:'13421'})),[1,1,0]);
+ assert.deepEqual(rates(run([c,c])),[0,0,0]);
+ for(const [i,v] of [[0,'other'],[4,'300'],[10,'Std boltset orifice flg'],[20,'50'],[22,'¾'],[23,'91'],[25,'8'],[26,'8138661592']])
+     assert.deepEqual(rates(run([mutate(i,v)])),[0,0,0]);
+ assert.deepEqual(rates(run([mutate(28,'ASTM A193-B7M/A194-2HM')])),[1,0,1]);
+ assert.match(run([mutate(28,'ASTM A193-B7M/A194-2HM')]).notes['variant-1'],/A320-L43.*A193-B7M/);
+ assert.deepEqual(rates(run([mutate(28,'')])),[1,0,0]);
+ assert.deepEqual(rates(run([mutate(6,'STB1')])),[1,0,0]);
+ assert.deepEqual(rates(run([mutate(24,'')])),[0,1,0]);
+ assert.equal(run([c]).entries['nominal-1'].value,'3⅝');
+ assert.equal(run([c]).entries['variant-1'].variantCode,'BSFT');
+ console.log('Ordinary bolt workbooks: positive witness, revision/class scope, duplicate, physical and material controls passed.');
 }
