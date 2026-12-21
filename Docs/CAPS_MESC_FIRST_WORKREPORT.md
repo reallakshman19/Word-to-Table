@@ -122,3 +122,30 @@ download matched all 24,024 required cells on 924 of 930 reference rows. Six
 instrument references lacked qualifying Word evidence and were not exported.
 Unit coverage exercises the grouped receipt and genuinely excluded control rows.
 Private source documents, lookup CSVs and outputs were not committed.
+
+### Rev L-style Word schedule applicability (draft)
+
+The ordinary three-family schedule gate can recognize a bounded list of exact
+Word code + description pairs. It does not infer schedule rules from a word
+fragment, borrow dimensions from a workbook, or use class/filename flags.
+Welding neck, BW fittings, orifice flange sets and the two qualified strainer
+definitions require the selected Word schedule. Blind/spacer/spade/spectacle
+flanges, gaskets and meterruns do not acquire pipe wall fields. The lookup
+does not override separate split layouts, overlapping definitions, valve ID
+validation, reducing ranges, export defaults or stored masters.
+
+Acceptance basis: original Rev L Word, with a separate Rev L CAPS export
+as a schedule applicability/value comparator (not a runtime input). The
+Word class ID remains as authored; the comparison workbook labels it 13421.
+
+Windows Chrome 159, original Rev L Word: flanges 0→93, fittings 0→71
+(9 ambiguous definitions still held), and misc 0→54. Valves stay 75 ready /
+32 held; reducing stays out of this batch. The independent comparison matched
+218/218 receiving component-code/DN/MESC/group identities and 1,734/1,744
+cells across eight audited columns. Ten differences are the historical
+0.344-in cells for the Word value 8.7 mm; exact decimal conversion to three
+places yields 0.343 in, and the export keeps the Word metric value. The
+original Rev N comparison retained all 670 ready rows and its held results
+unchanged. Remaining Rev L family field receipts are unchanged after
+excluding shifted CSV record positions. All private originals, Workbooks,
+CSV outputs and receipts are excluded from the repository.

@@ -729,7 +729,34 @@ const CapsFamily = (() => {
         if(/^(?:GASKET SPW CL [0-9]+(?:\/[0-9]+)?|GASKET CAMPROFILE LAT\. CL [0-9]+|METERRUN CL [0-9]+ (?:LJ|WN RF)\/ WN RF|PLUG HEX\. HEAD NPT|STRAINER Y-TYPE FL CL [0-9]+)$/.test(description))return false;
         return null;
     }
+    // The ordinary Word matrix has a second, terse vocabulary. A known pair
+    // answers schedule applicability only; it never translates the Word code,
+    // description, MESC or material. Split layouts retain their own policies.
+    const legacyWordSchedulePairs=Object.freeze({
+        flanges:new Map([
+            ['BLFL',['Blind flange',false]], ['SBNF',['Spectacle blind',false]],
+            ['SPFL',['Spade acc. Shell dwg',false]], ['SPNF',['Spade',false]],
+            ['SPRT',['Spacer ring acc. Shell dwg',false]], ['SRNF',['Spacer ring',false]],
+            ['WNFL',['Welding neck flange',true]]
+        ]),
+        fittings:new Map([
+            ['CAPB',['Cap bw',true]], ['E45B',['Elbow 45 deg LR bw',true]],
+            ['E90B',['Elbow 90 deg LR bw',true]], ['TEEB',['Tee equal bw',true]]
+        ]),
+        misc:new Map([
+            ['GKMA',['Gasket camprofile',false]], ['GKSW',['Gasket spiral wound',false]],
+            ['MTRR',['Meterrun',false]], ['ORFS',['Orifice flange set',true]],
+            ['SCYB',['Cast Strainer Y-type',true]], ['STYB',['Strainer Y-type',true]]
+        ])
+    });
+    function legacyWordScheduleRule(family,description,dialect,short){
+        const pair=dialect==null&&Object.hasOwn(legacyWordSchedulePairs,family)
+            ?legacyWordSchedulePairs[family].get(short):null;
+        return pair?.[0]===description?pair[1]:null;
+    }
     function scheduleRule(family,description,dialect,short){
+        const legacy=legacyWordScheduleRule(family,description,dialect,short);
+        if(legacy!==null)return legacy;
         if(family==='misc'&&dialect===socketPlugDialect)return description===socketPlugDescription&&short==='BPAOW'?false:null;
         if(family==='misc')return dialect===splitMiscDialect?(isSplitMiscDescription(description)?false:null):miscSchedule(description);
         if(family==='pipe')return true;
@@ -759,8 +786,9 @@ const CapsFamily = (() => {
     }
     // Legacy DN tables mix schedule designations (including integers)
     // with decimal metric wall thickness. Never convert 10, 10S, etc. as mm.
+    const legacyMetricWallPattern=/^(0|[1-9]\d{0,3})\.(\d{1,6})$/;
     function legacyScheduleWall(value){
-        const decimal=/^(0|[1-9]\d{0,3})\.(\d{1,6})$/.exec(value??'');
+        const decimal=legacyMetricWallPattern.exec(value??'');
         if(!decimal)return {mm:value,inches:value,converted:false};
         const numerator=BigInt(decimal[1]+decimal[2])*10000n;
         const denominator=254n*10n**BigInt(decimal[2].length);
@@ -1257,8 +1285,10 @@ const CapsFamily = (() => {
                     draftOnly=true;
                 }
             }
+            const terseWordRule=legacyWordScheduleRule(family,description,m.dialect,x.short);
             if(needsSchedule&&(sch?.length!==1||branch!==null&&!draftOnly&&bsch?.length!==1||
                 m.dialect==='split-fittings/v1'&&!scheduleToken(sch[0].value)||
+                terseWordRule===true&&!scheduleToken(sch[0].value)&&!legacyMetricWallPattern.test(sch[0].value)||
                 m.dialect===splitReducingDialect&&(!scheduleToken(sch[0].value)||!scheduleToken(bsch[0].value)))){
                 issue('No unique schedule for the run or branch DN in the selected table.');return;
             }
@@ -1268,7 +1298,7 @@ const CapsFamily = (() => {
             const key=rowKey(family,x.short,d,branch,mesc);
             if(classIssues.length){if(!draftOnly)blockedByClass.push({at,key,source:codeFact??null});return;}
             const sv=needsSchedule?sch[0].value:null, bv=needsSchedule&&branch!==null&&!draftOnly?bsch[0].value:null;
-            const typedWall=['pipe','reducing','flanges','fittings'].includes(family)&&!m.dialect;
+            const typedWall=!m.dialect&&(['pipe','reducing','flanges','fittings'].includes(family)||terseWordRule===true);
             const rw=typedWall?legacyScheduleWall(sv):{mm:sv,inches:sv,converted:false};
             const bw=typedWall?legacyScheduleWall(bv):{mm:bv,inches:bv,converted:false};
             if(!rw||!bw){issue('Numeric wall thickness must be positive and representable at 0.001 in.');return;}
