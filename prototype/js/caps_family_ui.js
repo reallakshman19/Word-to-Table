@@ -302,6 +302,12 @@
         off.onclick=()=>change(null);
         details.append(template,label,apply,use,off,status,preview);host.append(details);
     }
+    function mescWordUses(row){
+        if(row.instrumentUses?.length)return row.instrumentUses.map(u=>({
+            at:{...row.at,table:u.table,row:u.row},mesc:u.codeFact,heading:u.heading
+        }));
+        return row.lapUses??[{at:row.at,mesc:row.evidence.mesc}];
+    }
     function paintMescFirst(){
         const status=el('mesc-first-status'), host=el('mesc-first-results'), csv=el('mesc-first-export'), audit=el('mesc-first-audit');
         const more=el('mesc-first-more'), view=mescView;
@@ -324,13 +330,13 @@
         const query=mescQuery.value.trim().toLowerCase(),shown=result.rows.filter(r=>!query||
             r.wordCode.toLowerCase().includes(query)||String(r.at.dn)===query||r.description.toLowerCase().includes(query));
         const expanded=result.rows.some(r=>r.expandedRun);
-        const grouped=result.rows.some(r=>r.lapUses);
-        const physicalCount=expanded?new Set(result.rows.map(r=>JSON.stringify([r.at.table,r.at.row,r.at.column]))).size:
-            result.rows.reduce((n,r)=>n+(r.lapUses?.length??1),0);
+        const grouped=result.rows.some(r=>r.lapUses||r.instrumentUses?.length>1);
+        const physicalCount=new Set(result.rows.flatMap(r=>mescWordUses(r).map(({at})=>
+            JSON.stringify([at.table,at.row,at.column])))).size;
         status.replaceChildren(make('strong',result.accepted.length+' ready · '+held+' held'),
             ' · '+physicalCount+' populated MESC cells'+(expanded?' · '+result.rows.length+' run/branch rows':grouped?' · '+result.rows.length+' catalogue rows':'')+
             '.'+(result.notes.length?' '+result.notes.length+' source-scope issues.':'')+
-            ' Showing '+Math.min(mescLimit,shown.length)+' of '+shown.length+'. Search only filters the preview.');
+            ' Showing '+Math.min(mescLimit,shown.length)+' of '+shown.length+'. Search filters this source list only.');
         if(result.notes.length){
             const notices=make('details'),list=make('ul');notices.append(make('summary','Source-scope issues'),list);
             for(const note of result.notes)list.append(make('li',note));
@@ -345,11 +351,14 @@
             }
             const head=make('thead');head.append(headers);table.append(head,body);
             for(const r of shown.slice(0,mescLimit)){
-                const tr=make('tr'), src=make('td','Table '+r.at.table+' / row '+r.at.row+' / col '+r.at.column+' ');
-                wordLink(src,r.evidence.mesc,'Open source');
-                if(r.lapUses)for(const u of r.lapUses.slice(1)){
-                    const extra=make('div','Table '+u.at.table+' / row '+u.at.row+' / col '+u.at.column+' ');
-                    wordLink(extra,u.mesc,'Open additional assembly use');src.append(extra);
+                const tr=make('tr'),src=make('td'), uses=mescWordUses(r);
+                const linkedInstrument=r.instrumentUses?.length>1;
+                if(linkedInstrument)src.append(make('strong',uses.length+' Word uses'+(r.status==='ready'?' → 1 CAPS row':'')));
+                for(const [i,u] of uses.entries()){
+                    const where=make('div','Table '+u.at.table+' / row '+u.at.row+' / col '+u.at.column+' ');
+                    if(linkedInstrument)where.prepend(make('div',u.heading));
+                    wordLink(where,u.mesc,linkedInstrument?'Open source: '+u.heading:i?'Open additional assembly use':'Open source');
+                    src.append(where);
                 }
                 tr.append(make('td',r.wordCode),make('td',r.runRange&&!r.expandedRun?r.runRange.join('–'):r.at.dn??(r.requestedDn?r.requestedDn+' (unconfirmed)':'—')),make('td',r.nps??'—'),
                     ...(reducing?[make('td',r.at.branchDn??'—'),make('td',r.branchNps??'—')]:bolt?
