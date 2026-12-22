@@ -107,6 +107,30 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  await page.locator('[data-mesc-family=standard]').click();
  assert.match(await status.innerText(),/^1 ready/);assert.equal(await dl(out),mapped);
  assert.equal(await orifice.inputValue(),JSON.stringify(['TREF','STBT']));
+ // Screenshot regression: a valid coated heading with no coated Word definition
+ // still has repo short-name choices. Clicking re-extract must not manufacture Word G/material.
+ const withoutCoated=await page.evaluate(async bytes=>{
+  const z=await JSZip.loadAsync(new Uint8Array(bytes));
+  let xml=await z.file('word/document.xml').async('string');
+  xml=xml.replace(/<w:tr>(?:(?!<w:tr>)[\s\S])*?<w:t>STBC<\/w:t>(?:(?!<w:tr>)[\s\S])*?<\/w:tr>/,'');
+  const R=(...xs)=>'<w:tr>'+xs.map(x=>'<w:tc><w:p><w:r><w:t>'+x+'</w:t></w:r></w:p></w:tc>').join('')+'</w:tr>';
+  const T=(...rs)=>'<w:tbl>'+rs.join('')+'</w:tbl>';
+  xml=xml.replace('</w:body>',T(R('Coated boltset blind/spc',''))+
+      T(R('DN','nr','inch','x','mm','MESC number'),R('50','8','⅞','x','160','8000000099'))+'</w:body>');
+  z.file('word/document.xml',xml);
+  return Array.from(await z.generateAsync({type:'uint8array'}));
+ },fixture);
+ await page.getByRole('button',{name:'1. DOCX → HTML',exact:true}).click();
+ await page.locator('#fileInput').setInputFiles({name:'missing-coated-definition.docx',mimeType:'application/octet-stream',buffer:Buffer.from(withoutCoated)});
+ await page.locator('#family-convert').click();await page.locator('#family-next').click();
+ await page.locator('#mesc-first-precision').selectOption('2');
+ await page.locator('[data-mesc-family=coated]').click();
+ const emptyWord=mapping.getByRole('combobox',{name:'CAPS short name for Coated boltset blind/spc',exact:true});
+ assert.equal(await emptyWord.inputValue(),JSON.stringify(['BSS1','']));
+ assert.match(await mapping.innerText(),/No matching Word studbolt definition/);
+ await btn.click();
+ assert.match(await status.innerText(),/^0 ready · 1 held/);
+ assert.equal(await out.isDisabled(),true);
  assert.deepEqual(errors,[]);
  console.log('PASS instrument boltsets: 4 vs 8 count isolation, supplied dimensions, missing and ambiguous evidence, separate variants, shared CSV and stale export invalidation');
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

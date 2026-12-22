@@ -103,6 +103,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   const instrument=bolts.rows.filter(r=>r.kind==='instrument-bolt'&&r.mesc==='8138662761');
   assert.deepEqual(instrument.map(r=>r.at.table),[39,40]);
   assert.ok(instrument.every(r=>r.status==='held'));
+  await page.locator('#mesc-bolt-special-tools > summary').click();
   const master=page.locator('#mesc-nominal-master');
   await master.locator(':scope > details > summary').click();
   const wordDraft=master.locator('[data-word-master-draft=nominal]');

@@ -55,3 +55,12 @@
 .caps-bolt-mapping-inputs { min-inline-size: 8rem; }
 .caps-bolt-mapping-inputs label { display: block; margin-block-start: .35rem; font-size: .85em; }
 .caps-bolt-mapping-inputs label input { display: block; }
+
+/* Primary one-table CAPS boltset mapping. */
+.caps-simple-bolt-mapping { margin-block: 0.9rem; }
+.caps-simple-bolt-mapping table { width: 100%; margin-block: 0.45rem; }
+.caps-simple-bolt-mapping th,
+.caps-simple-bolt-mapping td { text-align: left; padding: 0.4rem 0.55rem; vertical-align: top; }
+.caps-simple-bolt-mapping td small { display: block; margin-top: 0.2rem; }
+.caps-simple-bolt-mapping select { min-width: 9rem; max-width: 100%; }
+#mesc-bolt-special-tools { margin-block: 0.65rem; }
