@@ -44,7 +44,9 @@
         '<select id="mesc-first-precision" aria-describedby="mesc-precision-status"></select>'+
         '<p id="mesc-precision-status"></p></div>'+
         '<label id="mesc-first-range-option" hidden><input type="checkbox" id="mesc-first-range"> Expand run ranges from the selected Word DN table</label></div></section>'+
-        '<div id="mesc-nominal-master" hidden></div><div id="mesc-variant-master" hidden></div><div id="mesc-instrument-master" hidden></div>'+
+        '<div id="mesc-variant-master" hidden></div>'+
+        '<details id="mesc-bolt-special-tools" hidden><summary>Optional: bolt dimensions and instrument assemblies</summary>'+
+        '<div id="mesc-nominal-master" hidden></div><div id="mesc-instrument-master" hidden></div></details>'+
         '<details id="mesc-inch-review" hidden><summary id="mesc-ref-caption">Review wall thickness in inches</summary>'+
         '<p id="mesc-decimal-note">Decimal Word values, including 20.0, are mm: divide by 25.4 and round to 0.001 in. Whole schedule designations such as 20 are not converted.</p>'+
         '<p>Workbook values and edits are comparison only. The CAPS CSV always keeps the Word-derived values.</p>'+
@@ -383,6 +385,17 @@
         policy.boltMappingNominals=repoBoltMappings.nominalInches;
         policy.variantMaster=CapsFamily.compileBoltMappings(rows,new Map(rows.map(row=>[row.key,simpleBoltChoice(row,state)])));
     }
+    function repoBoltOptions(row){
+        const v=row.values;
+        return repoBoltMappings.options.filter(m=>m&&m.family===v.family&&typeof m.title==='string'&&Array.isArray(m.codes)&&
+            CapsFamily.variantMasterKey(v.class_number,v.revision,v.family,m.title)===row.key).flatMap(m=>m.codes)
+            .filter(code=>typeof code==='string'&&/^[A-Z0-9]{2,12}$/.test(code));
+    }
+    function suggestedBoltChoice(row){
+        const variantCode=repoBoltOptions(row)[0];
+        return variantCode?{variantCode,wordCode:row.wordDefinitions.length===1?row.wordDefinitions[0].code:'',
+            reference:'CAPS mapping table: selected repository suggestion'}:null;
+    }
     function renderSimpleBoltMappings(){
         const host=el('mesc-variant-master'),word=source, family=mescFamily;
         host.hidden=!word||!['all','standard','coated'].includes(family);
@@ -391,35 +404,44 @@
         const state=simpleBoltState(word);
         const rows=simpleBoltRows().filter(row=>family==='all'||row.values.family===family);
         const section=make('section'),table=make('table'),head=make('thead'),hr=make('tr'),body=make('tbody');
-        section.dataset.boltMappingTable='';section.className='caps-word-master-draft';
+        section.dataset.boltMappingTable='';section.className='caps-word-master-draft caps-simple-bolt-mapping';
         for(const label of ['K · Word boltset heading','H · CAPS short name','Notes']){
             const th=make('th',label);th.scope='col';hr.append(th);
         }
         head.append(hr);table.append(head,body);
         const action=make('button','Re-extract CAPS data'),status=make('p');
         action.type='button';status.setAttribute('role','status');
-        const queue=row=>state.pending.has(row.key)?state.pending.get(row.key):simpleBoltChoice(row,state);
+        const queue=row=>state.pending.has(row.key)?state.pending.get(row.key):simpleBoltChoice(row,state)??suggestedBoltChoice(row);
         const hint=()=>{const n=rows.filter(r=>state.pending.has(r.key)).length;
             status.textContent=n?n+' mapping change'+(n===1?'':'s')+' to re-extract. Use the button to update the preview and CSV.':
                 state.notice||(repoBoltMappingUnavailable?'Saved browser mappings and manual entries still work; the repository catalogue did not load.':
-                    'Select a code, then re-extract. Nominal inch lengths use the saved mm → inch table. Unmapped headings stay held; ready rows can still be exported.');};
+                    'Saved codes are shown below. Check or change them, then re-extract. Word data that is missing stays separate from the code choices.');};
         for(const row of rows){
             const v=row.values, tr=make('tr'), heading=make('td',row.mappingLabel), input=make('td'), note=make('td');
             tr.dataset.boltMappingRow=row.matrixId;
             heading.append(make('small',row.loc+' · '+v.family+' · '+row.previewRows.length+' Word rows'));
             const chosen=queue(row), definitions=row.wordDefinitions;
-            const matched=repoBoltMappings.options.filter(m=>m&&m.family===v.family&&typeof m.title==='string'&&Array.isArray(m.codes)&&
-                CapsFamily.variantMasterKey(v.class_number,v.revision,v.family,m.title)===row.key).flatMap(m=>m.codes);
+            const matched=repoBoltOptions(row);
             const cached=CapsFamily.boltShortNameOptions(boltShortNameReferences,word.classIdentity,v.family,v.assembly_title).map(x=>x.code);
             const codes=[...new Set([...matched,...cached,chosen?.variantCode].filter(code=>typeof code==='string'&&/^[A-Z0-9]{2,12}$/.test(code)))];
             const select=make('select');select.setAttribute('aria-label','CAPS short name for '+row.mappingLabel);
             const add=(label,value)=>{const option=make('option',label);option.value=value;select.append(option);};
             add('No code selected','');
             const withDef=(label,d)=>definitions.length>1?label+' · Word '+d.code+' ('+d.material+')':label;
-            for(const code of codes)for(const d of definitions)add(withDef(code,d),JSON.stringify([code,d.code]));
-            for(const d of definitions)add(withDef('Enter a different code…',d),JSON.stringify(['@new',d.code]));
-            if(chosen?.variantCode&&definitions.some(d=>d.code===chosen.wordCode))
-                select.value=JSON.stringify([chosen.variantCode,chosen.wordCode]);
+            // H is selectable even if the Word table has no resolvable G/material.
+            // A blank Word code never qualifies a row for the generated CSV.
+            const wordChoices=definitions.length?definitions:[{code:''}];
+            for(const code of codes){
+                if(definitions.length>1)add(code+' · Word definition not selected',JSON.stringify([code,'']));
+                for(const d of wordChoices)add(withDef(code,d),JSON.stringify([code,d.code]));
+            }
+            for(const d of wordChoices)add(withDef('Enter a different code…',d),JSON.stringify(['@new',d.code]));
+            if(chosen?.variantCode){
+                const wordCode=definitions.some(d=>d.code===chosen.wordCode)?chosen.wordCode:
+                    !chosen.wordCode&&definitions.length===1?definitions[0].code:'';
+                const value=JSON.stringify([chosen.variantCode,wordCode]);
+                if([...select.options].some(x=>x.value===value))select.value=value;
+            }
             const custom=make('input');custom.type='text';custom.maxLength=12;custom.hidden=true;
             custom.setAttribute('aria-label','Edit CAPS short name for '+row.mappingLabel);
             const stage=(variantCode,wordCode)=>{
@@ -427,7 +449,8 @@
                 state.pending.set(row.key,{variantCode,wordCode,reference:'CAPS mapping table: user selection'});
                 const d=definitions.find(x=>x.code===wordCode);
                 note.textContent=variantCode&&!/^[A-Z0-9]{2,12}$/.test(variantCode)?'Use 2–12 letters or digits; this heading stays held.':
-                    d?'Word '+d.code+' · '+d.material+' · '+d.loc:definitions.length?'No CAPS code selected.':'No unique Word studbolt definition in the selected tables.';
+                    d?'Word '+d.code+' · '+d.material+' · '+d.loc:!definitions.length?'No matching Word studbolt definition/material. The code is saved separately.':
+                        variantCode?'Choose the matching Word definition in this dropdown.':'No CAPS code selected.';
                 hint();
             };
             select.onchange=()=>{
@@ -442,7 +465,7 @@
             };
             const d=definitions.find(x=>x.code===chosen?.wordCode);
             note.textContent=d?'Word '+d.code+' · '+d.material+' · '+d.loc:
-                !definitions.length?'No unique Word studbolt definition in the selected tables.':
+                !definitions.length?'No matching Word studbolt definition/material. CAPS codes are still selectable.':
                 definitions.length>1?'Choose the code with the matching Word definition.':'Select a CAPS short name.';
             input.append(select,custom);tr.append(heading,input,note);body.append(tr);
         }
@@ -453,8 +476,14 @@
         }
         action.onclick=()=>{
             if(source!==word||family!==mescFamily||!host.contains(action))return;
-            for(const row of rows)if(state.pending.has(row.key)){
-                state.saved.set(row.key,state.pending.get(row.key));state.pending.delete(row.key);
+            for(const row of rows){
+                const staged=state.pending.has(row.key)?state.pending.get(row.key):
+                    simpleBoltChoice(row,state)??suggestedBoltChoice(row);
+                if(staged){
+                    const wordCode=!staged.wordCode&&row.wordDefinitions.length===1?row.wordDefinitions[0].code:staged.wordCode;
+                    state.saved.set(row.key,{...staged,wordCode});
+                }
+                state.pending.delete(row.key);
             }
             state.notice='CAPS data re-extracted for '+(family==='all'?'all boltset families':family+' boltsets')+'.';
             if(state.store)try{
@@ -1205,6 +1234,7 @@
         const status=el('mesc-first-status'), host=el('mesc-first-results'), csv=el('mesc-first-export'), audit=el('mesc-first-audit');
         const more=el('mesc-first-more'), view=mescView;
         syncMescSettings();renderSimpleBoltMappings();for(const config of masterViews)renderMasterLookup(config);
+        el('mesc-bolt-special-tools').hidden=!source||!['all','coated','standard'].includes(mescFamily);
         paintInchReview(view);
         closeMescTable();
         host.replaceChildren();csv.disabled=true;audit.disabled=true;el('mesc-first-preview').disabled=true;more.hidden=true;

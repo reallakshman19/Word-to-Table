@@ -246,3 +246,8 @@ An optional private JSON catalog prepopulates H suggestions by exact bolt family
 - Acceptance checks: stage without changing CSV; re-extract only mapped headings; preserve family/revision isolation; verify partial export and search-only filtering on the real UI.
 - Replayed the original Word file in Chrome against the actual static bundle: 0 ready / 56 held before re-extract, then 56 ready / 0 held after four selections. A meter-run change touched only the four matching Column H cells; clearing it left 52 exportable rows. Search left downloaded bytes unchanged, and applying while on the other family did not commit pending edits.
 - The public JSON contains reusable code options and owner-supplied nominal length correspondences, not private Word/CAPS files or a class-specific production mapping. Browser choices are saved by class/revision and revalidated against the current Word heading and definition. Optional instrument and special bolt-dimension tools are unchanged.
+
+### Follow-up: prefilled codes stay visible when Word material is missing
+- The mapping dropdown lists saved CAPS options independently of the matching Word studbolt definition. Repository suggestions are shown as the starting selection, but are not included in export before Re-extract.
+- Without a Word definition, the code remains editable and saved separately; no guessed studbolt code or material is sent to the CSV. The optional dimension and instrument tools are collapsed below the mapping table.
+- Screenshot regression covers a coated heading with missing Word definition; the ordinary instrument regression remains separate.
