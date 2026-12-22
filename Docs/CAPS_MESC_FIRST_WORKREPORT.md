@@ -237,3 +237,12 @@ An optional private JSON catalog prepopulates H suggestions by exact bolt family
 
 - The expanded Word range list separates ready and held run DNs; unresolved ranges without an eligible Word DN are not counted as ready rows. The R5 browser regression covers a mixed outcome.
 - Column H is a single native short-name selector. With a private catalog loaded, pick existing suggestions directly; without one, the selector offers Load catalog or explicit manual entry. Selection stages a draft only and still requires an approved source. No benchmark values are bundled in public assets.
+
+- Boltset review is valid only in the family tab in which it was completed. Switching tabs keeps typed drafts but resets Apply and Save until the visible family is reviewed again.
+
+### One-table boltset extraction (draft)
+- Replace the ordinary Standard/Coated Column H approval workflow with one editable mapping table, a bundled JSON catalogue, and one Re-extract CAPS data action.
+- Preserve exact Word definition/material and source identity. No workbook benchmarking data is activated as extraction input.
+- Acceptance checks: stage without changing CSV; re-extract only mapped headings; preserve family/revision isolation; verify partial export and search-only filtering on the real UI.
+- Replayed the original Word file in Chrome against the actual static bundle: 0 ready / 56 held before re-extract, then 56 ready / 0 held after four selections. A meter-run change touched only the four matching Column H cells; clearing it left 52 exportable rows. Search left downloaded bytes unchanged, and applying while on the other family did not commit pending edits.
+- The public JSON contains reusable code options and owner-supplied nominal length correspondences, not private Word/CAPS files or a class-specific production mapping. Browser choices are saved by class/revision and revalidated against the current Word heading and definition. Optional instrument and special bolt-dimension tools are unchanged.

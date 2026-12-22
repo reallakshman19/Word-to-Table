@@ -8,7 +8,7 @@ def build(output):
     repo = Path(__file__).resolve().parents[1]
     source = repo / 'prototype'
     target = Path(output).resolve()
-    protected = {'prototype', 'js', 'css', 'scripts', 'tests', 'Docs', '.git'}
+    protected = {'prototype', 'js', 'css', 'data', 'scripts', 'tests', 'Docs', '.git'}
     if target == repo or repo in target.parents and target.parts[len(repo.parts)] in protected:
         raise ValueError('Choose a separate staging directory')
     if target.exists() and any(target.iterdir()):
@@ -23,6 +23,9 @@ def build(output):
             destination = target / file.relative_to(source)
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(file, destination)
+    catalogue = Path('data/caps-bolt-mappings.json')
+    (target / catalogue).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source / catalogue, target / catalogue)
     return target
 
 
