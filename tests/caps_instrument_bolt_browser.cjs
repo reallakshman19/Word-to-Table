@@ -1,6 +1,6 @@
 const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
-(async()=>{const browser=await chromium.launch({channel:'chrome'});try{
+(async()=>{const browser=await chromium.launch(process.env.CAPS_CHROMIUM?{executablePath:process.env.CAPS_CHROMIUM}:{channel:'chrome'});try{
  const page=await browser.newPage({serviceWorkers:'block'}), errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',route=>{
@@ -79,85 +79,34 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
 
  await page.getByRole('button',{name:'MESC-first (parallel)',exact:true}).click();
  await page.locator('[data-mesc-family=standard]').click();
- const mapping=page.locator('[data-word-master-draft=variant]');
- await mapping.getByRole('columnheader',{name:/K .* Comp Description bolts/}).waitFor();
- await mapping.getByRole('columnheader',{name:/H .* Short name bolts/}).waitFor();
- assert.equal(await mapping.getByRole('columnheader').count(),3);
- await mapping.getByRole('columnheader',{name:'Remarks',exact:true}).waitFor();
- await mapping.getByRole('button',{name:'Skip Std boltset orifice flg'}).click();
- assert.match(await mapping.innerText(),/2 Word rows skipped/);
- await mapping.getByRole('button',{name:'Reopen Std boltset orifice flg'}).click();
- const ambiguous=mapping.getByLabel('Suggested K mapping for Std boltset monoflg.');
- assert.equal(await ambiguous.locator('option').count(),3);
- await ambiguous.selectOption('Std boltset monoflg. ball');
- await mapping.getByRole('button',{name:'Confirm for this file'}).click();
- const newK=mapping.locator('[data-draft-row]').filter({hasText:'Std boltset monoflg. ball'});
- await newK.waitFor();
- assert.ok(await newK.locator('input[aria-label^="CAPS variant"]').isHidden());
- assert.deepEqual(await newK.locator('td select option').evaluateAll(xs=>xs.map(x=>x.value)),['','@catalog','@manual']);
-
- const options={schema:'caps-bolt-short-name-reference/v1',entries:[
-   {classId:'11999',revision:'P',referenceRevision:'N',family:'standard',title:'Std boltset orifice flg',code:'TREF',count:1,reference:'Isolated benchmark example'},
-   {classId:'12000',revision:'P',referenceRevision:'P',family:'standard',title:'Std boltset orifice flg',code:'TALT',count:2,reference:'Different class'},
-   {classId:'12000',revision:'P',referenceRevision:'P',family:'standard',title:'Std boltset monoflg. ball',code:'TCOM',count:2,reference:'One benchmark'},
-   {classId:'12001',revision:'P',referenceRevision:'P',family:'standard',title:'Std boltset monoflg. ball',code:'TCOM',count:2,reference:'Another benchmark'}
- ]};
- await mapping.getByLabel('Short-name reference catalog').setInputFiles({
-   name:'references.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(options))
- });
- const orifice=mapping.locator('[data-draft-row]').filter({hasText:'Std boltset orifice flg'});
- const list=orifice.getByLabel('Short-name suggestions for Std boltset orifice flg');
- assert.ok(await orifice.locator('input[aria-label^="CAPS variant"]').isHidden());
- assert.equal(await list.inputValue(),'');
- assert.equal(await list.locator('option').first().textContent(),'Suggested: TREF');
- assert.match(await orifice.locator('td').last().innerText(),/Alternates: TALT \(12000 P\/P\)/);
- await orifice.getByText('Reference sources',{exact:true}).click();
- assert.match(await orifice.locator('td').last().innerText(),/TREF .*11999 P\/N .* Word\/CAPS|TREF .*11999 P\/N \(Word\/CAPS\)/);
- const common=newK.locator('td select');
- assert.equal(await common.locator('option').count(),3);
- assert.equal(await common.locator('option').first().textContent(),'Suggested: TCOM');
- assert.ok(await newK.locator('input[aria-label^="CAPS variant"]').isHidden());
- await list.selectOption('TREF');
- assert.equal(await list.inputValue(),'TREF');
- assert.ok(await orifice.locator('input[aria-label^="CAPS variant"]').isHidden());
- assert.equal(await orifice.locator('input[data-draft-reference]').inputValue(),'');
- await mapping.getByRole('button',{name:'Review completed draft rows'}).click();
- assert.ok(await mapping.getByRole('button',{name:'Apply reviewed rows to this Word file'}).isDisabled());
- // Save a separately reviewed assembly without promoting or dropping a file-only mapping.
- const sb=mapping.getByRole('button',{name:'Save reviewed rows and apply'});
- const rb=mapping.getByRole('button',{name:'Review completed draft rows'});
- const store=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('caps-bolt-variant-master/v1')||'null'));
- await orifice.locator('input[data-draft-reference]').fill('Test-only authority for orifice');
- await rb.click();
- assert.ok(!await sb.isDisabled());
+ const mapping=page.locator('[data-bolt-mapping-table]');
+ await mapping.getByRole('columnheader',{name:/^K .* Word boltset heading/}).waitFor();
+ await mapping.getByRole('columnheader',{name:/^H .* CAPS short name/}).waitFor();
+ const orifice=mapping.getByLabel('CAPS short name for Std boltset orifice flg',{exact:true});
+ const btn=mapping.getByRole('button',{name:'Re-extract CAPS data',exact:true});
+ assert.equal(await mapping.locator('select').count(),1);
+ assert.equal(await mapping.locator('input[type=file]').count(),0);
+ assert.equal(await mapping.getByText(/Ambiguous Word heading/).count(),1);
+ const out=page.locator('#mesc-first-export'), status=page.locator('#mesc-first-status');
+ assert.equal(await out.isDisabled(),true);
+ await orifice.selectOption(JSON.stringify(['@new','STBT']));
+ await mapping.getByLabel('Edit CAPS short name for Std boltset orifice flg').fill('TREF');
+ assert.equal(await out.isDisabled(),true);
  await page.locator('[data-mesc-family=coated]').click();
- assert.ok(await sb.isDisabled());
- assert.ok(await mapping.getByRole('button',{name:'Apply reviewed rows to this Word file'}).isDisabled());
+ await btn.click();
  await page.locator('[data-mesc-family=standard]').click();
- assert.ok(await sb.isDisabled());
- assert.equal(await list.inputValue(),'TREF');
- assert.equal(await orifice.locator('input[data-draft-reference]').inputValue(),'Test-only authority for orifice');
- await rb.click();
- await mapping.getByRole('button',{name:'Apply reviewed rows to this Word file'}).click();
- assert.equal(await store(),null);
- await mapping.getByRole('button',{name:'Skip Std boltset orifice flg'}).click();
- await newK.locator('td select').selectOption('@manual');
- await newK.getByRole('textbox',{name:/CAPS variant/}).fill('TREF');
- await newK.locator('input[data-draft-reference]').fill('Test-only authority for monoflange');
- await rb.click(); await sb.click();
- await mapping.getByText(/CAPS code assigned to two assemblies/).waitFor();
- assert.equal(await store(),null);
- await newK.getByRole('textbox',{name:/CAPS variant/}).fill('TBALL');
- await newK.locator('input[data-draft-reference]').fill('Test-only authority for monoflange');
- await rb.click(); await sb.click();
- let disk=await store();
- assert.match(disk.csv,/TBALL/);
- assert.doesNotMatch(disk.csv,/TREF/);
- const vm=page.locator('#mesc-variant-master');
- await vm.getByText('2 master rows active for this class/revision.',{exact:true}).waitFor();
- await mapping.getByRole('button',{name:'Reopen Std boltset orifice flg'}).click();
- await vm.getByText('2 master rows active for this class/revision.',{exact:true}).waitFor();
- assert.deepEqual(await store(),disk);
+ assert.equal(await out.isDisabled(),true);
+ await btn.click();
+ assert.match(await status.innerText(),/^1 ready/);
+ const mapped=await dl(out);assert.match(mapped,/[,"]TREF[,"]/);assert.doesNotMatch(mapped,/8000000051/);
+ await page.locator('#mesc-first-query').fill('no match');
+ assert.match(await status.innerText(),/^1 ready/);assert.equal(await dl(out),mapped);
+ await page.locator('#mesc-first-query').fill('');
+ await page.locator('[data-mesc-family=coated]').click();
+ assert.equal(await out.isDisabled(),true);
+ await page.locator('[data-mesc-family=standard]').click();
+ assert.match(await status.innerText(),/^1 ready/);assert.equal(await dl(out),mapped);
+ assert.equal(await orifice.inputValue(),JSON.stringify(['TREF','STBT']));
  assert.deepEqual(errors,[]);
  console.log('PASS instrument boltsets: 4 vs 8 count isolation, supplied dimensions, missing and ambiguous evidence, separate variants, shared CSV and stale export invalidation');
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

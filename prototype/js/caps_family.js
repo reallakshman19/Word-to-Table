@@ -217,14 +217,27 @@ const CapsFamily = (() => {
         });
         return entries;
     }
+    // A mapped heading takes the Word definition and CAPS code from the same choice.
+    // Reuse the existing exact identity and syntax validation without exposing a CSV workflow.
+    function compileBoltMappings(rows, choices){
+        const entries=Object.create(null);
+        for(const [i,row] of rows.entries()){
+            const v=row.values, choice=choices.get(row.key);
+            if(!choice||!boltCode(choice.variantCode)||!row.wordDefinitions.some(d=>d.code===choice.wordCode))continue;
+            entries[row.key]={classId:v.class_number,revision:v.revision,family:v.family,title:v.assembly_title,
+                wordCode:choice.wordCode,variantCode:choice.variantCode,reference:choice.reference||'CAPS mapping table: user selection',
+                rowNumber:i+1,origin:'bolt-mapping-table'};
+        }
+        return entries;
+    }
     function resolveBoltVariant(policy,identity,family,title,manualWord,manualVariant){
         if(!policy.variantMaster||!identity)return {wordCode:manualWord,variantCode:manualVariant};
         const key=variantMasterKey(identity.classId,identity.classRevision,family,title);
         const row=Object.hasOwn(policy.variantMaster,key)?policy.variantMaster[key]:null;
-        if(!row)return {error:'No exact assembly row in the active bolt variant master.'};
-        const {wordCode,variantCode,reference,rowNumber}=row;
-        return {wordCode,variantCode,reference,masterKey:key,importRecord:rowNumber,
-            ...((manualWord&&manualWord!==wordCode||manualVariant&&manualVariant!==variantCode)?
+        if(!row)return {error:'No exact CAPS mapping for this Word heading. Select a code, then re-extract CAPS data.'};
+        const {wordCode,variantCode,reference,rowNumber,origin}=row;
+        return {wordCode,variantCode,reference,masterKey:key,importRecord:rowNumber,origin,
+            ...(origin!=='bolt-mapping-table'&&(manualWord&&manualWord!==wordCode||manualVariant&&manualVariant!==variantCode)?
                 {error:'Manual bolt codes conflict with the active variant master; clear the manual values or turn off the master.'}:{})};
     }
 
@@ -313,7 +326,8 @@ const CapsFamily = (() => {
     const policyVersion='caps-family-30/v1';
     function exportPolicy(input){
         return {version:policyVersion,includeGroup:input?.includeGroup!==false,
-            nominalLookup:input?.nominalLookup===true,nominalDecisions:Object.fromEntries(Object.entries(input?.nominalDecisions??{}).filter(([,row])=>!benchmarkEvidence(row))), nominalMaster:productionEntries(input?.nominalMaster),variantMaster:productionEntries(input?.variantMaster),instrumentMaster:productionEntries(input?.instrumentMaster)};
+            nominalLookup:input?.nominalLookup===true,nominalDecisions:Object.fromEntries(Object.entries(input?.nominalDecisions??{}).filter(([,row])=>!benchmarkEvidence(row))), nominalMaster:productionEntries(input?.nominalMaster),variantMaster:productionEntries(input?.variantMaster),instrumentMaster:productionEntries(input?.instrumentMaster),
+            boltMappingNominals:input?.boltMappingNominals??null};
     }
     function resolveNominal(mm,policy,explicit,scope){
         const decision=Object.hasOwn(policy.nominalDecisions,mm)?policy.nominalDecisions[mm]:null;
@@ -1757,8 +1771,16 @@ const CapsFamily = (() => {
                     const specified=Object.hasOwn(lengths??{},mm)?lengths[mm]:null;
                     const reviewLength=compact&&boltProfile.reviewChoices?.[mm]&&specified;
                     const scopedNominalPolicy=reviewLength?{...policy,nominalDecisions:{}}:policy;
-                    const nominal=resolveNominal(mm,scopedNominalPolicy,specified,identity?{classId:identity.classId,revision:identity.classRevision,
-                        family,title:m.mappingTitle??m.title,pipe,mesc,count,diameter}:null), inch=nominal.value;
+                    let nominal=resolveNominal(mm,scopedNominalPolicy,specified,identity?{classId:identity.classId,revision:identity.classRevision,
+                        family,title:m.mappingTitle??m.title,pipe,mesc,count,diameter}:null);
+                    if(variant?.origin==='bolt-mapping-table'&&!policy.nominalMaster&&
+                        ['lookup-not-selected','not-supplied'].includes(nominal.status)&&Object.hasOwn(policy.boltMappingNominals??{},mm)){
+                        const lookup=policy.boltMappingNominals[mm];
+                        const value=typeof lookup==='string'?explicitInches(lookup):null;
+                        if(value)nominal={value,status:'resolved',rule:'Repository nominal bolt length table',
+                            reference:'Owner-supplied nominal mm to inch pairs in CAPS mapping JSON',authority:'mapping table'};
+                    }
+                    const inch=nominal.value;
                     const at={table:m.number,row:m.start+i+1,column:6,section:m.section,dn:Number(pipe)};
                     const fact=cell(row,5)?.fact;
                     const issue=reason=>issues.push({...at,source:fact??null,...(compact?{mesc}:{}),reason});
@@ -1793,7 +1815,7 @@ const CapsFamily = (() => {
                     const fields=[
                         ...commonFields(cells,identity,materialCell.headingFact,rating,corrosion),
                         field(cells,6,exportPart===part?'Selected Word studbolt short name':'Explicit CAPS short-name override',[x.row[0].fact],exportPart===part?'source':'input'),
-                        {...field(cells,7,variant?.reference?'CSV master CAPS variant code':'User-supplied CAPS variant code',[m.titleFact],'input'),
+                        {...field(cells,7,variant?.origin==='bolt-mapping-table'?'CAPS mapping table selection':variant?.reference?'CSV master CAPS variant code':'User-supplied CAPS variant code',[m.titleFact],'input'),
                             ...(variant?.reference?{reference:variant.reference,importRecord:variant.importRecord,masterKey:variant.masterKey}:reviewedCodeRef?{reference:reviewedCodeRef}:{})},
                         field(cells,9,'Word studbolt description',[x.row[1].fact],'source'),
                         field(cells,10,'Word boltset variant title',[m.titleFact],'source'),
@@ -1812,7 +1834,7 @@ const CapsFamily = (() => {
                         ...(m.mappingTitle&&m.mappingTitle!==m.title?{headingMatch:{raw:m.title,subgroup:m.mappingTitle,mode:m.matchedHeading}}:{}),
                         ...(compact?{compactKey:compactKey(m.group,pipe,count,diameter,mm,mesc),group:m.group,
                             sourceShort:part}:{}),
-                        variantCode:{value:assigned,authority:variant?.reference?'imported master':'user profile',...(variant?.reference?variant:{})},boltLengthIn:{...nominal,
+                        variantCode:{value:assigned,authority:variant?.origin??(variant?.reference?'imported master':'user profile'),...(variant?.reference?variant:{})},boltLengthIn:{...nominal,
                             millimetres:row[4].fact},npsRule:'family-profile-dn-nps/v1',
                         rating:rating.source,corrosion:corrosion.source,inchesPlaces}});
                 }
@@ -2170,5 +2192,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,mergeReviewedMaster,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltHeadingMatch,parseBoltShortNameReferences,boltShortNameOptions,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,variantMasterKey,compileBoltMappings,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,mergeReviewedMaster,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltHeadingMatch,parseBoltShortNameReferences,boltShortNameOptions,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

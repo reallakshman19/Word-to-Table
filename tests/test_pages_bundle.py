@@ -20,7 +20,7 @@ class PagesBundleTest(unittest.TestCase):
             self.assertIn('js/xy_caps_engine.js', files)
             self.assertIn('fileInput', (result / 'index.html').read_text(encoding='utf-8'))
             self.assertNotIn('file_upload', (result / 'index.html').read_text(encoding='utf-8'))
-            self.assertTrue(all(f in ('index.html', '.nojekyll') or
+            self.assertTrue(all(f in ('index.html', '.nojekyll', 'data/caps-bolt-mappings.json') or
                                 f.startswith('js/') and f.endswith('.js') or
                                 f.startswith('css/') and f.endswith('.css') for f in files))
 
