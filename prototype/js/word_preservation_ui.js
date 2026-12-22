@@ -6,7 +6,7 @@ const WordPreservationUI = (() => {
     const filter=$('word-preserve-filter'), search=$('word-preserve-search'), result=$('word-preserve-results');
     const actions=['word-preserve-html','word-preserve-audit','word-preserve-docx'].map($);
     const pageSize=50;
-    let version=0, current=null, offset=0, selectedFile=fileInput.files[0], pending=null, focusedOccurrence=null;
+    let version=0, current=null, offset=0, selectedFile=fileInput.files[0], pending=null, focusedOccurrence=null, sourcePreview=null, sourcePreviewIndex=null;
     const download=(name,data,type)=>{
         const anchor=document.createElement('a'), url=URL.createObjectURL(new Blob([data],{type}));
         anchor.href=url;anchor.download=name;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -110,6 +110,8 @@ const WordPreservationUI = (() => {
         $('word-preserve-next').disabled=offset+pageSize>=rows.length;
     }
     function invalidate() {
+        if(sourcePreview?.open)sourcePreview.close();
+        sourcePreviewIndex=null;
         ++version; current=null;offset=0;focusedOccurrence=null;button.disabled=false;
         actions.forEach(x=>x.disabled=true);refresh();
         status.textContent='Choose a DOCX, then convert its structure.';
@@ -198,5 +200,82 @@ const WordPreservationUI = (() => {
         result.scrollIntoView({block:'nearest'});
         search.focus();
     }
-    return {get:()=>current,prepare,selected:()=>selectedFile,sourceLocation,humanReason,focusOccurrence};
+    // Preview the exact occurrence and its surrounding table from the locally
+    // generated Word structure. The technical ledger remains a separate view.
+    function previewOccurrence(x,openAudit){
+        const run=current;
+        if(!run||!x?.id)return;
+        if(sourcePreview?.open)sourcePreview.close();
+        if(!sourcePreviewIndex||sourcePreviewIndex.run!==run){
+            const dom=new DOMParser().parseFromString(run.converted.html,'text/html'),index=new Map();
+            for(const e of dom.querySelectorAll('[data-source-id]')){
+                const id=e.getAttribute('data-source-id');
+                index.set(id,index.has(id)?null:e);
+            }
+            sourcePreviewIndex={run,index};
+        }
+        const receipt=run.report.dispositions.find(r=>r.id===x.id), target=sourcePreviewIndex.index.get(x.id);
+        const exact=target&&target.closest('[data-word-part]')?.getAttribute('data-word-part')===x.part&&receipt?.status==='preserved';
+        const dialog=document.createElement('dialog');dialog.className='word-source-preview';
+        dialog.setAttribute('aria-labelledby','word-source-preview-title');
+        const title=node('h3','Word source preview');title.id='word-source-preview-title';
+        const close=node('button','Close');close.type='button';close.autofocus=true;
+        const header=document.createElement('header');header.append(title,close);
+        const loc=node('p',sourceLocation(x),'word-source-location');
+        const info=node('p',exact?'Highlighted source occurrence in its Word table or paragraph. Read-only structural view, not a Word page image.':
+            'This exact Word occurrence is not preserved uniquely in the converted structure. Review the audit details; no substitute source is shown.','word-source-note');
+        dialog.append(header,loc,info);
+        const scroll=document.createElement('div');scroll.className='word-source-content';scroll.setAttribute('role','region');
+        scroll.setAttribute('aria-label','Word source table or paragraph');scroll.tabIndex=0;
+        let highlighted=null;
+        if(exact){
+            const table=target.closest('table'), block=table??target.closest('p')??target;
+            const cell=target.closest('td');
+            const marker=cell&&cell.closest('table')===table?cell:target;
+            // Reconstruct using only tags emitted by WordPreservation. Never
+            // insert input markup or active attributes into the app.
+            const allowed=new Set(['TABLE','TBODY','THEAD','TFOOT','TR','TD','TH','P','SPAN','DIV']);
+            const safeCopy=e=>{
+                if(e.nodeType===Node.TEXT_NODE)return document.createTextNode(e.textContent);
+                if(e.nodeType!==Node.ELEMENT_NODE||!allowed.has(e.tagName))return document.createTextNode('');
+                const n=document.createElement(e.tagName.toLowerCase());
+                if(e.tagName==='TD'||e.tagName==='TH'){
+                    if(e.colSpan>1)n.colSpan=e.colSpan;
+                    if(e.rowSpan>1)n.rowSpan=e.rowSpan;
+                }
+                if(e===marker){n.classList.add('word-source-highlight');n.dataset.sourceHighlight=x.id;highlighted=n;}
+                for(const child of e.childNodes)n.append(safeCopy(child));
+                return n;
+            };
+            // Word sometimes stores a heading and a column-header table
+            // separately from the data matrix (including nested tables).
+            // Display up to two adjacent short blocks, explicitly as context.
+            const preceding=[];
+            for(let before=block.previousElementSibling,steps=0;before&&steps<5&&preceding.length<2;
+                before=before.previousElementSibling,steps++){
+                if(!before.textContent.trim())continue;
+                if(before.textContent.length>1500||
+                    !(before.tagName==='P'||before.tagName==='TABLE'&&before.rows.length<=3))break;
+                preceding.unshift(before);
+            }
+            if(preceding.length){
+                const context=node('div','Immediately preceding Word blocks (context, separate from the selected table)','word-source-context');
+                for(const before of preceding)context.append(safeCopy(before));
+                dialog.append(context);
+            }
+            scroll.append(safeCopy(block));
+        }else{
+            const value=receipt?.text??x.raw??x.text;
+            if(typeof value==='string'&&value)scroll.append(node('p','Word text: '+textValue(value),'word-source-excerpt'));
+        }
+        dialog.append(scroll);
+        const footer=document.createElement('footer'), audit=node('button','Technical audit details');audit.type='button';
+        footer.append(audit);dialog.append(footer);
+        close.onclick=()=>dialog.close();
+        audit.onclick=()=>{dialog.close();if(current===run)openAudit?.();};
+        dialog.addEventListener('close',()=>{dialog.remove();if(sourcePreview===dialog)sourcePreview=null;},{once:true});
+        document.body.append(dialog);sourcePreview=dialog;dialog.showModal();
+        if(highlighted){highlighted.scrollIntoView({block:'center',inline:'nearest'});}
+    }
+    return {get:()=>current,prepare,selected:()=>selectedFile,sourceLocation,humanReason,focusOccurrence,previewOccurrence};
 })();

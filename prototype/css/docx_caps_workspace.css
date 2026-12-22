@@ -157,3 +157,20 @@
 
 #tab-docx-caps #mesc-range-action p{margin:.3rem 0 0}
 #tab-docx-caps #mesc-first-results > details{margin-block:.5rem}
+
+/* Contextual Word source preview; keep the active CAPS tab underneath. */
+.word-source-preview { width:min(1120px,94vw); max-height:90vh; overflow:auto; background:var(--bg-surface,Canvas); color:var(--text,CanvasText); border:1px solid var(--border,GrayText); border-radius:8px; padding:1rem; }
+.word-source-preview::backdrop { background:rgba(0,0,0,.55); }
+.word-source-preview button { padding:.45rem .8rem; border:1px solid var(--border,GrayText); border-radius:6px; background:var(--bg,Canvas); color:var(--text,CanvasText); cursor:pointer; }
+.word-source-preview header { display:flex; justify-content:space-between; gap:1rem; align-items:center; }
+.word-source-preview h3 { margin:0; }
+.word-source-location,.word-source-note { margin:.45rem 0; overflow-wrap:anywhere; }
+.word-source-location { font-weight:600; }
+.word-source-content { max-block-size:60vh; overflow:auto; margin:.6rem 0; border:1px solid var(--border,GrayText); padding:.6rem; }
+.word-source-content table,.word-source-context table { border-collapse:collapse; width:max-content; max-width:none; }
+.word-source-content td,.word-source-content th,.word-source-context td,.word-source-context th { border:1px solid var(--border,GrayText); padding:.4rem .55rem; vertical-align:top; white-space:nowrap; }
+.word-source-content p,.word-source-context p { white-space:pre-wrap; margin:.15rem 0; }
+.word-source-content .word-source-highlight { background:#ffe387 !important; color:#1e1a0b !important; outline:3px solid #eaa91a; outline-offset:-3px; }
+.word-source-content .word-source-highlight * { color:inherit !important; }
+.word-source-context { margin-block:.6rem; padding:.5rem; border:1px solid var(--border,GrayText); max-block-size:20vh; overflow:auto; }
+.word-source-preview footer { display:flex; justify-content:flex-end; }

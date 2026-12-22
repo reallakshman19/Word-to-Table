@@ -67,6 +67,24 @@ const check=(title,ok)=>{assert.ok(ok,title);checks.push(title);};
         check('UI audit binds input and HTML hashes',report.revision===sha(Buffer.from(f,'base64'))&&report.htmlSha256===sha(html));
         check('nested table owns its own row and cell',entries.filter(x=>x.kind==='table').length===2&&
             entries.filter(x=>x.kind==='cell').length===3&&entries.find(x=>x.kind==='cell'&&x.span===2)?.status==='preserved');
+        // Contextual preview must not select the other cell with identical text.
+        const nested=entries.find(x=>x.kind==='cell'&&x.path.split('/tbl[').length===3);
+        await page.evaluate(x=>WordPreservationUI.previewOccurrence(x),nested);
+        const source=page.getByRole('dialog',{name:'Word source preview'});
+        const mark=source.locator('[data-source-highlight]');
+        assert.equal(await mark.count(),1);
+        assert.equal(await mark.getAttribute('data-source-highlight'),nested.id);
+        assert.equal(await mark.textContent(),'031');
+        assert.equal(await source.locator('.word-source-content table').count(),1);
+        assert.equal(await source.locator('.word-source-content table tr').count(),1);
+        await source.getByRole('button',{name:'Close',exact:true}).click();
+        await source.waitFor({state:'detached'});
+        const unsupported=entries.find(x=>x.kind==='exception'&&x.reason.includes('drawing'));
+        await page.evaluate(x=>WordPreservationUI.previewOccurrence(x),unsupported);
+        assert.equal(await source.locator('[data-source-highlight]').count(),0);
+        assert.match(await source.innerText(),/not preserved uniquely/);
+        await source.getByRole('button',{name:'Close',exact:true}).click();
+        await source.waitFor({state:'detached'});
         check('raw text, control text, tab, and header/footer preserved',
             ['  Note','\t','KEEP  ','Control & <tag>','Header','Footer'].every(t=>entries.some(x=>x.text===t&&x.status==='preserved')));
         check('opaque drawing reported, not silently accepted',entries.some(x=>x.kind==='exception'&&x.reason.includes('drawing')&&x.status==='not-converted'));

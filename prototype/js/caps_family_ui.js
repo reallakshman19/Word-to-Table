@@ -2881,8 +2881,10 @@
         const receipt=currentRun?.report;
         if(!receipt)return;
         const original=source?.ledger.get(fact.id)??fact;
+        const openAudit=()=>{openPage('source');WordPreservationUI.focusOccurrence(original);};
         const b=make('button',label);b.type='button';b.onclick=()=>{
-            openPage('source');WordPreservationUI.focusOccurrence(original);
+            if(label==='Open Word source audit')openAudit();
+            else WordPreservationUI.previewOccurrence(original,openAudit);
         };
         node.append(b);
     };
