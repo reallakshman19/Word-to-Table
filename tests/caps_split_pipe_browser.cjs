@@ -1,7 +1,7 @@
 const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
 (async()=>{
- const browser=await chromium.launch({channel:'chrome'});
+ const browser=await chromium.launch(process.env.CAPS_CHROMIUM?{executablePath:process.env.CAPS_CHROMIUM}:{channel:'chrome'});
  try{
   const p=await browser.newPage(), errors=[];p.on('pageerror',e=>errors.push(e.message));
   await p.route('**/*',r=>{
@@ -540,6 +540,14 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.match(await firstValve.innerText(),/Trim: Grade B.*Audit only/);
   assert.equal(await firstValve.getByRole('button',{name:'Open Word body material'}).count(),1);
   assert.equal(await firstValve.getByRole('button',{name:'Open Word MESC suffix'}).count(),1);
+  await firstValve.getByRole('button',{name:'Open Word MESC suffix'}).click();
+  const valveSource=p.getByRole('dialog',{name:'Word source preview'});
+  assert.equal(await valveSource.locator('[data-source-highlight]').textContent(),'0007');
+  assert.match(await valveSource.locator('.word-source-content').innerText(),/770500/);
+  assert.match(await valveSource.locator('.word-source-context').innerText(),/Nominal pipe size.*15.*20.*Item description/s);
+  await valveSource.getByRole('button',{name:'Close',exact:true}).click();
+  await valveSource.waitFor({state:'detached'});
+  assert.equal(await searchValves.inputValue(),'7705000007');
   const valveDownload=p.waitForEvent('download');
   await p.getByRole('button',{name:'Download Valves CSV',exact:true}).click();
   const exportedValves=fs.readFileSync(await(await valveDownload).path(),'utf8');
@@ -602,8 +610,12 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   const gasketLink=wordSources.getByRole('button',{name:/Open gasket detail in Word/});
   assert.equal(await gasketLink.count(),1);
   await gasketLink.click();
-  assert.ok(await p.locator('#family-source-status').isVisible());
-  await p.locator('[data-family-page=caps]').click();
+  const gasketSource=p.getByRole('dialog',{name:'Word source preview'});
+  assert.equal(await gasketSource.isVisible(),true);
+  assert.match(await gasketSource.locator('.word-source-content').innerText(),/Test ring detail/);
+  assert.ok(await p.locator('#family-caps').isVisible());
+  await gasketSource.getByRole('button',{name:'Close',exact:true}).click();
+  await gasketSource.waitFor({state:'detached'});
   assert.equal(await gasketLink.count(),1);
   const miscDownload=p.waitForEvent('download');
   await p.getByRole('button',{name:'Download Miscellaneous CSV',exact:true}).click();

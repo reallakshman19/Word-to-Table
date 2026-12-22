@@ -264,3 +264,10 @@ An optional private JSON catalog prepopulates H suggestions by exact bolt family
   a single Y cell, and the edited result reopened identically.
 - Keep instrument and compact workflows, source-definition checks, and
   corrosion-allowance precision unchanged. No private original or output is committed.
+
+### Source occurrence preview
+
+- MESC-first Open source opens the exact locally preserved Word table or paragraph in a read-only dialog without changing the current CAPS family, search or export.
+- Highlight the actual source occurrence by stable ledger ID, not by matching repeated MESC text. Show up to two short immediately preceding Word blocks as separate context (for split heading/header tables).
+- Preserve explicit technical audit links and provide Technical audit details in the contextual preview. If a source occurrence is not uniquely preserved, show the limitation and available Word text rather than substituting a different cell.
+- Browser regression uses the actual R5 document and exact source ledger; the original private coated boltset document is separately replayed without publishing source or output.
