@@ -45,8 +45,8 @@
         '<p id="mesc-precision-status"></p></div>'+
         '<label id="mesc-first-range-option" hidden><input type="checkbox" id="mesc-first-range"> Expand run ranges from the selected Word DN table</label></div></section>'+
         '<div id="mesc-variant-master" hidden></div>'+
-        '<details id="mesc-bolt-special-tools" hidden><summary>Optional: bolt dimensions and instrument assemblies</summary>'+
-        '<div id="mesc-nominal-master" hidden></div><div id="mesc-instrument-master" hidden></div></details>'+
+         '<details id="mesc-bolt-special-tools" hidden><summary>Optional: instrument assemblies</summary>'+
+         '<div id="mesc-instrument-master" hidden></div></details>'+
         '<details id="mesc-inch-review" hidden><summary id="mesc-ref-caption">Review wall thickness in inches</summary>'+
         '<p id="mesc-decimal-note">Decimal Word values, including 20.0, are mm: divide by 25.4 and round to 0.001 in. Whole schedule designations such as 20 are not converted.</p>'+
         '<p>Workbook values and edits are comparison only. The CAPS CSV always keeps the Word-derived values.</p>'+
@@ -323,7 +323,7 @@
         paintMescFirst();
     }
 
-    // Ordinary boltsets: one mapping choice per Word heading, staged until re-extraction.
+    // One editable table for ordinary boltset codes and nominal lengths.
     const boltMappingStates=new WeakMap(), boltMappingStore='caps-bolt-mapping-table/v1/';
     let repoBoltMappings={options:[],mappings:[],nominalInches:{}}, repoBoltMappingUnavailable=false;
     const catalogueUrl=new URL('../data/caps-bolt-mappings.json',document.currentScript.src);
@@ -344,7 +344,7 @@
     }
     function simpleBoltState(word){
         if(boltMappingStates.has(word))return boltMappingStates.get(word);
-        const state={pending:new Map(),saved:new Map(),notice:'',store:null};
+        const state={pending:new Map(),saved:new Map(),pendingLengths:new Map(),savedLengths:new Map(),notice:'',store:null};
         if(word.classIdentity){
             const {classId,classRevision}=word.classIdentity;
             state.store=boltMappingStore+JSON.stringify([classId,classRevision]);
@@ -365,6 +365,14 @@
                         if(typeof key==='string'&&typeof row?.variantCode==='string'&&typeof row.wordCode==='string')
                             state.saved.set(key,row);
                 }
+                if(data?.schema==='caps-bolt-mapping-table/v1'&&Array.isArray(data.lengths)&&data.lengths.length<=250)
+                    for(const entry of data.lengths){
+                        if(!Array.isArray(entry)||entry.length!==2)continue;
+                        const [mm,value]=entry;
+                        if(typeof mm==='string'&&/^[1-9]\d{0,5}$/.test(mm)&&
+                            typeof value==='string'&&(value===''||CapsFamily.explicitInches(value)))
+                            state.savedLengths.set(mm,value);
+                    }
             }catch{/* An invalid browser save does not stop re-extraction. */}
         }
         boltMappingStates.set(word,state);
@@ -382,7 +390,8 @@
         if(!source)return;
         const rows=simpleBoltRows(),state=simpleBoltState(source);
         // Snapshot every applied mapping. A tab change or filter never applies pending edits.
-        policy.boltMappingNominals=repoBoltMappings.nominalInches;
+        policy.boltMappingNominals={...repoBoltMappings.nominalInches,
+            ...Object.fromEntries([...state.savedLengths].map(([mm,value])=>[mm,{value,edited:true}]))};
         policy.variantMaster=CapsFamily.compileBoltMappings(rows,new Map(rows.map(row=>[row.key,simpleBoltChoice(row,state)])));
     }
     function repoBoltOptions(row){
@@ -403,7 +412,14 @@
         if(host.hidden)return;
         const state=simpleBoltState(word);
         const rows=simpleBoltRows().filter(row=>family==='all'||row.values.family===family);
-        const section=make('section'),table=make('table'),head=make('thead'),hr=make('tr'),body=make('tbody');
+        const lengths=new Map();
+        for(const row of rows)for(const [,,,mm] of row.previewRows)
+            if(typeof mm==='string'&&/^[1-9]\d{0,5}$/.test(mm))lengths.set(mm,(lengths.get(mm)??0)+1);
+        const section=make('section'),table=make('table'),head=make('thead'),hr=make('tr'),body=make('tbody'),scroll=make('div');
+        const label=make('h4','Boltset mapping · editable table');
+        label.id='mesc-editable-boltset-heading';section.setAttribute('aria-labelledby',label.id);
+        scroll.className='caps-bolt-mapping-scroll';scroll.setAttribute('aria-label','Boltset mapping and nominal lengths');
+        scroll.setAttribute('role','region');scroll.tabIndex=0;
         section.dataset.boltMappingTable='';section.className='caps-word-master-draft caps-simple-bolt-mapping';
         for(const label of ['K · Word boltset heading','H · CAPS short name','Notes']){
             const th=make('th',label);th.scope='col';hr.append(th);
@@ -412,8 +428,9 @@
         const action=make('button','Re-extract CAPS data'),status=make('p');
         action.type='button';status.setAttribute('role','status');
         const queue=row=>state.pending.has(row.key)?state.pending.get(row.key):simpleBoltChoice(row,state)??suggestedBoltChoice(row);
-        const hint=()=>{const n=rows.filter(r=>state.pending.has(r.key)).length;
-            status.textContent=n?n+' mapping change'+(n===1?'':'s')+' to re-extract. Use the button to update the preview and CSV.':
+        const hint=()=>{const n=rows.filter(r=>state.pending.has(r.key)).length+
+                [...lengths.keys()].filter(mm=>state.pendingLengths.has(mm)).length;
+            status.textContent=n?(state.notice?state.notice+' ':'')+n+' edit'+(n===1?'':'s')+' pending. Re-extract to update the preview and CSV.':
                 state.notice||(repoBoltMappingUnavailable?'Saved browser mappings and manual entries still work; the repository catalogue did not load.':
                     'Saved codes are shown below. Check or change them, then re-extract. Word data that is missing stays separate from the code choices.');};
         for(const row of rows){
@@ -446,7 +463,7 @@
             custom.setAttribute('aria-label','Edit CAPS short name for '+row.mappingLabel);
             const stage=(variantCode,wordCode)=>{
                 if(source!==word||family!==mescFamily||!host.contains(select))return;
-                state.pending.set(row.key,{variantCode,wordCode,reference:'CAPS mapping table: user selection'});
+                 state.notice='';state.pending.set(row.key,{variantCode,wordCode,reference:'CAPS mapping table: user selection'});
                 const d=definitions.find(x=>x.code===wordCode);
                 note.textContent=variantCode&&!/^[A-Z0-9]{2,12}$/.test(variantCode)?'Use 2–12 letters or digits; this heading stays held.':
                     d?'Word '+d.code+' · '+d.material+' · '+d.loc:!definitions.length?'No matching Word studbolt definition/material. The code is saved separately.':
@@ -474,6 +491,35 @@
             const tr=make('tr');tr.append(make('td',gap.title||gap.rawTitle||'Unmatched Word heading'),make('td','—'),
                 make('td','Ambiguous Word heading: no code applied. Review the source table.'));body.append(tr);
         }
+        if(lengths.size){
+            const group=make('tbody'), divider=make('tr');
+            const title=make('th','Nominal bolt lengths · column Y');
+            title.colSpan=3;title.scope='rowgroup';divider.append(title);group.append(divider);
+            for(const mm of [...lengths.keys()].sort((a,b)=>Number(a)-Number(b))){
+                const tr=make('tr'), metric=make('th',mm+' mm from Word'), cell=make('td'), note=make('td');
+                metric.scope='row';
+                const box=make('input');box.type='text';box.maxLength=20;box.placeholder='Not supplied';
+                box.setAttribute('aria-label','Nominal bolt length (in) for '+mm+' mm');
+                tr.dataset.nominalBoltMm=mm;
+                const repo=repoBoltMappings.nominalInches?.[mm];
+                box.value=state.pendingLengths.has(mm)?state.pendingLengths.get(mm):
+                    state.savedLengths.has(mm)?state.savedLengths.get(mm):repo??'';
+                const explain=(pending=false)=>{
+                    const value=box.value.trim(),invalid=Boolean(value&&!CapsFamily.explicitInches(value));
+                    box.setAttribute('aria-invalid',String(invalid));
+                    note.textContent=invalid?'Enter a positive inch value, e.g. 4 3/4. Invalid values are not applied.':
+                        !value?'No nominal value; affected rows stay held. Word length in X is retained.':
+                        pending?'Edited · pending re-extraction':state.savedLengths.has(mm)?'Saved browser edit':'Repository nominal-length table';
+                    note.append(make('small',lengths.get(mm)+' Word row'+(lengths.get(mm)===1?'':'s')+' in this view'));
+                };
+                box.oninput=()=>{
+                    if(source!==word||family!==mescFamily||!host.contains(box))return;
+                    state.notice='';state.pendingLengths.set(mm,box.value.trim());explain(true);hint();
+                };
+                explain(state.pendingLengths.has(mm));cell.append(box);tr.append(metric,cell,note);group.append(tr);
+            }
+            table.append(group);
+        }
         action.onclick=()=>{
             if(source!==word||family!==mescFamily||!host.contains(action))return;
             for(const row of rows){
@@ -485,24 +531,27 @@
                 }
                 state.pending.delete(row.key);
             }
-            state.notice='CAPS data re-extracted for '+(family==='all'?'all boltset families':family+' boltsets')+'.';
+            let invalid=0;
+            for(const mm of lengths.keys()){
+                if(!state.pendingLengths.has(mm))continue;
+                const value=state.pendingLengths.get(mm),normal=value?CapsFamily.explicitInches(value):'';
+                if(normal===null){invalid++;continue;}
+                state.savedLengths.set(mm,normal);state.pendingLengths.delete(mm);
+            }
+            state.notice='CAPS data re-extracted for '+(family==='all'?'all boltset families':family+' boltsets')+'.'+
+                (invalid?' Invalid nominal edits were not applied; prior values were retained.':'');
             if(state.store)try{
-                localStorage.setItem(state.store,JSON.stringify({schema:'caps-bolt-mapping-table/v1',rows:[...state.saved]}));
+                localStorage.setItem(state.store,JSON.stringify({schema:'caps-bolt-mapping-table/v1',rows:[...state.saved],lengths:[...state.savedLengths]}));
             }catch{state.notice+=' The mappings could not be saved in this browser.';}
             const refreshAll=family==='all';
             if(refreshAll)el('mesc-first-batch-run').click();else renderMescFirst();
             host.querySelector('button')?.focus();
         };
-        section.append(make('h4','Boltset mapping'),table,action,status);host.append(section);hint();
+        scroll.append(table);
+        section.append(label,make('p','Edit H codes or nominal inch lengths (Y) only if needed. Word headings and mm (X) stay unchanged. Edits are saved in this browser for this class and revision.'),scroll,action,status);host.append(section);hint();
     }
 
     const masterViews=[
-        {id:'mesc-nominal-master',policyKey:'nominalMaster',label:'nominal bolt lengths',store:'caps-nominal-length-master/v1',
-            inputLabel:'Nominal bolt length master CSV',template:'caps-nominal-bolt-length-master-template.csv',
-            explain:'Import a CSV with original bolt dimensions and a reference for each nominal inch value. Only column Y is filled.',
-            parse:CapsFamily.parseNominalMaster,columns:CapsFamily.nominalMasterColumns,
-            headers:['Assembly','Pipe DN','MESC','Word mm','Nominal in','Source'],
-            preview:e=>[e.title,e.pipe,e.mesc,e.mm,e.value,e.reference]},
         {id:'mesc-instrument-master',policyKey:'instrumentMaster',label:'instrument boltsets',store:'caps-instrument-bolt-master/v1',
             inputLabel:'Instrument boltset master CSV',template:'caps-instrument-bolt-master-template.csv',filterFamily:true,
             explain:'Approved rows require matching Word uses. Reference-only rows remain visible but never export.',

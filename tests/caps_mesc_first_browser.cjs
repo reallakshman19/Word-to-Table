@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path'), {chromium}=require('playwright');
 const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
 (async()=>{
- const browser=await chromium.launch({channel:'chrome'});
+ const browser=await chromium.launch(process.env.CAPS_CHROMIUM?{executablePath:process.env.CAPS_CHROMIUM}:{channel:'chrome'});
  try {
   const page=await browser.newPage({acceptDownloads:true}),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
@@ -12,6 +12,11 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
    if(!f.startsWith(root+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return r.fulfill({status:404});
    return r.fulfill({path:f});
   });
+  // Previously supplied nominal pairs can still prefill optional instrument drafts.
+  await page.addInitScript(()=>localStorage.setItem('caps-nominal-reference-pairs/v1',JSON.stringify({
+    label:'Existing instrument reference',
+    csv:'Bolt length (mm),Bolt length (in)\n120,4 3/4\n'
+  })));
   await page.goto('http://localhost/Word-to-Table/');
   await page.getByRole('button',{name:'Docx to CAPS conversion'}).click();
   await page.getByRole('button',{name:'MESC-first (parallel)'}).click();
@@ -104,45 +109,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.deepEqual(instrument.map(r=>r.at.table),[39,40]);
   assert.ok(instrument.every(r=>r.status==='held'));
   await page.locator('#mesc-bolt-special-tools > summary').click();
-  const master=page.locator('#mesc-nominal-master');
-  await master.locator(':scope > details > summary').click();
-  const wordDraft=master.locator('[data-word-master-draft=nominal]');
-  await wordDraft.locator(':scope > summary').click();
-  await wordDraft.getByLabel('Nominal reference pairs CSV').setInputFiles({
-     name:'test-pairs.csv',mimeType:'text/csv',
-     buffer:Buffer.from('Bolt length (mm),Bolt length (in)\n120,4 3/4\n')});
-  await wordDraft.getByText(/1 reference pairs loaded/).waitFor();
-  const queuePairs=await page.evaluateHandle(()=>{
-   const real=File.prototype.text, pending=new Map();
-   File.prototype.text=function(){
-    return this.name.startsWith('race-slow-')?new Promise(resolve=>pending.set(this.name,resolve)):real.call(this);
-   };
-   return pending;
-  });
-  const pairInput=wordDraft.getByLabel('Nominal reference pairs CSV');
-  const selectPair=(name,value)=>pairInput.setInputFiles({name,mimeType:'text/csv',buffer:Buffer.from(value)});
-  const one=value=>'Bolt length (mm),Bolt length (in)\n120,'+value+'\n';
-  const release=(name,content)=>queuePairs.evaluate(async(p,[n,t])=>{
-   if(!p.has(n))throw new Error('Missing delayed reference '+n);
-   p.get(n)(t);p.delete(n);
-   await new Promise(r=>setTimeout(r,0));
-  },[name,content]);
-  await selectPair('race-slow-first.csv',one('4 1/2'));
-  await selectPair('race-latest.csv',one('4 3/4'));
-  await wordDraft.getByText(/Nominal reference: race-latest\.csv/).waitFor();
-  await release('race-slow-first.csv',one('4 1/2'));
-  assert.match(await wordDraft.innerText(),/Nominal reference: race-latest\.csv/);
-  await selectPair('race-slow-valid.csv',one('4 1/2'));
-  await selectPair('race-invalid.csv','bad,headers\n120,4\n');
-  await wordDraft.getByText(/Previous reference retained/).waitFor();
-  await release('race-slow-valid.csv',one('4 1/2'));
-  assert.match(await wordDraft.innerText(),/Nominal reference: race-latest\.csv/);
-  assert.match(await wordDraft.innerText(),/Previous reference retained/);
-  await selectPair('race-slow-error.csv','bad,headers\n120,4\n');
-  await selectPair('race-final.csv',one('4 3/4'));
-  await wordDraft.getByText(/Nominal reference: race-final\.csv/).waitFor();
-  await release('race-slow-error.csv','bad,headers\n120,4\n');
-  assert.doesNotMatch(await wordDraft.innerText(),/Previous reference retained/);
+  assert.equal(await page.locator('#mesc-nominal-master').count(),0);
+  assert.equal(await page.locator('[data-bolt-mapping-table] input[type=file]').count(),0);
   const instrumentMaster=page.locator('#mesc-instrument-master');
   await instrumentMaster.locator(':scope > details > summary').click();
   const instrumentDraft=instrumentMaster.locator('[data-word-master-draft=instrument]');
@@ -260,27 +228,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await page.locator('#family-convert').click();
   await page.locator('#family-next').click({timeout:90000});
   await page.locator('[data-mesc-family=standard]').click();
-  const afterSwitch=page.locator('#mesc-nominal-master');
-  for(const selector of [':scope > details','[data-word-master-draft=nominal]']){
-   const details=afterSwitch.locator(selector);
-   if(!await details.evaluate(el=>el.open))await details.locator(':scope > summary').click();
-  }
-  await afterSwitch.getByLabel('Nominal reference pairs CSV').setInputFiles({
-   name:'race-slow-old-source.csv',mimeType:'text/csv',buffer:Buffer.from(one('4 1/2'))});
-  await page.getByRole('button',{name:/1\. DOCX.*HTML/}).click();
-  await page.locator('#fileInput').setInputFiles({name:'R5-reopened.docx',
-   mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:fs.readFileSync('R5.docx')});
-  await release('race-slow-old-source.csv',one('4 1/2'));
-  await page.locator('#family-convert').click();
-  await page.locator('#family-next').click({timeout:90000});
-  await page.locator('[data-mesc-family=standard]').click();
-  const reopened=page.locator('#mesc-nominal-master');
-  for(const selector of [':scope > details','[data-word-master-draft=nominal]']){
-   const details=reopened.locator(selector);
-   if(!await details.evaluate(el=>el.open))await details.locator(':scope > summary').click();
-  }
-  await reopened.locator('[data-word-master-draft=nominal]').getByText(/Nominal reference: race-final\.csv/).waitFor();
-  assert.doesNotMatch(await reopened.locator('[data-word-master-draft=nominal]').innerText(),/race-slow-old-source/);
+  assert.equal(await page.locator('#mesc-nominal-master').count(),0);
+  assert.equal(await page.locator('[data-bolt-mapping-table]').isVisible(),true);
 
   await page.locator('#mesc-first-precision').selectOption('4');
   await page.locator('[data-mesc-family=valves]').click();

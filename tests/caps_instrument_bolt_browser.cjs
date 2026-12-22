@@ -86,6 +86,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  const btn=mapping.getByRole('button',{name:'Re-extract CAPS data',exact:true});
  assert.equal(await mapping.locator('select').count(),1);
  assert.equal(await mapping.locator('input[type=file]').count(),0);
+ assert.equal(await mapping.locator('table').count(),1);
+ assert.equal(await page.locator('#mesc-nominal-master').count(),0);
  assert.equal(await mapping.getByText(/Ambiguous Word heading/).count(),1);
  const out=page.locator('#mesc-first-export'), status=page.locator('#mesc-first-status');
  assert.equal(await out.isDisabled(),true);
@@ -107,6 +109,35 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  await page.locator('[data-mesc-family=standard]').click();
  assert.match(await status.innerText(),/^1 ready/);assert.equal(await dl(out),mapped);
  assert.equal(await orifice.inputValue(),JSON.stringify(['TREF','STBT']));
+ const length=mapping.getByRole('textbox',{name:'Nominal bolt length (in) for 160 mm'});
+ assert.equal(await length.inputValue(),'6½');
+ const withY=(value)=>mapped.replace('160,"6½",8','160,"'+value+'",8');
+ assert.notEqual(withY('6¼'),mapped);
+ await length.fill('6 1/4');
+ assert.equal(await dl(out),mapped);
+ await page.locator('[data-mesc-family=coated]').click();
+ await btn.click();
+ await page.locator('[data-mesc-family=standard]').click();
+ assert.equal(await length.inputValue(),'6 1/4');
+ assert.equal(await dl(out),mapped);
+ await btn.click();
+ assert.equal(await dl(out),withY('6¼'));
+ const editedAudit=JSON.parse(await dl(page.locator('#mesc-first-audit')));
+ assert.match(editedAudit.rows.find(r=>r.status==='ready').fields.find(f=>f.index===24).reference,/Browser edit/);
+ await length.fill('6 1/3');
+ await btn.click();
+ assert.equal(await length.getAttribute('aria-invalid'),'true');
+ assert.equal(await dl(out),withY('6¼'));
+ await length.fill('');
+ await btn.click();
+ assert.equal(await out.isDisabled(),true);
+ assert.match(await status.innerText(),/^0 ready/);
+ assert.match(await page.locator('#mesc-first-results').innerText(),/Nominal bolt length cleared in Boltset mapping/);
+ assert.equal(await length.inputValue(),'');
+ await length.fill('6 1/4');
+ await btn.click();
+ assert.equal(await dl(out),withY('6¼'));
+
  // Screenshot regression: a valid coated heading with no coated Word definition
  // still has repo short-name choices. Clicking re-extract must not manufacture Word G/material.
  const withoutCoated=await page.evaluate(async bytes=>{

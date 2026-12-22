@@ -1773,12 +1773,18 @@ const CapsFamily = (() => {
                     const scopedNominalPolicy=reviewLength?{...policy,nominalDecisions:{}}:policy;
                     let nominal=resolveNominal(mm,scopedNominalPolicy,specified,identity?{classId:identity.classId,revision:identity.classRevision,
                         family,title:m.mappingTitle??m.title,pipe,mesc,count,diameter}:null);
-                    if(variant?.origin==='bolt-mapping-table'&&!policy.nominalMaster&&
-                        ['lookup-not-selected','not-supplied'].includes(nominal.status)&&Object.hasOwn(policy.boltMappingNominals??{},mm)){
+                    if(variant?.origin==='bolt-mapping-table'&&Object.hasOwn(policy.boltMappingNominals??{},mm)){
                         const lookup=policy.boltMappingNominals[mm];
-                        const value=typeof lookup==='string'?explicitInches(lookup):null;
-                        if(value)nominal={value,status:'resolved',rule:'Repository nominal bolt length table',
-                            reference:'Owner-supplied nominal mm to inch pairs in CAPS mapping JSON',authority:'mapping table'};
+                        if(lookup?.edited===true&&typeof lookup.value==='string'){
+                            const value=explicitInches(lookup.value);
+                            if(value||lookup.value==='')nominal={value,status:value?'resolved':'left-blank',
+                                rule:value?'Edited nominal bolt length in Boltset mapping':'Nominal bolt length cleared in Boltset mapping',
+                                reference:'Browser edit for this class and revision',authority:'user profile'};
+                        }else if(!policy.nominalMaster&&['lookup-not-selected','not-supplied'].includes(nominal.status)){
+                            const value=typeof lookup==='string'?explicitInches(lookup):null;
+                            if(value)nominal={value,status:'resolved',rule:'Repository nominal bolt length table',
+                                reference:'Owner-supplied nominal mm to inch pairs in CAPS mapping JSON',authority:'mapping table'};
+                        }
                     }
                     const inch=nominal.value;
                     const at={table:m.number,row:m.start+i+1,column:6,section:m.section,dn:Number(pipe)};
@@ -2192,5 +2198,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,variantMasterKey,compileBoltMappings,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,mergeReviewedMaster,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltHeadingMatch,parseBoltShortNameReferences,boltShortNameOptions,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,variantMasterKey,compileBoltMappings,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,mergeReviewedMaster,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,explicitInches,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltHeadingMatch,parseBoltShortNameReferences,boltShortNameOptions,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

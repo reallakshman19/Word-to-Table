@@ -58,9 +58,12 @@
 
 /* Primary one-table CAPS boltset mapping. */
 .caps-simple-bolt-mapping { margin-block: 0.9rem; }
+.caps-bolt-mapping-scroll { max-block-size: 25rem; overflow: auto; margin-block: .45rem; border: 1px solid GrayText; border-radius: .4rem; }
 .caps-simple-bolt-mapping table { width: 100%; margin-block: 0.45rem; }
 .caps-simple-bolt-mapping th,
 .caps-simple-bolt-mapping td { text-align: left; padding: 0.4rem 0.55rem; vertical-align: top; }
 .caps-simple-bolt-mapping td small { display: block; margin-top: 0.2rem; }
 .caps-simple-bolt-mapping select { min-width: 9rem; max-width: 100%; }
+.caps-simple-bolt-mapping [data-nominal-bolt-mm] input { inline-size: min(100%, 10rem); }
+.caps-simple-bolt-mapping th[scope="rowgroup"] { border-block: 1px solid GrayText; padding-block: .65rem; }
 #mesc-bolt-special-tools { margin-block: 0.65rem; }

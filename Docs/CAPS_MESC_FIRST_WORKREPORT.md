@@ -251,3 +251,16 @@ An optional private JSON catalog prepopulates H suggestions by exact bolt family
 - The mapping dropdown lists saved CAPS options independently of the matching Word studbolt definition. Repository suggestions are shown as the starting selection, but are not included in export before Re-extract.
 - Without a Word definition, the code remains editable and saved separately; no guessed studbolt code or material is sent to the CSV. The optional dimension and instrument tools are collapsed below the mapping table.
 - Screenshot regression covers a coated heading with missing Word definition; the ordinary instrument regression remains separate.
+
+### MESC-95: Nominal lengths in the main editable boltset table
+
+- Remove the ordinary nominal master CSV import/activation from MESC-first.
+- Show each distinct Word mm length from the selected ordinary bolt matrices,
+  with its repo-backed nominal Y value editable in the same table as H codes.
+- Re-extract applies valid edits and records their provenance; pending and
+  malformed edits do not change output. Blank Y holds only affected rows.
+- Original 13421 Rev N on Chrome: 27 nominal lengths for 56 Coated rows;
+  default export matched the prior CSV byte-for-byte. One 60 mm edit changed
+  a single Y cell, and the edited result reopened identically.
+- Keep instrument and compact workflows, source-definition checks, and
+  corrosion-allowance precision unchanged. No private original or output is committed.
