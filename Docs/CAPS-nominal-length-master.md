@@ -8,20 +8,17 @@ It has two groups in one table:
 - **X / Y:** Word lengths in mm (read-only) and editable nominal inches. One
   nominal row is shown per distinct Word length used in the selected view.
 
-Known values load automatically from `prototype/data/caps-bolt-mappings.json`.
+Known exact class/revision mappings load automatically from `prototype/data/caps-bolt-mappings.json`. Generic code options are suggestions only; an unselected option stays blank.
 Nominal inches are literal lookup pairs, not mm divided by 25.4. You do not need
 to upload, activate or approve a nominal-length CSV. When needed, type a whole
 number or a supported fraction such as `19 3/4`. One click on **Re-extract CAPS
 data** applies edits to the preview and CSV and saves them in this browser for
-the same class and revision. An empty value leaves Y unresolved and holds only the affected rows; an
+the same class and revision. An empty value leaves Y unresolved. If H is also unmapped, the valid physical row can be downloaded with both blanks; otherwise the existing nominal-length qualification still applies. An
 invalid edit is highlighted and does not replace the last valid value. Nominal edits affect Y
 only and are shared wherever that Word mm length occurs in the class revision.
 K, G, X, quantity, and material still come from Word.
 
-A missing unique Word definition or unresolved class corrosion-allowance
-precision is separate from the lookup table. This flow does not invent those
-values or choose a rounding rule. Compact-layout boltsets keep their dedicated
-controls. The optional instrument workflow is separate.
+A physically valid ordinary boltset with no selected CAPS H code is now **Incomplete (downloadable)**, not Held. Its normal 30-column CSV row has blank H, and any unqualified Word G, J, AC or nominal Y stays blank. The audit identifies the exact unresolved fields, source cells, and incomplete CSV record. A generic option is never applied by Re-extract unless selected. The download is labeled `-incomplete.csv`; actual CAPS importer acceptance of blanks is unverified. Duplicate physical identities, invalid dimensions, missing class settings, conflicting evidence and unsupported instrument rows remain held. Compact-layout and optional instrument controls stay separate.
 
 ## Instrument boltsets
 
