@@ -1506,7 +1506,7 @@
         }catch(error){if(file===WordPreservationUI.selected())msg.textContent=error.message;}
         finally{el('family-convert').disabled=false;}
     };
-    const hasSchedule=family=>family!=='valves'&&family!=='thermowell'&&!CapsFamily.isBoltFamily(family);
+    const hasSchedule=family=>family==='valves'?CapsFamily.valvesNeedSchedule(discovery):family!=='thermowell'&&!CapsFamily.isBoltFamily(family);
     const schedulesFor=family=>CapsFamily.schedulesFor(discovery,family);
     const contextTables=family=>[...new Map(discovery.contexts.filter(t=>t.family===family).map(t=>[t.id,t])).values()];
     function initial(family){
@@ -1947,7 +1947,7 @@
         function option(value,label){const o=make('option',label);o.value=value;return o;}
         sch.append(option('','Select the schedule table'));
         schedulesFor(family).forEach(t=>sch.append(option(t.id,'Table '+t.number+' · DN and Schedule')));
-        sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();};label.append(sch);if(hasSchedule(family)&&!hasSourceSetup)parent.append(label);
+        sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();if(family==='valves')runReview();};label.append(sch);if(hasSchedule(family)&&!hasSourceSetup)parent.append(label);
         const updateMiscSources=result=>{
             if(!miscSources)return;
             label.hidden=!renderMiscWordSources(miscSources,selected,result);

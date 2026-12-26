@@ -832,3 +832,34 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  assert.equal(Caps.resolveBoltVariant(Caps.exportPolicy(),{classId:'12345',classRevision:'A'},'coated',title,'','').variantCode,'');
  console.log('Short-name references rank exact pairs first and do not become approved master values.');
 }
+
+// MESC BW wall rule captures both nominal schedule columns (not a conversion
+// of integer schedule designations), including expanded exact valve suffix.
+{
+ const valveMatrix={id:'vm',number:12,section:'Standard',kind:'wide',dns:['15','20','25','40']};
+ const vdef=(code,desc,material='GRADE-B')=>row(code,desc,'DN 15-40',material);
+ const vgrid=[row('Valves','Nominal Diameter (DN)'),row('Description','MESC','15','20','25','40'),
+    row('GLOBE VLV BLLW. SEAL BW','773138','7531','7541','7551','7571'),
+    row('GATE VLV BLLW. SEAL BW','772131','1531','1541','1551','1571'),
+    row('GLOBE VLV SW','773107','6631','6641','6651','6671'),
+    row('GLOBE VLV BWT','773107','7631','7641','7651','7671')];
+ const defs=[vdef('GJAOB','VLV BLLW. SEAL BW'),vdef('GWAOB','GATE VLV BLLW. SEAL BW'),vdef('GJAOS','GLOBE VLV SW'),vdef('NOTBW','GLOBE VLV BWT')];
+ const schedules=[row('DN','Schedule'),row('15','80'),row('20','20.0'),row('25','10S'),row('40','8.7')];
+ const dv={...discovery,matrices:{...discovery.matrices,valves:[valveMatrix]},contexts:[{id:'vd',number:8,section:'Standard',family:'valves'}],
+  tables:new Map([...discovery.tables,['vm',vgrid],['vd',defs],['schedule',schedules]])};
+ const opts={matrixIds:['vm'],contextIds:['vd'],scheduleId:'schedule'};
+ const check=(mut={})=>{const x={...dv,tables:new Map(dv.tables)};for(const [k,v] of Object.entries(mut))x.tables.set(k,v);return Caps.mescFirst(source,x,'valves',opts,null,Caps.exportPolicy());};
+ const z=check();assert.equal(z.accepted.length,16);
+ const actual=z.accepted.filter(r=>r.cells[6]==='GJAOB');assert.equal(actual.length,4);
+ assert.deepEqual(plain(actual.map(r=>r.cells.slice(16,20))),[['80','80',null,null],['20.0','0.787',null,null],['10S','10S',null,null],['8.7','0.343',null,null]]);
+ assert(actual.every(r=>r.cells[9]==='GLOBE VLV BLLW. SEAL BW'&&r.derived.valveTypePrefixRecovery.definitionDescription==='VLV BLLW. SEAL BW'));
+ assert(z.accepted.filter(r=>['GJAOS','NOTBW'].includes(r.cells[6])).every(r=>r.cells.slice(16,20).every(x=>x===null)));
+ for(const r of actual)for(const i of [16,17])assert.equal(r.fields.find(f=>f.index===i).sources[0].raw,r.cells[16]);
+ const amb=check({vd:[...defs,vdef('OTHER','VLV BLLW. SEAL BW','GRADE-C')]});assert.equal(amb.accepted.filter(r=>r.cells[6]==='GJAOB').length,0);
+ const competing=check({vm:[...vgrid,row('CHECK VLV BLLW. SEAL BW','771137','8531','8541','8551','8571')]});assert.equal(competing.accepted.filter(r=>r.cells[6]==='GJAOB').length,0);
+ const missing=check({schedule:schedules.filter(r=>r[0].text!=='20')});assert.equal(missing.accepted.length,14);assert(missing.rows.filter(r=>r.at.dn===20&&r.description.endsWith(' BW')).every(r=>r.status==='held'));
+ const duplicate=check({schedule:[...schedules,row('20','40')]});assert.equal(duplicate.accepted.length,14);
+ const malformed=check({schedule:schedules.map(r=>r[0].text==='20'?row('20','unknown'):r)});assert.equal(malformed.accepted.length,14);
+ const unselected=Caps.mescFirst(source,dv,'valves',{...opts,scheduleId:''},null,Caps.exportPolicy());assert.equal(unselected.accepted.length,8);assert(unselected.accepted.every(r=>!r.cells[16]));
+ console.log('BW valve checks passed: integer schedule, decimal wall including .0, exact source facts, standalone token, exact suffix recovery, ambiguity/missing/duplicate/unselected holds.');
+}

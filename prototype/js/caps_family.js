@@ -822,7 +822,7 @@ const CapsFamily = (() => {
         contexts.push(...compactThermowellContexts.filter(c=>compactDefinitionIds.has(c.id)));
         const splitPipe=matrices.pipe.some(m=>m.dialect==='split-pipe/v1');
         const splitReducing=matrices.reducing.filter(standaloneReducing);
-        if(splitPipe||splitReducing.length){
+        if(splitPipe||splitReducing.length||matrices.valves.some(m=>m.dialect===splitValveDialect)){
             const parents=tableParents;
             for(const m of splitReducing){
                 m.definitionIds=contexts.filter(c=>c.dialects?.includes(m.dialect)&&c.number<m.number&&
@@ -834,7 +834,9 @@ const CapsFamily = (() => {
                     .map(m=>m.id);
                 const reducingMatrixIds=splitReducing.filter(m=>m.definitionIds.length&&m.section===schedule.section&&
                     schedule.number<m.number&&parents.get(schedule.id)===parents.get(m.id)).map(m=>m.id);
-                schedules.push({...schedule,fittingMatrixIds,reducingMatrixIds});
+                const valveMatrixIds=matrices.valves.filter(m=>m.dialect===splitValveDialect&&
+                    schedule.section===m.section&&schedule.number<m.headerTable&&parents.get(schedule.id)===parents.get(m.id)).map(m=>m.id);
+                schedules.push({...schedule,fittingMatrixIds,reducingMatrixIds,valveMatrixIds});
             }
         }
         for(const family of ['coated','standard']){
@@ -872,7 +874,8 @@ const CapsFamily = (() => {
     const schedulesFor=(discovery,family)=>discovery.schedules.filter(s=>!s.dialect||
         family==='pipe'&&discovery.matrices.pipe.some(m=>m.dialect==='split-pipe/v1')||
         family==='fittings'&&discovery.matrices.fittings.some(m=>splitScheduleForFitting(s,m))||
-        family==='reducing'&&discovery.matrices.reducing.some(m=>splitScheduleForReducing(s,m)));
+        family==='reducing'&&discovery.matrices.reducing.some(m=>splitScheduleForReducing(s,m))||
+        family==='valves'&&discovery.matrices.valves.some(m=>s.valveMatrixIds?.includes(m.id)));
     // Explicit 30-column profile uses the application's DN/NPS lookup without the legacy numeric fallback.
     // The existing config's underscore for DN 20 is not a size; this profile declares the correct literal.
     const npsByDn=Object.freeze({...XYCapsDefaults.dn_to_nps_map,20:'\u00be'});
@@ -915,13 +918,18 @@ const CapsFamily = (() => {
             ?legacyWordSchedulePairs[family].get(short):null;
         return pair?.[0]===description?pair[1]:null;
     }
+    // Match a standalone end-preparation term, not an incidental substring in a code.
+    const hasButtWeld=description=>/\b(?:BW|BUTT[- ]WELD(?:ED)?)\b/i.test(description??'');
+    const valvesNeedSchedule=discovery=>!!discovery?.matrices?.valves?.some(m=>
+        (discovery.tables.get(m.id)??[]).slice(m.start??2).some(row=>hasButtWeld(val(row,0))));
     function scheduleRule(family,description,dialect,short){
+        if(family==='valves'&&hasButtWeld(description))return true;
         const legacy=legacyWordScheduleRule(family,description,dialect,short);
         if(legacy!==null)return legacy;
         if(family==='misc'&&dialect===socketPlugDialect)return description===socketPlugDescription&&short==='BPAOW'?false:null;
         if(family==='misc')return dialect===splitMiscDialect?(isSplitMiscDescription(description)?false:null):miscSchedule(description);
         if(family==='pipe')return true;
-        // The valve profile has one nominal size and no pipe-schedule fields.
+        // Non-BW valves have no pipe-schedule fields; BW uses the exact class DN wall.
         if(family==='valves'||family==='thermowell')return false;
         if(family==='flanges'){
             // The split flange specification lists no wall-thickness/schedule field.
@@ -1621,12 +1629,14 @@ const CapsFamily = (() => {
                 }else issue(reason);
                 return;
             }
-            const x=matching[0], description=x.desc, needsSchedule=scheduleRule(family,description,m.dialect,x.short);
+            const x=matching[0], description=derivation?.valveTypePrefixRecovery?.matrixDescription??x.desc,
+                bwComponent=hasButtWeld(description), needsSchedule=scheduleRule(family,description,m.dialect,x.short);
             if(needsSchedule===null){issue('Schedule applicability is not mapped for this component description.');return;}
             // The recognized split BW rows use the class DN/Schedule table, not a
             // schedule selected from a later section or a different matrix layout.
             const compatible=m.dialect==='split-fittings/v1'?scheduleScope&&splitScheduleForFitting(scheduleScope,m):
                 standaloneReducing(m)?scheduleScope&&splitScheduleForReducing(scheduleScope,m):
+                family==='valves'?(!scheduleScope?.dialect||scheduleScope.valveMatrixIds?.includes(m.id)):
                 ['fittings','reducing'].includes(family)?!scheduleScope?.dialect:
                 family==='pipe'&&scheduleScope?.dialect?m.dialect===scheduleScope.dialect&&m.section===scheduleScope.section:true;
             const sch=compatible?schedule.get(d):null;
@@ -1664,6 +1674,8 @@ const CapsFamily = (() => {
             const terseWordRule=legacyWordScheduleRule(family,description,m.dialect,x.short);
             if(needsSchedule&&(sch?.length!==1||branch!==null&&!draftOnly&&bsch?.length!==1||
                 m.dialect==='split-fittings/v1'&&!scheduleToken(sch[0].value)||
+                bwComponent&&(!sch[0].from?.fact?.id||!legacyWallToken(sch[0].value)||
+                    branch!==null&&!draftOnly&&(!bsch[0]?.from?.fact?.id||!legacyWallToken(bsch[0].value)))||
                 terseWordRule===true&&(!legacyWallToken(sch[0].value)||
                     family==='reducing'&&branch!==null&&!legacyWallToken(bsch[0].value))||
                 m.dialect===splitReducingDialect&&(!scheduleToken(sch[0].value)||!scheduleToken(bsch[0].value)))){
@@ -1675,7 +1687,7 @@ const CapsFamily = (() => {
             const key=rowKey(family,x.short,d,branch,mesc);
             if(classIssues.length){if(!draftOnly)blockedByClass.push({at,key,source:codeFact??null});return;}
             const sv=needsSchedule?sch[0].value:null, bv=needsSchedule&&branch!==null&&!draftOnly?bsch[0].value:null;
-            const typedWall=!m.dialect&&(['pipe','reducing','flanges','fittings'].includes(family)||terseWordRule===true);
+            const typedWall=bwComponent||!m.dialect&&(['pipe','reducing','flanges','fittings'].includes(family)||terseWordRule===true);
             const rw=typedWall?legacyScheduleWall(sv):{mm:sv,inches:sv,converted:false};
             const bw=typedWall?legacyScheduleWall(bv):{mm:bv,inches:bv,converted:false};
             if(!rw||!bw){issue('Numeric wall thickness must be positive and representable at 0.001 in.');return;}
@@ -1696,6 +1708,7 @@ const CapsFamily = (() => {
                     input:thermowellInput}]:[field(output,6,'Word component short name',[x.from[0]?.fact],'source')]),
                 {...(thermowellInput?field(output,9,'Word thermowell title and exact stem length',
                     [m.titleFact,derivation.stemLength],'derived'):field(output,9,'Word component description',[descriptionFact??x.from[1]?.fact],'source')),
+                    ...(derivation?.valveTypePrefixRecovery?{supporting:[{label:'Unique abbreviated Word valve definition',value:x.desc,source:x.from[1]?.fact}]}:{}),
                     ...(m.dialect===compactThermowellDialect&&derivation.stemLength?.id?{supporting:[{
                         label:'Stem length (mm; audit only, no separate CAPS field)',value:derivation.stemLengthMm,source:derivation.stemLength}]}:{})},
                 field(output,12,derivation?.runRange?.expanded?'Approved run expansion using the selected DN series':'Nominal size from Word',runFacts),
@@ -1927,8 +1940,31 @@ const CapsFamily = (() => {
                     if(wide){
                         const splitValve=m.dialect===splitValveDialect;
                         const splitMisc=m.dialect===splitMiscDialect;
-                        const matching=definitions.filter(x=>x.dialect===m.dialect&&x.desc===description&&within(x,d)&&
+                        const eligible=definitions.filter(x=>x.dialect===m.dialect&&within(x,d)&&
                             (!m.definitionIds||m.definitionIds.includes(x.id)));
+                        let matching=eligible.filter(x=>x.desc===description), valveTypePrefixRecovery=null;
+                        // Legacy Word may omit the leading valve type from its definition while preserving
+                        // the complete type in the MESC matrix. Only recover an exact VLV suffix with
+                        // one unused generic definition and one unmatched actual source occurrence.
+                        const prefix=/^(?:GLOBE|GATE|CHECK|BALL|BUTTERFLY|PLUG|NEEDLE) (VLV .+)$/;
+                        const suffix=family==='valves'&&!m.dialect&&hasButtWeld(description)?prefix.exec(description)?.[1]:null;
+                        if(!matching.length&&suffix){
+                            const generic=eligible.filter(x=>x.desc===suffix&&x.from[0]?.fact?.id&&x.from[1]?.fact?.id&&x.from[3]?.fact?.id);
+                            const candidates=[];
+                            for(const vm of discovery.matrices.valves.filter(v=>!v.dialect&&v.section===m.section&&v.kind==='wide'&&v.dns.includes(d))){
+                                const vg=discovery.tables.get(vm.id), vc=vm.dns.indexOf(d)+2;
+                                for(const [vi,vr] of vg.slice(vm.start??2).entries()){
+                                    const vd=val(vr,0), vk=val(vr,vc);
+                                    if(!vk||vk==='-'||!(vd===suffix||prefix.exec(vd)?.[1]===suffix))continue;
+                                    if(eligible.some(x=>x.desc===vd&&x!==generic[0]))continue;
+                                    candidates.push({id:vm.id,row:vi+(vm.start??2)+1,description:vd});
+                                }
+                            }
+                            if(generic.length===1&&candidates.length===1&&candidates[0].id===m.id&&candidates[0].row===at.row&&cell(row,0)?.fact?.id){
+                                matching=generic;valveTypePrefixRecovery={matrixDescription:description,definitionDescription:generic[0].desc,
+                                    definitionSource:generic[0].from[1].fact,matrixSource:cell(row,0).fact,rule:'unique unmatched exact valve suffix in same section and DN'};
+                            }
+                        }
                         const alphaKey=splitValve?valveAlphaKey({stem:cell(row,1)?.fact,mesc:codeFact,
                             size:cell(dnHeader,col)?.fact},stemRaw,code,d):null;
                         const alphaApproved=alphaKey&&alphaAllowed.has(alphaKey);
@@ -1953,7 +1989,7 @@ const CapsFamily = (() => {
                         }
                         emit({m,at,d,mesc,matching,
                             codeFact,descriptionFact:cell(row,0)?.fact,runFact:cell(dnHeader,col)?.fact,
-                            derivation:{stem:cell(row,1)?.fact,suffix:codeFact,...(alphaApproved?{valveAlphaApproval:'User selected this Word row'}:{}),...(m.dialect?{dialect:m.dialect,
+                            derivation:{stem:cell(row,1)?.fact,suffix:codeFact,...(valveTypePrefixRecovery?{valveTypePrefixRecovery}:{}),...(alphaApproved?{valveAlphaApproval:'User selected this Word row'}:{}),...(m.dialect?{dialect:m.dialect,
                                 dnHeaderTable:m.headerTable,dnHeader:cell(dnHeader,col)?.fact,
                                 scheduleTable:m.dialect==='split-pipe/v1'||m.dialect==='split-fittings/v1'?scheduleScope?.number??null:null,
                                 ...(m.dialect==='split-flanges/v1'?{scheduleRule:'No schedule specified in split flange matrix'}:{}),
@@ -2198,5 +2234,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,variantMasterKey,compileBoltMappings,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,mergeReviewedMaster,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,explicitInches,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltHeadingMatch,parseBoltShortNameReferences,boltShortNameOptions,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {valvesNeedSchedule,benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,variantMasterKey,compileBoltMappings,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,mergeReviewedMaster,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,explicitInches,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltHeadingMatch,parseBoltShortNameReferences,boltShortNameOptions,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();
