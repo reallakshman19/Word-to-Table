@@ -234,7 +234,7 @@ const CapsFamily = (() => {
         if(!policy.variantMaster||!identity)return {wordCode:manualWord,variantCode:manualVariant};
         const key=variantMasterKey(identity.classId,identity.classRevision,family,title);
         const row=Object.hasOwn(policy.variantMaster,key)?policy.variantMaster[key]:null;
-        if(!row)return {error:'No exact CAPS mapping for this Word heading. Select a code, then re-extract CAPS data.'};
+        if(!row)return {missingMapping:true,error:'No exact CAPS mapping for this Word heading. Select a code, then re-extract CAPS data.'};
         const {wordCode,variantCode,reference,rowNumber,origin}=row;
         return {wordCode,variantCode,reference,masterKey:key,importRecord:rowNumber,origin,
             ...(origin!=='bolt-mapping-table'&&(manualWord&&manualWord!==wordCode||manualVariant&&manualVariant!==variantCode)?
@@ -1513,12 +1513,14 @@ const CapsFamily = (() => {
                     (family==='thermowell'?' Distinct Word short codes are not established.':'')};
             const options=matches(row);
             const match=options.length===1?options[0]:null;
-            const missing=match?.fields.find(f=>f.basis==='unresolved');
+            const incomplete=match?.derived?.incompleteBoltset===true;
+            const missing=match?.fields.find(f=>f.basis==='unresolved'&&!(incomplete&&[6,7,9,24,28].includes(f.index)));
             if(!match||missing)return {...row,status:'held',
                 ...(definitionIssues.has(at)?{definitionCandidates:definitionIssues.get(at)}:{}),
                 reason:issues.get(at)??error??missing?.rule??(classIssues.join(' ')||'No uniquely qualified CAPS row from the selected earlier Word tables.')};
             accepted.push(match);
-            return {...row,status:'ready',fields:match.fields,cells:match.cells,context:match.context};
+            return {...row,status:incomplete?'incomplete':'ready',fields:match.fields,cells:match.cells,context:match.context,
+                ...(incomplete?{reason:'Exportable with blank fields: '+match.fields.filter(f=>f.basis==='unresolved').map(f=>columns[f.index]).join(', '),incompleteFields:match.fields.filter(f=>f.basis==='unresolved').map(f=>f.index)}:{})};
         });
         return {...basis,rows,columns,accepted};
     }
@@ -1756,6 +1758,10 @@ const CapsFamily = (() => {
                 const variant=compact?null:variantFor(m);
                 const assigned=compact?normalize(boltProfile.codes?.[m.group]):variant.variantCode;
                 const part=compact?manualWord:variant.wordCode;
+                // Only the explicitly enabled MESC-first incomplete-export path can emit a missing variant.
+                // A conflict or nonblank invalid code is not the same as an unselected code.
+                const incompleteBoltset=settings?.allowIncompleteBoltset===true&&!assigned&&
+                    (!variant?.error||variant.missingMapping===true);
                 const exportPart=compact?normalize(boltProfile.short)||part:part;
                 const selectedTitles=[...new Map(matrixScopes.filter(t=>t.dialect!==compactBoltDialect)
                     .map(t=>[boltHeadingIdentity(t.mappingTitle??t.title),t])).values()];
@@ -1763,7 +1769,7 @@ const CapsFamily = (() => {
                     selectedTitles.filter(matrix=>variantFor(matrix).variantCode===assigned).length===1;
                 const materialDefs=contextScopes.filter(t=>t.section===m.section&&(!compact||m.definitionIds.includes(t.id)))
                     .flatMap(t=>discovery.tables.get(t.id).map((row,i)=>({row,table:t.number,i})))
-                    .filter(({row})=>val(row,0)===part&&(compact?compactDefinition(row):
+                    .filter(({row})=>(incompleteBoltset&&!part?boltCode(val(row,0)):val(row,0)===part)&&(compact?compactDefinition(row):
                         row.length===4&&/^Studbolt with nuts$/i.test(val(row,1))&&val(row,2)==='-'&&val(row,3)));
                 for(const [i,row] of grid.slice(m.start).entries()){
                     const pipe=val(row,0), count=val(row,1), diameter=compact?boltInch(val(row,2)):val(row,2), mm=val(row,4), mesc=val(row,5);
@@ -1773,7 +1779,7 @@ const CapsFamily = (() => {
                     const scopedNominalPolicy=reviewLength?{...policy,nominalDecisions:{}}:policy;
                     let nominal=resolveNominal(mm,scopedNominalPolicy,specified,identity?{classId:identity.classId,revision:identity.classRevision,
                         family,title:m.mappingTitle??m.title,pipe,mesc,count,diameter}:null);
-                    if(variant?.origin==='bolt-mapping-table'&&Object.hasOwn(policy.boltMappingNominals??{},mm)){
+                    if((variant?.origin==='bolt-mapping-table'||incompleteBoltset)&&Object.hasOwn(policy.boltMappingNominals??{},mm)){
                         const lookup=policy.boltMappingNominals[mm];
                         if(lookup?.edited===true&&typeof lookup.value==='string'){
                             const value=explicitInches(lookup.value);
@@ -1798,6 +1804,34 @@ const CapsFamily = (() => {
                         issue('Pipe NPS or literal inch diameter is not supported by this profile.');continue;
                     }
                     if(compact&&boltProfile.reviewHolds?.[mm]){issue('Nominal inch length left unresolved in boltset review for '+mm+' mm.');continue;}
+                    if(incompleteBoltset){
+                        if(![0,1,2,4,5].every(j=>cell(row,j)?.fact?.id)||!m.titleFact?.id){issue('Missing exact Word bolt dimensions, count or title evidence.');continue;}
+                        if(nominal.status==='invalid-input'){issue(nominal.rule);continue;}
+                        const key=boltKey(family,m.title,pipe,mesc);
+                        if(classIssues.length){blockedByClass.push({at,key,source:fact??null});continue;}
+                        const qualifiedDefinitions=materialDefs.filter(({row})=>[0,1,3].every(j=>cell(row,j)?.fact?.id)&&
+                            (compact||draftCoating.test(val(row,3))===(family==='coated')));
+                        const x=qualifiedDefinitions.length===1?qualifiedDefinitions[0]:null;
+                        const short=x?val(x.row,0):null;
+                        const cells=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
+                            short,null,null,x?val(x.row,1):null,m.title,group,null,null,null,null,null,null,null,null,
+                            +pipe,npsByDn[pipe],diameter,+mm,inch,+count,mesc,null,x?x.row[3].text:null,null];
+                        const fields=[...commonFields(cells,identity,materialCell.headingFact,rating,corrosion),
+                            field(cells,6,x?'Unique selected Word studbolt definition':'Word studbolt definition not uniquely resolved',x?[x.row[0].fact]:[],x?'source':'unresolved'),
+                            field(cells,7,'CAPS variant code not selected; left blank',[m.titleFact],'unresolved'),
+                            field(cells,9,x?'Word studbolt description':'Word description not uniquely resolved',x?[x.row[1].fact]:[],x?'source':'unresolved'),
+                            field(cells,10,'Word boltset variant title',[m.titleFact],'source'),field(cells,20,'Pipe DN from Word',[row[0].fact],'source'),
+                            field(cells,21,'DN/NPS lookup',[row[0].fact]),field(cells,22,'Bolt diameter in inches from Word',[row[2].fact],'source'),
+                            field(cells,23,'Bolt length in mm from Word',[row[4].fact],'source'),
+                            {...field(cells,24,nominal.rule,[row[4].fact],inch?(nominal.preset?'rule':'input'):'unresolved'),...(nominal.reference?{reference:nominal.reference}:{})},
+                            field(cells,25,'Bolt count from Word',[row[1].fact],'source'),field(cells,26,'Full MESC in Word',[fact],'source'),
+                            field(cells,28,x?'Word studbolt material':'Word material not uniquely resolved',x?[x.row[3].fact]:[],x?'source':'unresolved')];
+                        rows.push({key,cells,at,fields,context:x?{table:x.table,row:x.i+1,section:m.section}:null,
+                            direct:fields.filter(f=>f.basis==='source').flatMap(f=>f.sources),derived:{incompleteBoltset:true,
+                                title:m.titleFact,variantCode:{value:null,authority:'unresolved'},boltLengthIn:{...nominal,millimetres:row[4].fact},
+                                npsRule:'family-profile-dn-nps/v1',rating:rating.source,corrosion:corrosion.source,inchesPlaces}});
+                        continue;
+                    }
                     if(variant?.error){issue(variant.error);continue;}
                     if(variant?.reference&&materialDefs.length!==1){
                         issue('Imported Word studbolt code '+part+' does not identify a unique selected Word definition.');continue;
@@ -2130,7 +2164,7 @@ const CapsFamily = (() => {
             const outside=invalid?[]:mescBasis(discovery,family,full).rows.filter(r=>!selected.has(position(r)))
                 .map(r=>({...r,status:'excluded',reason:'Outside the selected Word matrix or DN/row scope.'}));
             const rows=result.rows.map(row=>({...row,family}));
-            const byCells=new Map(rows.filter(r=>r.status==='ready').map(r=>[r.cells,r]));
+            const byCells=new Map(rows.filter(r=>r.status==='ready'||r.status==='incomplete').map(r=>[r.cells,r]));
             if(byCells.size!==result.accepted.length||result.accepted.some(row=>!byCells.has(row.cells)))
                 throw Error('Qualified CAPS rows no longer match their Word occurrences.');
             for(const output of result.accepted){
@@ -2156,17 +2190,18 @@ const CapsFamily = (() => {
             seed.csvRecord=csvRecord;
             accepted.push(output);
             exports.push({csvRecord,family,mesc:seed.mesc,at:seed.at,evidence:seed.evidence,context:seed.context,fields:seed.fields,
+                ...(seed.status==='incomplete'?{status:'incomplete',incompleteFields:seed.incompleteFields}:{}),
                 ...(seed.expandedRun?{expandedRun:seed.expandedRun,runRange:seed.runRange}:{}),
                 ...(seed.lapUses?{lapUses:seed.lapUses}:{}),
                 ...(seed.instrumentUses?{instrumentUses:seed.instrumentUses,catalogueSource:seed.catalogueSource}:{})});
         }
-        const totals={ready:exports.length,held:0,excluded:0,notes:0};
+        const totals={ready:0,incomplete:0,held:0,excluded:0,notes:0};
         for(const entry of entries){
-            entry.counts={ready:0,held:0,excluded:0};
+            entry.counts={ready:0,incomplete:0,held:0,excluded:0};
             for(const row of entry.rows)entry.counts[row.status]++;
-            totals.held+=entry.counts.held;totals.excluded+=entry.counts.excluded;totals.notes+=entry.notes.length;
+            totals.ready+=entry.counts.ready;totals.incomplete+=entry.counts.incomplete;totals.held+=entry.counts.held;totals.excluded+=entry.counts.excluded;totals.notes+=entry.notes.length;
         }
-        return {columns,accepted,exports,entries,totals,conflicts,partial:totals.held>0||totals.notes>0};
+        return {columns,accepted,exports,entries,totals,conflicts,partial:totals.held>0||totals.incomplete>0||totals.notes>0};
     }
 
     function consolidate(entries){

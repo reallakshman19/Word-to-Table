@@ -143,6 +143,29 @@ const missing=Caps.mescFirst(source,bolts,'standard',{...bs,boltLengths:{70:'3'}
 assert.equal(missing.rows.length,2);
 assert.equal(missing.accepted.length,1);
 assert.match(missing.rows[1].reason,/nominal inch length not supplied/i);
+// Blank H is an explicitly incomplete export, never a qualified row or a guessed code.
+const blankSettings={...Caps.exportPolicy(),allowIncompleteBoltset:true};
+const blank=Caps.mescFirst(source,bolts,'standard',{...bs,studboltCode:'',boltCodes:{}},null,blankSettings);
+assert.deepEqual(plain(blank.rows.map(r=>r.status)),['incomplete','incomplete']);
+assert.deepEqual(plain(blank.accepted.map(r=>[r.cells[6],r.cells[7],r.cells[20],r.cells[23],r.cells[25],r.cells[26],r.cells[28]])),[
+ ['STUD',null,40,70,4,'8140270271','GRADE-B'],['STUD',null,40,80,4,'8140270271','GRADE-B']]);
+for(const r of blank.accepted)assert.equal(r.fields.find(f=>f.index===7).basis,'unresolved');
+const mixed=Caps.mescFirst(source,bolts,'standard',{...bs,boltCodes:{[boltTitleA]:'BSF1'}},null,blankSettings);
+assert.deepEqual(plain(mixed.rows.map(r=>r.status)),['ready','incomplete']);
+const mixedBatch=Caps.mescBatch(source,bolts,{standard:{...bs,boltCodes:{[boltTitleA]:'BSF1'}}},null,blankSettings);
+assert.deepEqual(plain(mixedBatch.totals),{ready:1,incomplete:1,held:0,excluded:2,notes:0});
+assert.equal(mixedBatch.partial,true);
+assert.equal(mixedBatch.exports[1].status,'incomplete');
+const ambiguousBolts={...bolts,tables:new Map(bolts.tables)};
+ambiguousBolts.tables.set('stud',[row('STUD','Studbolt with nuts','-','GRADE-B'),row('STB2','Studbolt with nuts','-','GRADE-C')]);
+const ambiguousBlank=Caps.mescFirst(source,ambiguousBolts,'standard',{...bs,studboltCode:'',boltCodes:{},boltLengths:{}},null,blankSettings);
+assert.deepEqual(plain(ambiguousBlank.accepted.map(r=>[r.cells[6],r.cells[7],r.cells[9],r.cells[24],r.cells[28]])),[[null,null,null,null,null],[null,null,null,null,null]]);
+const duplicateBlank={...bolts,tables:new Map(bolts.tables)};
+duplicateBlank.tables.set('b1',[...bolts.tables.get('b1'),row('40','4','¾','x','70','8140270271')]);
+const duplicateCheck=Caps.mescFirst(source,duplicateBlank,'standard',{...bs,boltCodes:{}},null,blankSettings);
+assert.deepEqual(plain(duplicateCheck.rows.map(r=>r.status)),['held','held','incomplete']);
+assert.equal(Caps.mescFirst(source,bolts,'standard',{...bs,boltCodes:{}},null,Caps.exportPolicy()).accepted.length,0);
+console.log('Incomplete boltset checks passed: blank H, source-only G/material, mixed rows, batch identity, duplicate hold and strict path.');
 const scopedBolt=Caps.mescFirst(source,bolts,'standard',{...bs,matrixIds:['b2']},null,Caps.exportPolicy());
 assert.deepEqual(plain(scopedBolt.accepted.map(x=>x.cells[7])),['BSS1']);
 console.log('Special-family checks passed: run/branch pairs, held ranges and blank branch schedules, distinct boltset uses with shared MESC and Pipe DN.');
@@ -244,7 +267,7 @@ assert.deepEqual(plain(fitW.accepted.map(r=>[r.cells[6],...r.cells.slice(16,20)]
  ['E90BW','8.7','0.343',null,null],['E90SW',null,null,null,null]]);
 
 
-assert.deepEqual(plain(batch.totals),{ready:2,held:1,excluded:0,notes:0});
+assert.deepEqual(plain(batch.totals),{ready:2,incomplete:0,held:1,excluded:0,notes:0});
 assert.equal(batch.partial,true);
 assert.deepEqual(plain(batch.exports.map(e=>[e.csvRecord,e.family,e.mesc])),[
  [2,'pipe','0001230001'],[3,'flanges','1234561234']]);
@@ -252,7 +275,7 @@ assert.equal(batch.exports[0].at.table,4);
 assert.equal(batch.entries.find(e=>e.family==='pipe').rows.find(r=>r.status==='held').csvRecord,undefined);
 assert.deepEqual(plain(batch.accepted.map(e=>e.cells[26])),['0001230001','1234561234']);
 const outOfScope=Caps.mescBatch(source,combo,{...options,pipe:{...selection,matrixIds:[]}},null,Caps.exportPolicy());
-assert.deepEqual(plain(outOfScope.totals),{ready:1,held:0,excluded:2,notes:0});
+assert.deepEqual(plain(outOfScope.totals),{ready:1,incomplete:0,held:0,excluded:2,notes:0});
 assert.equal(outOfScope.partial,false);
 assert.ok(outOfScope.entries.find(e=>e.family==='pipe').rows.every(r=>r.status==='excluded'&&r.csvRecord===undefined));
 const collision={...combo,tables:new Map(combo.tables)};

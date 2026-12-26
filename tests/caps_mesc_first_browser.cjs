@@ -199,14 +199,23 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.equal(checked.inputs.exportPolicy.nominalMaster,null);
   assert.equal(checked.families.length,10);
   assert.ok(checked.totals.ready>200&&checked.totals.held>0);
-  assert.equal(checked.csvRecords.length,checked.totals.ready);
+  assert.equal(checked.csvRecords.length,checked.totals.ready+checked.totals.incomplete);
+  assert.equal(checked.totals.incomplete,120); // actual R5 physical boltsets omitted by the old blank-H gate
+  const unfinished=checked.families.flatMap(f=>f.rows).filter(r=>r.status==='incomplete');
+  assert.equal(unfinished.length,120);
+  for(const row of unfinished){
+   assert.equal(row.kind,'bolt');assert.equal(row.cells.length,30);assert.equal(row.cells[7],null);
+   assert.equal(row.cells[20],row.at.dn);assert.equal(String(row.cells[26]),row.mesc);
+   assert.equal(Number(row.cells[23]),Number(row.lengthMm));assert.equal(Number(row.cells[25]),Number(row.count));
+   assert.equal(row.cells[10],row.variant);assert.equal(row.fields.find(f=>f.index===7).basis,'unresolved');
+  }
   assert.ok(checked.csvRecords.some(r=>r.family==='pipe'&&r.mesc==='7430030181'));
   assert.equal(checked.csvRecords.some(r=>r.mesc==='7683378231'),false);
   for(const family of checked.families)for(const row of family.rows)
-   if(row.status!=='ready')assert.equal(row.csvRecord,undefined);
+   if(!['ready','incomplete'].includes(row.status))assert.equal(row.csvRecord,undefined);
   const [combinedCsv]=await Promise.all([page.waitForEvent('download'),page.locator('#mesc-first-export').click()]);
   const combined=fs.readFileSync(await combinedCsv.path());
-  assert.match(combinedCsv.suggestedFilename(),/consolidated-MESC-first-partial\.csv$/);
+  assert.match(combinedCsv.suggestedFilename(),/consolidated-MESC-first-incomplete\.csv$/);
   assert.match(combined.toString('utf8'),/7430030181/);
   const [finalAudit]=await Promise.all([page.waitForEvent('download'),page.locator('#mesc-first-audit').click()]);
   const done=JSON.parse(fs.readFileSync(await finalAudit.path(),'utf8'));

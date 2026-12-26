@@ -271,3 +271,10 @@ An optional private JSON catalog prepopulates H suggestions by exact bolt family
 - Highlight the actual source occurrence by stable ledger ID, not by matching repeated MESC text. Show up to two short immediately preceding Word blocks as separate context (for split heading/header tables).
 - Preserve explicit technical audit links and provide Technical audit details in the contextual preview. If a source occurrence is not uniquely preserved, show the limitation and available Word text rather than substituting a different cell.
 - Browser regression uses the actual R5 document and exact source ledger; the original private coated boltset document is separately replayed without publishing source or output.
+
+### MESC-98: Incomplete boltset export (and MESC-96 suggestion guard)
+
+- Opt in at MESC-first single-family and consolidated entries only. Unmapped H remains null; independently qualified Word and nominal fields are retained. Ambiguous G/J/AC or absent Y remain null. No change to strict family mapping or instrument qualification; invalid physical rows, conflicts and duplicate source uses remain held.
+- Distinguish Ready / Incomplete (downloadable) / Held, label CSV `-incomplete`, expose unresolved fields in the audit and keep reference comparisons restricted to fully mapped rows. Generic dropdown suggestions never auto-commit.
+- Native regression checks cover missing/mixed H, ambiguous material, duplicate rows, consolidated record identities and strict baseline. Actual R5 desktop replay exports an additional 120 incomplete physical rows; existing qualified count stays 328. Focused browser regression verifies scoped pending edit, explicit H selection, nominal edits, and no inappropriate coated Word definition.
+- Private original replay: 56 coated and 60 standard rows export with blank H; 0 coated held, 2 Standard instrument rows still held. All CSV rows checked against source audit and 30-column field values. Selecting one coated heading qualifies 20 rows and changes only H; clearing restores exact prior bytes. No private input or output in this PR. CAPS application's acceptance of blank H is not verified.
