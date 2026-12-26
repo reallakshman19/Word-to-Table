@@ -36,7 +36,7 @@
         '<button type="button" data-caps-family="lap">2.7 Lap Joint Flanges</button></nav>'+
         '<div><h3 id="family-heading" tabindex="-1"></h3><div id="family-editor"></div></div></div></section>'+
         '<section id="family-mesc" aria-label="MESC-first conversion" hidden><h3>MESC-first conversion</h3>'+
-        '<p>Choose a family, confirm the Word-based export settings, then review and download qualified rows.</p>'+
+        '<p>Choose a family, confirm the Word-based export settings, then review and download rows (unmapped boltsets may be incomplete).</p>'+
         '<nav id="mesc-first-families" aria-label="MESC-first component families" class="pipeline-stages"></nav>'+
         '<section class="mesc-run-settings" id="mesc-run-settings" aria-labelledby="mesc-settings-heading" hidden>'+
         '<div class="mesc-settings-head"><h4 id="mesc-settings-heading">Export settings</h4><span id="mesc-source-identity"></span></div>'+
@@ -298,7 +298,7 @@
         const inputs={selections:Object.fromEntries(CapsFamily.mescFirstFamilies.map(family=>[family,
             {...mescSelection(family),
                 ...(family==='reducing'?{mescExpandRanges:mescRange.checked}:{})}])),
-            exportPolicy:structuredClone(policy),inchesPlaces:classInchesPlaces,
+            exportPolicy:{...structuredClone(policy),allowIncompleteBoltset:true},inchesPlaces:classInchesPlaces,
             runRangeExpansion:mescRange.checked?'selected Word DN table':'off',consolidateBoltLabels:false};
         try{
             const result=CapsFamily.mescBatch(source,discovery,inputs.selections,inputs.inchesPlaces,inputs.exportPolicy);
@@ -313,7 +313,7 @@
         mescLimit=75;
         if(!source||family==='all')mescView=null;
         else{
-            const selection=mescSelection(family), exportPolicy=structuredClone(policy);
+            const selection=mescSelection(family), exportPolicy={...structuredClone(policy),allowIncompleteBoltset:true};
             if(family==='reducing')selection.mescExpandRanges=mescRange.checked;
             const inputs={selection,exportPolicy,inchesPlaces:classInchesPlaces,
                 ...(family==='reducing'?{runRangeExpansion:mescRange.checked?'selected Word DN table':'off'}:{}),
@@ -400,11 +400,6 @@
             CapsFamily.variantMasterKey(v.class_number,v.revision,v.family,m.title)===row.key).flatMap(m=>m.codes)
             .filter(code=>typeof code==='string'&&/^[A-Z0-9]{2,12}$/.test(code));
     }
-    function suggestedBoltChoice(row){
-        const variantCode=repoBoltOptions(row)[0];
-        return variantCode?{variantCode,wordCode:row.wordDefinitions.length===1?row.wordDefinitions[0].code:'',
-            reference:'CAPS mapping table: selected repository suggestion'}:null;
-    }
     function renderSimpleBoltMappings(){
         const host=el('mesc-variant-master'),word=source, family=mescFamily;
         host.hidden=!word||!['all','standard','coated'].includes(family);
@@ -427,7 +422,7 @@
         head.append(hr);table.append(head,body);
         const action=make('button','Re-extract CAPS data'),status=make('p');
         action.type='button';status.setAttribute('role','status');
-        const queue=row=>state.pending.has(row.key)?state.pending.get(row.key):simpleBoltChoice(row,state)??suggestedBoltChoice(row);
+        const queue=row=>state.pending.has(row.key)?state.pending.get(row.key):simpleBoltChoice(row,state);
         const hint=()=>{const n=rows.filter(r=>state.pending.has(r.key)).length+
                 [...lengths.keys()].filter(mm=>state.pendingLengths.has(mm)).length;
             status.textContent=n?(state.notice?state.notice+' ':'')+n+' edit'+(n===1?'':'s')+' pending. Re-extract to update the preview and CSV.':
@@ -446,7 +441,7 @@
             add('No code selected','');
             const withDef=(label,d)=>definitions.length>1?label+' · Word '+d.code+' ('+d.material+')':label;
             // H is selectable even if the Word table has no resolvable G/material.
-            // A blank Word code never qualifies a row for the generated CSV.
+            // A blank Word code is not qualified; an unmapped physical row may export with blanks.
             const wordChoices=definitions.length?definitions:[{code:''}];
             for(const code of codes){
                 if(definitions.length>1)add(code+' · Word definition not selected',JSON.stringify([code,'']));
@@ -465,9 +460,9 @@
                 if(source!==word||family!==mescFamily||!host.contains(select))return;
                  state.notice='';state.pending.set(row.key,{variantCode,wordCode,reference:'CAPS mapping table: user selection'});
                 const d=definitions.find(x=>x.code===wordCode);
-                note.textContent=variantCode&&!/^[A-Z0-9]{2,12}$/.test(variantCode)?'Use 2–12 letters or digits; this heading stays held.':
+                note.textContent=variantCode&&!/^[A-Z0-9]{2,12}$/.test(variantCode)?'Use 2–12 letters or digits; invalid code remains unresolved.':
                     d?'Word '+d.code+' · '+d.material+' · '+d.loc:!definitions.length?'No matching Word studbolt definition/material. The code is saved separately.':
-                        variantCode?'Choose the matching Word definition in this dropdown.':'No CAPS code selected.';
+                        variantCode?'Choose the matching Word definition in this dropdown.':'No CAPS code selected; valid physical rows download with a blank H.';
                 hint();
             };
             select.onchange=()=>{
@@ -508,7 +503,7 @@
                     const value=box.value.trim(),invalid=Boolean(value&&!CapsFamily.explicitInches(value));
                     box.setAttribute('aria-invalid',String(invalid));
                     note.textContent=invalid?'Enter a positive inch value, e.g. 4 3/4. Invalid values are not applied.':
-                        !value?'No nominal value; affected rows stay held. Word length in X is retained.':
+                        !value?'No nominal value; unmapped boltset rows can download with blank Y. Word length in X is retained.':
                         pending?'Edited · pending re-extraction':state.savedLengths.has(mm)?'Saved browser edit':'Repository nominal-length table';
                     note.append(make('small',lengths.get(mm)+' Word row'+(lengths.get(mm)===1?'':'s')+' in this view'));
                 };
@@ -524,7 +519,7 @@
             if(source!==word||family!==mescFamily||!host.contains(action))return;
             for(const row of rows){
                 const staged=state.pending.has(row.key)?state.pending.get(row.key):
-                    simpleBoltChoice(row,state)??suggestedBoltChoice(row);
+                    simpleBoltChoice(row,state);
                 if(staged){
                     const wordCode=!staged.wordCode&&row.wordDefinitions.length===1?row.wordDefinitions[0].code:staged.wordCode;
                     state.saved.set(row.key,{...staged,wordCode});
@@ -1193,12 +1188,12 @@
         const acceptedByFamily=family==='all'?Object.fromEntries(result.entries.map(e=>[e.family,[]])):{[family]:result.accepted};
         if(family==='all')result.accepted.forEach((row,i)=>acceptedByFamily[result.exports[i].family].push(row));
         return Object.fromEntries(Object.entries(acceptedByFamily).map(([name,accepted])=>[name,
-            CapsFamilyVerify.compare({family:name,classId,revision,accepted},mescBenchmark.book)]));
+            CapsFamilyVerify.compare({family:name,classId,revision,accepted:accepted.filter(r=>!r.derived?.incompleteBoltset)},mescBenchmark.book)]));
     }
     function renderMescBenchmark(parent,view){
         const details=make('details');details.open=mescBenchmark?.word===view.source;
         details.append(make('summary','Compare CAPS benchmark (read-only)'),
-            make('p','The Word revision controls the CSV. This workbook is only compared with the rows already ready to export.'));
+            make('p','The Word revision controls the CSV. Only fully mapped rows are compared with the workbook; incomplete rows are not qualified matches.'));
         const label=make('label','CAPS benchmark workbook '),input=make('input'),status=make('p');
         input.type='file';input.accept='.xlsx';input.setAttribute('aria-label','MESC CAPS benchmark workbook');status.setAttribute('role','status');
         label.append(input);details.append(label,status);parent.append(details);
@@ -1303,8 +1298,8 @@
         if(view.family==='all'){paintMescBatch(view,host,status,more);return;}
         const {result,family}=view;
         if(!result.supported){status.textContent='This family needs a different MESC table layout. Use the existing family converter for now.';return;}
-        const held=result.rows.length-result.accepted.length;
-        const partial=held>0||result.notes.length>0;
+        const held=result.rows.length-result.accepted.length, incomplete=result.rows.filter(r=>r.status==='incomplete').length;
+        const partial=held>0||incomplete>0||result.notes.length>0;
         const reducing=family==='reducing',bolt=CapsFamily.isBoltFamily(family),thermowell=family==='thermowell';
         const query=mescQuery.value.trim().toLowerCase(),shown=result.rows.filter(r=>!query||
             r.wordCode.toLowerCase().includes(query)||String(r.at.dn)===query||r.description.toLowerCase().includes(query));
@@ -1312,7 +1307,7 @@
         const grouped=result.rows.some(r=>r.lapUses);
         const physicalCount=expanded?new Set(result.rows.map(r=>JSON.stringify([r.at.table,r.at.row,r.at.column]))).size:
             result.rows.reduce((n,r)=>n+(r.lapUses?.length??1),0);
-        status.replaceChildren(make('strong',result.accepted.length+' ready · '+held+' held'),
+        status.replaceChildren(make('strong',(result.accepted.length-incomplete)+' ready'+(incomplete?' · '+incomplete+' incomplete (downloadable)':'')+' · '+held+' held'),
             ' · '+physicalCount+' populated MESC cells'+(expanded?' · '+result.rows.length+' run/branch rows':grouped?' · '+result.rows.length+' catalogue rows':'')+
             '.'+(result.notes.length?' '+result.notes.length+' source-scope issues.':'')+
             ' Showing '+Math.min(mescLimit,shown.length)+' of '+shown.length+'. Search only filters the preview.');
@@ -1353,9 +1348,9 @@
         setMescDownloads(view,partial,held,status);
     }
     function paintMescBatch(view,host,status,more){
-        const {result}=view, {ready,held,excluded,notes}=result.totals;
+        const {result}=view, {ready,incomplete,held,excluded,notes}=result.totals;
         const table=make('table'),head=make('thead'),tr=make('tr'),body=make('tbody');
-        for(const title of ['Family','Ready','Held','Outside scope','Source issues']){
+        for(const title of ['Family','Ready','Incomplete (downloadable)','Held','Outside scope','Source issues']){
             const h=make('th',title);h.scope='col';tr.append(h);
         }
         head.append(tr);table.append(head,body);
@@ -1364,7 +1359,7 @@
             name.type='button';name.onclick=()=>{
                 mescFamily=entry.family;mescQuery.value='';renderMescFirst();
             };
-            first.append(name);row.append(first,make('td',entry.counts.ready),make('td',entry.counts.held),
+            first.append(name);row.append(first,make('td',entry.counts.ready),make('td',entry.counts.incomplete),make('td',entry.counts.held),
                 make('td',entry.counts.excluded),make('td',entry.notes.length));body.append(row);
         }
         const scroll=make('div');scroll.className='family-scroll';scroll.append(table);host.append(scroll);
@@ -1372,7 +1367,7 @@
         const relevant=result.entries.flatMap(entry=>q?entry.rows:entry.rows.filter(r=>r.status!=='ready'))
             .filter(r=>!q||r.wordCode.toLowerCase().includes(q)||String(r.at.dn)===q||String(r.at.branchDn)===q||
                 r.description.toLowerCase().includes(q)||CapsFamily.families[r.family].title.toLowerCase().includes(q));
-        details.append(make('summary',q?'Matching occurrences':'Held and out-of-scope occurrences'));
+        details.append(make('summary',q?'Matching occurrences':'Incomplete, held and out-of-scope occurrences'));
         const issues=make('ol');details.append(issues);host.append(details);
         for(const entry of result.entries)for(const note of entry.notes)
             issues.append(make('li',CapsFamily.families[entry.family].title+': '+note));
@@ -1382,19 +1377,20 @@
                 (row.status==='ready'?'Ready in CSV record '+row.csvRecord:row.reason)+' ');
             wordLink(item,row.evidence.mesc,'Open source');issues.append(item);
         }
-        status.textContent=ready+' ready · '+held+' held · '+excluded+' outside selected scope'+
+        status.textContent=ready+' ready'+(incomplete?' · '+incomplete+' incomplete (downloadable)':'')+' · '+held+' held · '+excluded+' outside selected scope'+
             (notes?' · '+notes+' source issues':'')+'. Showing '+Math.min(mescLimit,relevant.length)+' of '+relevant.length+
             ' review entries. Search does not change the download.';
         more.hidden=relevant.length<=mescLimit;
         setMescDownloads(view,result.partial,held,status);
     }
-    function openMescTable(run,family,partial,held){
+    function openMescTable(run,family,partial,held,incomplete){
         const [columns,...rows]=CapsTypedExport.csvMatrix(run), size=50;
         let offset=0;
         const scroll=el('mesc-table-scroll'), prev=el('mesc-table-prev'), next=el('mesc-table-next');
         el('mesc-table-title').textContent='CAPS table preview · '+(CapsFamily.families[family]?.title??'All families');
         el('mesc-table-note').textContent=rows.length+' exportable rows · '+columns.length+' columns'+
             (partial?' · Partial export; '+held+' held rows not included. See the audit for details.':'.')+
+            (incomplete?' '+incomplete+' incomplete boltset rows included with blank fields.':'')+
             ' Same order as the CSV. The MESC search does not change this table.';
         const table=make('table'), head=make('thead'), header=make('tr'), body=make('tbody');
         for(const column of columns){const cell=make('th',column);cell.scope='col';header.append(cell);}
@@ -1414,9 +1410,10 @@
     }
     function setMescDownloads(view,partial,held,status){
         const {result,family}=view,all=family==='all';
+        const incomplete=result.accepted.filter(r=>r.derived?.incompleteBoltset).length;
         const csv=el('mesc-first-export'),audit=el('mesc-first-audit');
         csv.textContent=family==='reducing'?'Download '+result.accepted.length+(held?' ready':'')+' '+(result.accepted.length===1?'row':'rows'):
-            'Download '+(partial?'partial ':'')+(all?'consolidated ':'')+'MESC-first CAPS CSV';
+            'Download '+(partial?'partial ':'')+(all?'consolidated ':'')+'MESC-first CAPS CSV'+(incomplete?' (includes blanks)':'');
         csv.disabled=!result.accepted.length;
         const current=()=>mescView===view&&source===view.source&&!el('family-mesc').hidden;
         const stem=[source.classIdentity?.classId,source.classIdentity?.classRevision,
@@ -1426,7 +1423,7 @@
         preview.disabled=csv.disabled;
         preview.onclick=()=>{
             if(!current()||preview.disabled)return;
-            try{openMescTable(run,family,partial,held);}
+            try{openMescTable(run,family,partial,held,incomplete);}
             catch(error){status.textContent=error.message;}
         };
         csv.onclick=async()=>{
@@ -1434,10 +1431,10 @@
             try{
                 const data=CapsTypedExport.csv(run),sha256=await XYInventory.hash(data);
                 if(!current())return;
-                const name=stem+(partial?'-partial':'')+'.csv';
+                const name=stem+(incomplete?'-incomplete':partial?'-partial':'')+'.csv';
                 download(name,data,'text/csv;charset=utf-8');
-                view.downloaded={name,sha256,rows:result.accepted.length,partial};
-                status.textContent='Downloaded '+result.accepted.length+' qualified rows. '+held+' held rows were not exported.';
+                view.downloaded={name,sha256,rows:result.accepted.length,partial,incomplete};
+                status.textContent='Downloaded '+result.accepted.length+' rows ('+(result.accepted.length-incomplete)+' qualified, '+incomplete+' incomplete with blank fields). '+held+' held rows were not exported.';
             }catch(error){if(current())status.textContent=error.message;}
         };
         audit.disabled=false;
@@ -1506,7 +1503,7 @@
         }catch(error){if(file===WordPreservationUI.selected())msg.textContent=error.message;}
         finally{el('family-convert').disabled=false;}
     };
-    const hasSchedule=family=>family!=='valves'&&family!=='thermowell'&&!CapsFamily.isBoltFamily(family);
+    const hasSchedule=family=>family==='valves'?CapsFamily.valvesNeedSchedule(discovery):family!=='thermowell'&&!CapsFamily.isBoltFamily(family);
     const schedulesFor=family=>CapsFamily.schedulesFor(discovery,family);
     const contextTables=family=>[...new Map(discovery.contexts.filter(t=>t.family===family).map(t=>[t.id,t])).values()];
     function initial(family){
@@ -1947,7 +1944,7 @@
         function option(value,label){const o=make('option',label);o.value=value;return o;}
         sch.append(option('','Select the schedule table'));
         schedulesFor(family).forEach(t=>sch.append(option(t.id,'Table '+t.number+' · DN and Schedule')));
-        sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();};label.append(sch);if(hasSchedule(family)&&!hasSourceSetup)parent.append(label);
+        sch.value=selected.scheduleId;sch.onchange=()=>{selected.scheduleId=sch.value;invalidate();if(family==='valves')runReview();};label.append(sch);if(hasSchedule(family)&&!hasSourceSetup)parent.append(label);
         const updateMiscSources=result=>{
             if(!miscSources)return;
             label.hidden=!renderMiscWordSources(miscSources,selected,result);
