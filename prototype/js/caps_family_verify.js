@@ -10,7 +10,7 @@ const CapsFamilyVerify = (() => {
     const classicHeadings=conciseHeadings.map((name,i)=>({1:'Mat Description',28:'Class Material description'})[i]??name);
     const key = (family,row) => CapsFamily.isBoltFamily(family)?CapsFamily.boltKey(family,norm(row[10]),norm(row[20]),norm(row[26])):CapsFamily.rowKey(family,norm(row[6]),norm(row[12]),norm(row[14]),norm(row[26]));
     const valid = (family,row) => row.length===headings.length&&norm(row[6])&&/^[1-9]\d*$/.test(norm(row[CapsFamily.isBoltFamily(family)?20:12]))&&
-        /^\d{10}$/.test(norm(row[26]))&&(family!=='reducing'||/^[1-9]\d*$/.test(norm(row[14])));
+        (family==='valves'?/^[A-Z0-9]{10}$/.test(norm(row[26])):/^\d{10}$/.test(norm(row[26])))&&(family!=='reducing'||/^[1-9]\d*$/.test(norm(row[14])));
     const numColumns = new Set([0,2,3,4,12,14,20,23,24,25]);
     const optional = new Set([8,27,29]);
     // Compare the literal specification and grade, not the hyphen between

@@ -261,10 +261,25 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     await open(variant);
     await p.locator('[data-caps-family=reducing]').click();
     if(await exactButton('Continue to Reducing Fittings mapping').count())await exactButton('Continue to Reducing Fittings mapping').click();
+    // These legacy falsifiers intentionally exercise the explicit-off profile.
+    const range=p.getByRole('checkbox',{name:/Expand run ranges/});
+    if(await range.count()){assert.equal(await range.isChecked(),true,'Fresh Classic range setting defaults on');await range.uncheck();}
     await p.getByRole('button',{name:'Review mapped rows'}).click();
     return p.locator('.family-review').innerText();
   }
-  assert.match(await reducing('reducing-positive'),/3 exportable .*1 to review/);
+  // The audited structural resolver now accounts for the additional physical TERB
+  // range cell, formerly omitted by the restricted branch-code vocabulary.
+  assert.match(await reducing('reducing-positive'),/3 exportable .*2 to review/);
+  const reducingSourceIssues=await p.evaluate(async()=>{
+    const x=WordPreservationUI.get(),s=await CapsExplicit.readSource(x.converted.html,x.report),d=CapsFamily.discover(s);
+    const sel={matrixIds:d.matrices.reducing.map(t=>t.id),contextIds:d.contexts.filter(t=>t.family==='reducing').map(t=>t.id),
+      scheduleId:CapsFamily.schedulesFor(d,'reducing')[0]?.id};
+    return CapsFamily.map(s,d,'reducing',sel,2).issues.map(i=>[i.source?.raw,i.reason]);
+  });
+  assert.deepEqual(reducingSourceIssues,[
+    ['1234567893','Branch DN must be smaller than run DN for this reducing profile.'],
+    ['1234567894','Run range needs explicit expansion using the selected DN schedule table.']
+  ]);
   const rPending=p.waitForEvent('download');
   await p.getByRole('button',{name:'Download Reducing Fittings CSV',exact:true}).click();
   const rCsv=fs.readFileSync(await(await rPending).path(),'utf8');
@@ -303,7 +318,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await p.locator('#pipeline-search').fill('');
   await p.locator('#pipeline-filter').selectOption('action');
 
-  for(const variant of ['reducing-conflict','reducing-short-code'])assert.match(await reducing(variant),/2 exportable .*2 to review/);
+  for(const variant of ['reducing-conflict','reducing-short-code'])assert.match(await reducing(variant),/2 exportable .*3 to review/);
   for(const variant of ['reducing-wrong-header','reducing-placeholder','reducing-nested-schedule'])assert.match(await reducing(variant),/0 exportable/);
   assert.match(await reducing('branch-ranges'),/1 exportable .*2 to review/);
   assert.match(await p.locator('[data-reducing-headers]').innerText(),/Branch DN A.*Run min DN B.*Run max DN D.*BRSB E, BN3T F/);
@@ -498,7 +513,8 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.match(await p.locator('#family-batch-status').innerText(),/Rechecked 10 subtabs; reused 0 unchanged/);
   await p.locator('[data-caps-family=reducing]').click();
   if(await exactButton('Continue to Reducing Fittings mapping').count())await exactButton('Continue to Reducing Fittings mapping').click();
-  await p.getByLabel('Expand run ranges using only the DNs listed in the selected schedule table').check();
+  const invalidateRange=p.getByLabel('Expand run ranges using only the DNs listed in the selected schedule table');
+  assert.equal(await invalidateRange.isChecked(),true);await invalidateRange.uncheck();
   assert.equal(await p.getByRole('button',{name:'Download partial CSV'}).count(),0);
   await p.getByRole('button',{name:'Run classic batch'}).click();
   await p.getByRole('button',{name:'Download partial CSV'}).waitFor();
@@ -516,15 +532,16 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
       const x=WordPreservationUI.get(),s=await CapsExplicit.readSource(x.converted.html,x.report),d=CapsFamily.discover(s);
       const r=CapsFamily.map(s,d,'valves',{matrixIds:d.matrices.valves.map(t=>t.id),contextIds:d.contexts.map(t=>t.id)},2);
       return {rows:r.accepted.map(r=>[r.cells[6],r.cells[12],r.cells[16],r.cells[26],r.cells[28],
-        r.fields.find(f=>f.index===28)?.supporting?.[0]?.value??null]),
+        r.fields.find(f=>f.index===28)?.supporting?.find(x=>x.label==='Valve trim (included in AC)')?.value??null]),
+        trimEvidence:r.accepted.map(row=>row.fields.find(f=>f.index===28)?.supporting??[]),
         held:r.issues.filter(x=>x.code==='valve-alphanumeric-identifier').map(x=>[x.component,x.dn,x.mesc]),
         issues:r.issues.map(x=>x.reason)};
     });
   }
   const liveValves=await valveEvidence('valve-positive');
   assert.deepEqual(liveValves.rows,[
-    ['VTEST',15,null,'7705000007','Body: Grade A','Trim: Grade B'],
-    ['VTEST',20,null,'7705000011','Body: Grade A','Trim: Grade B']]);
+    ['VTEST',15,null,'7705000007','Body: Grade A\nTrim: Grade B','Trim: Grade B'],
+    ['VTEST',20,null,'7705000011','Body: Grade A\nTrim: Grade B','Trim: Grade B']]);
   assert.deepEqual(liveValves.held,[['MTEST',20,'77RGETB069']]);
   assert.match(await p.getByText(/^Word sources:/).innerText(),/1 matrix tables, 1 definition tables/);
   const heldValves=p.locator('details').filter({has:p.getByText('1 Word valve IDs not exported',{exact:true})}).last();
@@ -537,7 +554,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await searchValves.fill('7705000007');
   const firstValve=p.locator('.family-review tr:visible').last();
   await firstValve.getByText('See Word evidence',{exact:true}).click();
-  assert.match(await firstValve.innerText(),/Trim: Grade B.*Audit only/);
+  assert.match(await firstValve.innerText(),/Trim: Grade B.*Included in column AC/);
   assert.equal(await firstValve.getByRole('button',{name:'Open Word body material'}).count(),1);
   assert.equal(await firstValve.getByRole('button',{name:'Open Word MESC suffix'}).count(),1);
   await firstValve.getByRole('button',{name:'Open Word MESC suffix'}).click();
@@ -553,7 +570,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   const exportedValves=fs.readFileSync(await(await valveDownload).path(),'utf8');
   assert.match(exportedValves,/7705000007/);
   assert.match(exportedValves,/7705000011/);
-  assert.doesNotMatch(exportedValves,/Trim: Grade B|77RGETB069/);
+  assert.equal((exportedValves.match(/Trim: Grade B/g)||[]).length,2);assert.doesNotMatch(exportedValves,/77RGETB069/);
   const valveScope=p.getByLabel('Limit export to DN');
   await valveScope.selectOption('15');
   const valveReview=p.locator('.family-review');
@@ -578,12 +595,15 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.match(await valveReview.innerText(),/^2 exportable/);
   const conflictingTrim=await valveEvidence('valve-trim-conflict');
   assert.equal(conflictingTrim.rows.length,2);
-  assert.ok(conflictingTrim.rows.every(r=>r[5]===null));
-  assert.equal(conflictingTrim.issues.filter(v=>v.includes('No unique adjacent Word trim')).length,2);
+  // Retain all literal material fragments without choosing between multiple explicit trim labels.
+  assert.ok(conflictingTrim.rows.every(r=>r[4]==='Body: Grade A\nTrim: Grade B\nTrim: Grade C'));
+  assert.ok(conflictingTrim.trimEvidence.every(items=>['Trim: Grade B','Trim: Grade C'].every(value=>
+    items.some(x=>x.value===value&&x.includedInOutput===true&&x.source?.id))));
+  assert.equal(conflictingTrim.issues.filter(v=>v.includes('Multiple explicit Word trim entries retained literally')).length,2);
   assert.equal((await valveEvidence('valve-definition-conflict')).rows.length,1);
   assert.equal((await valveEvidence('valve-header-gap')).rows.length,0);
   assert.equal((await valveEvidence('valve-wrong-section')).rows.length,0);
-  console.log('PASS R5 valve dialect: exact split IDs, body and audit-only trim, ambiguous material and trim, heading and section isolation.');
+  console.log('PASS R5 valve dialect: exact split IDs, body and exact trim in AC, ambiguous material and trim, heading and section isolation.');
   async function miscEvidence(variant){
     await open(variant);
     await p.locator('[data-caps-family=misc]').click();
@@ -599,7 +619,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.deepEqual(misc.rows,[
     ['ORFS',15,[null,null,null,null],'7666910007','Test Alloy 1',null],
     ['ORFS',20,[null,null,null,null],'7666910011','Test Alloy 1',null],
-    ['GKSW',20,[null,null,null,null],'8541580021','Test Alloy 2','Test ring detail']]);
+    ['GKSW',20,[null,null,null,null],'8541580021','Test Alloy 2\nTest ring detail','Test ring detail']]);
   assert.equal(misc.blank,1);
   const wordSources=p.getByRole('region',{name:'Standard Miscellaneous Word sources'});
   assert.match(await wordSources.innerText(),/MESC matrix: Table .*DN header: Table/);
@@ -619,7 +639,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   assert.equal(await gasketLink.count(),1);
   const miscDownload=p.waitForEvent('download');
   await p.getByRole('button',{name:'Download Miscellaneous CSV',exact:true}).click();
-  assert.doesNotMatch(fs.readFileSync(await(await miscDownload).path(),'utf8'),/Test ring detail|STBT/);
+  const miscCsv=fs.readFileSync(await(await miscDownload).path(),'utf8');assert.match(miscCsv,/Test Alloy 2\nTest ring detail/);assert.doesNotMatch(miscCsv,/STBT/);
   for(const kind of ['bad-suffix','definition-conflict'])
     assert.equal((await miscEvidence('misc-'+kind)).rows.length,2);
   for(const kind of ['gap','alternative'])
@@ -641,12 +661,13 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
     });
   }
   const tw=await compactThermowell('tw-positive');
-  assert.deepEqual(tw.rows,[['TWA',230,'9683378211'],['TWB',255,'9683378221']]);
-  assert.deepEqual(tw.held,[[305,3]]);
-  assert.deepEqual(tw.verify,[1,0,0,[[{field:'Short name',source:'TWB',reference:'WRONG'}]]]);
+  assert.deepEqual(tw.rows,[['TWA',230,'9683378211'],['TWB',255,'9683378221'],['TWGEN',305,'9683378231']]);
+  assert.deepEqual(tw.held,[]);
+  assert.deepEqual(tw.verify,[2,0,0,[[{field:'Short name',source:'TWB',reference:'WRONG'}]]]);
   const twCard=p.getByRole('region',{name:'Thermowell Word sources and short codes'});
   await p.getByRole('button',{name:'Review mapped rows',exact:true}).click();
   const heldTw=twCard.getByRole('group',{name:/305 mm/});
+  await heldTw.getByText('Automatic generic Word short code: TWGEN').waitFor();
   assert.equal(await heldTw.getByLabel('Approved short code').inputValue(),'');
   assert.equal(await twCard.getByRole('group',{name:/255 mm/}).getByLabel('Approved short code').count(),0);
   await heldTw.getByLabel('Approved short code').fill('TWC');
@@ -657,13 +678,13 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
   await heldTw.getByText('Approved input: TWC | Fixture approval, section 1').waitFor();
   assert.match(await p.locator('.family-review').innerText(),/^3 exportable/);
   await heldTw.getByRole('button',{name:'Remove approval'}).click();
-  assert.match(await p.locator('.family-review').innerText(),/^2 exportable/);
-  await heldTw.getByText('No length-specific Word short code.').waitFor();
+  assert.match(await p.locator('.family-review').innerText(),/^3 exportable/);
+  await heldTw.getByText('Automatic generic Word short code: TWGEN').waitFor();
   const twDup=await compactThermowell('tw-duplicate');
-  assert.deepEqual(twDup.rows,[['TWA',230,'9683378211']]);
-  assert.deepEqual(twDup.held,[[255,7],[305,3]]);
+  assert.deepEqual(twDup.rows,[['TWA',230,'9683378211'],['TWGEN',305,'9683378231']]);
+  assert.deepEqual(twDup.held,[[255,7]]);
   assert.equal((await compactThermowell('tw-alternative')).rows.length,0);
-  console.log('PASS Compact thermowell: only named lengths export; generic, duplicate and Alternative codes are not guessed; Verify isolates short-code discrepancy.');
+  console.log('PASS Compact thermowell: named priority and exact generic DN match; duplicate and Alternative definitions are not guessed; Verify isolates short-code discrepancy.');
   const smart=await p.evaluate(()=>{
     const flange='Std bolt set flange Joint with PE x PE Lining', alias='Std bolt set flange Joint with PE x Roto Lining',
       spacer='Std bolt set blind/spacer With PE x PE Lining';

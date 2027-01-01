@@ -67,7 +67,7 @@
     "370": "14¾",
     "380": "15",
     "390": "15½",
-    "400": "16",
+    "400": "15¾",
     "410": "16¼",
     "420": "16¾",
     "430": "17",
@@ -76,19 +76,20 @@
     "460": "18¼",
     "470": "18¾",
     "480": "19",
-    "490": "19¼",
+    "490": "19½",
     "500": "19¾",
+    "510": "20¼",
     "520": "20½",
     "530": "21",
     "540": "21½",
-    "550": "22",
+    "550": "21¾",
     "560": "22¼",
     "570": "22½",
     "580": "23",
     "590": "23¼",
     "600": "23¾",
     "610": "24¼",
-    "620": "24¾",
+    "620": "24½",
     "630": "25",
     "640": "25¼",
     "660": "26",
@@ -96,7 +97,7 @@
     "700": "27¾",
     "710": "28",
     "720": "28½",
-    "730": "29",
+    "730": "28¾",
     "740": "29¼",
     "750": "29¾",
     "760": "30",
@@ -107,5 +108,4451 @@
     "850": "33½",
     "890": "35¼",
     "1000": "39½"
+  },
+  "materialMappings": [
+    {
+      "classMaterial": "Carbon steel [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 2
+    },
+    {
+      "classMaterial": "Carbon steel [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 3
+    },
+    {
+      "classMaterial": "Carbon steel [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 4
+    },
+    {
+      "classMaterial": "Carbon steel [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 5
+    },
+    {
+      "classMaterial": "Carbon steel [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 6
+    },
+    {
+      "classMaterial": "Carbon steel",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 7
+    },
+    {
+      "classMaterial": "Carbon steel",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 8
+    },
+    {
+      "classMaterial": "Carbon steel",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 9
+    },
+    {
+      "classMaterial": "Carbon steel",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 10
+    },
+    {
+      "classMaterial": "Carbon steel",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 11
+    },
+    {
+      "classMaterial": "Carbon steel",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 12
+    },
+    {
+      "classMaterial": "Carbon steel",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 13
+    },
+    {
+      "classMaterial": "Carbon steel [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 14
+    },
+    {
+      "classMaterial": "Carbon steel [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 15
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSFS",
+      "title": "Std boltset std flg sour",
+      "sourceRow": 16
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSIS",
+      "title": "Std bolt lapflg inst sour",
+      "sourceRow": 17
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSMS",
+      "title": "Std boltset mrun flg sour",
+      "sourceRow": 18
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSOS",
+      "title": "Std boltset orif flg sour",
+      "sourceRow": 19
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSPQ",
+      "title": "St bolt monoflg ball sour",
+      "sourceRow": 20
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSPS",
+      "title": "St bolt monofl.sliml sour",
+      "sourceRow": 21
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSSS",
+      "title": "Std bltset bl/spacer sour",
+      "sourceRow": 22
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 23
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 24
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 25
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 26
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 27
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 28
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 29
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT [A]",
+      "wordCode": "STBSO",
+      "variantCode": "BSFS",
+      "title": "Std boltset std flg sour",
+      "sourceRow": 30
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT [A]",
+      "wordCode": "STBSO",
+      "variantCode": "BSIS",
+      "title": "Std bolt lapflg inst sour",
+      "sourceRow": 31
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT [A]",
+      "wordCode": "STBSO",
+      "variantCode": "BSMS",
+      "title": "Std boltset mrun flg sour",
+      "sourceRow": 32
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT [A]",
+      "wordCode": "STBSO",
+      "variantCode": "BSOS",
+      "title": "Std boltset orif flg sour",
+      "sourceRow": 33
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT [A]",
+      "wordCode": "STBSO",
+      "variantCode": "BSSS",
+      "title": "Std bltset bl/spacer sour",
+      "sourceRow": 34
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 35
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 36
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 37
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 38
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 39
+    },
+    {
+      "classMaterial": "Carbon steel H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 40
+    },
+    {
+      "classMaterial": "Carbon steel H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 41
+    },
+    {
+      "classMaterial": "Carbon steel H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 42
+    },
+    {
+      "classMaterial": "Carbon steel H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 43
+    },
+    {
+      "classMaterial": "Carbon steel H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 44
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSFS",
+      "title": "Std boltset std flg sour",
+      "sourceRow": 45
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSIS",
+      "title": "Std bolt lapflg inst sour",
+      "sourceRow": 46
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSMS",
+      "title": "Std boltset mrun flg sour",
+      "sourceRow": 47
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSOS",
+      "title": "Std boltset orif flg sour",
+      "sourceRow": 48
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSPQ",
+      "title": "St bolt monoflg ball sour",
+      "sourceRow": 49
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSPS",
+      "title": "St bolt monofl.sliml sour",
+      "sourceRow": 50
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSSS",
+      "title": "Std bltset bl/spacer sour",
+      "sourceRow": 51
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 52
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 53
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 54
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 55
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 56
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 57
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 58
+    },
+    {
+      "classMaterial": "Carbon steel H-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 59
+    },
+    {
+      "classMaterial": "Carbon steel H-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 60
+    },
+    {
+      "classMaterial": "Carbon steel H-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 61
+    },
+    {
+      "classMaterial": "Carbon steel H-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 62
+    },
+    {
+      "classMaterial": "Carbon steel H-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 63
+    },
+    {
+      "classMaterial": "Carbon steel H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 64
+    },
+    {
+      "classMaterial": "Carbon steel H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 65
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSHS",
+      "title": "Std boltset st flg[h]sour",
+      "sourceRow": 66
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSOHS",
+      "title": "Std boltset or flg[h]sour",
+      "sourceRow": 67
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSSHS",
+      "title": "Std bolt bl/spc [h] sour",
+      "sourceRow": 68
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 69
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 70
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 71
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour [A] PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 72
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour [A] PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 73
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour [A] PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 74
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour [A] PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 75
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour [A] PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 76
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 77
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 78
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 79
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 80
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 81
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 82
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 83
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 84
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 85
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 86
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 87
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 88
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 89
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 90
+    },
+    {
+      "classMaterial": "Carbon steel LT H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 91
+    },
+    {
+      "classMaterial": "Carbon steel LT H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 92
+    },
+    {
+      "classMaterial": "Carbon steel LT H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 93
+    },
+    {
+      "classMaterial": "Carbon steel LT H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 94
+    },
+    {
+      "classMaterial": "Carbon steel LT H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 95
+    },
+    {
+      "classMaterial": "Carbon steel",
+      "wordCode": "STBT",
+      "variantCode": "BSAA",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 96
+    },
+    {
+      "classMaterial": "Carbon steel",
+      "wordCode": "STBT",
+      "variantCode": "BSBA",
+      "title": "Boltset API 609 wafer lug",
+      "sourceRow": 97
+    },
+    {
+      "classMaterial": "Carbon steel",
+      "wordCode": "STBT",
+      "variantCode": "BSCL",
+      "title": "Boltset API 594 wafer lug",
+      "sourceRow": 98
+    },
+    {
+      "classMaterial": "Carbon steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSF1",
+      "title": "Coated boltset std flange",
+      "sourceRow": 99
+    },
+    {
+      "classMaterial": "Carbon steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSI1",
+      "title": "Coated boltset lapflg ins",
+      "sourceRow": 100
+    },
+    {
+      "classMaterial": "Carbon steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSM1",
+      "title": "Coated boltset mrun flg",
+      "sourceRow": 101
+    },
+    {
+      "classMaterial": "Carbon steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSO1",
+      "title": "Coated boltset orificeflg",
+      "sourceRow": 102
+    },
+    {
+      "classMaterial": "Carbon steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSS1",
+      "title": "Coated boltset blind/spc",
+      "sourceRow": 103
+    },
+    {
+      "classMaterial": "Carbon steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 104
+    },
+    {
+      "classMaterial": "Carbon steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 105
+    },
+    {
+      "classMaterial": "Carbon steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 106
+    },
+    {
+      "classMaterial": "Carbon steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 107
+    },
+    {
+      "classMaterial": "Carbon steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 108
+    },
+    {
+      "classMaterial": "Carbon steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 109
+    },
+    {
+      "classMaterial": "Carbon steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 110
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 111
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 112
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 113
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 114
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 115
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 116
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 117
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSF1",
+      "title": "Coated boltset std flange",
+      "sourceRow": 118
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSI1",
+      "title": "Coated boltset lapflg ins",
+      "sourceRow": 119
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSM1",
+      "title": "Coated boltset mrun flg",
+      "sourceRow": 120
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSO1",
+      "title": "Coated boltset orificeflg",
+      "sourceRow": 121
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSS1",
+      "title": "Coated boltset blind/spc",
+      "sourceRow": 122
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 123
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 124
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 125
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 126
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 127
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 128
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 129
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 130
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 131
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 132
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 133
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 134
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo",
+      "wordCode": "STBUN",
+      "variantCode": "BSFTU",
+      "title": "bolt std flg uninsulated",
+      "sourceRow": 135
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo",
+      "wordCode": "STBUN",
+      "variantCode": "BSLIU",
+      "title": "bolt lap flg[inst] unins.",
+      "sourceRow": 136
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo",
+      "wordCode": "STBUN",
+      "variantCode": "BSMRU",
+      "title": "bolt mrun flg. uninsulat.",
+      "sourceRow": 137
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo",
+      "wordCode": "STBUN",
+      "variantCode": "BSOTU",
+      "title": "bolt or flg uninsulated",
+      "sourceRow": 138
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo",
+      "wordCode": "STBUN",
+      "variantCode": "BSSTU",
+      "title": "bolt bl/spacer uninsulat.",
+      "sourceRow": 139
+    },
+    {
+      "classMaterial": "Alloy steel 5Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 140
+    },
+    {
+      "classMaterial": "Alloy steel 5Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 141
+    },
+    {
+      "classMaterial": "Alloy steel 5Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 142
+    },
+    {
+      "classMaterial": "Alloy steel 5Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 143
+    },
+    {
+      "classMaterial": "Alloy steel 5Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 144
+    },
+    {
+      "classMaterial": "Alloy steel 9Cr-1Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 145
+    },
+    {
+      "classMaterial": "Alloy steel 9Cr-1Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 146
+    },
+    {
+      "classMaterial": "Alloy steel 9Cr-1Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 147
+    },
+    {
+      "classMaterial": "Alloy steel 9Cr-1Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 148
+    },
+    {
+      "classMaterial": "Alloy steel 9Cr-1Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 149
+    },
+    {
+      "classMaterial": "Alloy steel 9Cr-1Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSFTU",
+      "title": "bolt std flg uninsulated",
+      "sourceRow": 150
+    },
+    {
+      "classMaterial": "Alloy steel 9Cr-1Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSLIU",
+      "title": "bolt lap flg[inst] unins.",
+      "sourceRow": 151
+    },
+    {
+      "classMaterial": "Alloy steel 9Cr-1Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSMRU",
+      "title": "bolt mrun flg. uninsulat.",
+      "sourceRow": 152
+    },
+    {
+      "classMaterial": "Alloy steel 9Cr-1Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSOTU",
+      "title": "bolt or flg uninsulated",
+      "sourceRow": 153
+    },
+    {
+      "classMaterial": "Alloy steel 9Cr-1Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSSTU",
+      "title": "bolt bl/spacer uninsulat.",
+      "sourceRow": 154
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 155
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 156
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 157
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 158
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 159
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 160
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 161
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 162
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 163
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 164
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 165
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 166
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 167
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STB8M",
+      "variantCode": "BSF8M",
+      "title": "bolt std flg coastal LNG",
+      "sourceRow": 168
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STB8M",
+      "variantCode": "BSI8M",
+      "title": "bolt lap flg coastal LNG",
+      "sourceRow": 169
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STB8M",
+      "variantCode": "BSM8M",
+      "title": "bolt meterrun coastal LNG",
+      "sourceRow": 170
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STB8M",
+      "variantCode": "BSO8M",
+      "title": "bolt orif flg coastal LNG",
+      "sourceRow": 171
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STB8M",
+      "variantCode": "BSS8M",
+      "title": "bolt bl/spc coastal LNG",
+      "sourceRow": 172
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 173
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 174
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 175
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 176
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 177
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 178
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 179
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 180
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 181
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 182
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 183
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 184
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STB6M",
+      "variantCode": "BSF6M",
+      "title": "bolt std flg marine 6Mo",
+      "sourceRow": 185
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STB6M",
+      "variantCode": "BSI6M",
+      "title": "bolt lap flg marine 6Mo",
+      "sourceRow": 186
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STB6M",
+      "variantCode": "BSM6M",
+      "title": "bolt meterrun marine 6Mo",
+      "sourceRow": 187
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STB6M",
+      "variantCode": "BSO6M",
+      "title": "bolt orif flg marine 6Mo",
+      "sourceRow": 188
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STB6M",
+      "variantCode": "BSPB6",
+      "title": "bolt mono ball marine 6Mo",
+      "sourceRow": 189
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STB6M",
+      "variantCode": "BSS6M",
+      "title": "bolt bl/spacer marine 6Mo",
+      "sourceRow": 190
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STB8M",
+      "variantCode": "BSPB8",
+      "title": "bolt mono bal coastal LNG",
+      "sourceRow": 191
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STB8M",
+      "variantCode": "BSPM8",
+      "title": "bolt mono slm coastal LNG",
+      "sourceRow": 192
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 193
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 194
+    },
+    {
+      "classMaterial": "Stainl steel AISI 317L",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 195
+    },
+    {
+      "classMaterial": "Stainl steel AISI 317L",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 196
+    },
+    {
+      "classMaterial": "Stainl steel AISI 317L",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 197
+    },
+    {
+      "classMaterial": "Stainl steel AISI 317L",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 198
+    },
+    {
+      "classMaterial": "Stainl steel AISI 317L",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 199
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321 stab HT",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 200
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321 stab HT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 201
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321 stab HT",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 202
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321 stab HT",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 203
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321 stab HT",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 204
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STB8M",
+      "variantCode": "BSF8M",
+      "title": "bolt std flg coastal LNG",
+      "sourceRow": 205
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STB8M",
+      "variantCode": "BSI8M",
+      "title": "bolt lap flg coastal LNG",
+      "sourceRow": 206
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STB8M",
+      "variantCode": "BSM8M",
+      "title": "bolt meterrun coastal LNG",
+      "sourceRow": 207
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STB8M",
+      "variantCode": "BSO8M",
+      "title": "bolt orif flg coastal LNG",
+      "sourceRow": 208
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STB8M",
+      "variantCode": "BSPB8",
+      "title": "bolt mono bal coastal LNG",
+      "sourceRow": 209
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STB8M",
+      "variantCode": "BSPM8",
+      "title": "bolt mono slm coastal LNG",
+      "sourceRow": 210
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STB8M",
+      "variantCode": "BSS8M",
+      "title": "bolt bl/spc coastal LNG",
+      "sourceRow": 211
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 212
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 213
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 214
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 215
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 216
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 217
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 218
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 219
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 220
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 221
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 222
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 223
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT",
+      "wordCode": "STB6M",
+      "variantCode": "BSF6M",
+      "title": "bolt std flg marine 6Mo",
+      "sourceRow": 224
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT",
+      "wordCode": "STB6M",
+      "variantCode": "BSI6M",
+      "title": "bolt lap flg marine 6Mo",
+      "sourceRow": 225
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT",
+      "wordCode": "STB6M",
+      "variantCode": "BSM6M",
+      "title": "bolt meterrun marine 6Mo",
+      "sourceRow": 226
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT",
+      "wordCode": "STB6M",
+      "variantCode": "BSO6M",
+      "title": "bolt orif flg marine 6Mo",
+      "sourceRow": 227
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT",
+      "wordCode": "STB6M",
+      "variantCode": "BSS6M",
+      "title": "bolt bl/spacer marine 6Mo",
+      "sourceRow": 228
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 229
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 230
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 231
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 232
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 233
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 234
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 235
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 236
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 237
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 238
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 239
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 240
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STB6M",
+      "variantCode": "BSF6M",
+      "title": "bolt std flg marine 6Mo",
+      "sourceRow": 241
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STB6M",
+      "variantCode": "BSI6M",
+      "title": "bolt lap flg marine 6Mo",
+      "sourceRow": 242
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STB6M",
+      "variantCode": "BSM6M",
+      "title": "bolt meterrun marine 6Mo",
+      "sourceRow": 243
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STB6M",
+      "variantCode": "BSO6M",
+      "title": "bolt orif flg marine 6Mo",
+      "sourceRow": 244
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STB6M",
+      "variantCode": "BSS6M",
+      "title": "bolt bl/spacer marine 6Mo",
+      "sourceRow": 245
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STB71",
+      "variantCode": "BSF71",
+      "title": "Bolt std flg marine 718",
+      "sourceRow": 246
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STB71",
+      "variantCode": "BSI71",
+      "title": "bolt lap flg marine 718",
+      "sourceRow": 247
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STB71",
+      "variantCode": "BSM71",
+      "title": "bolt meterrun marine 718",
+      "sourceRow": 248
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STB71",
+      "variantCode": "BSO71",
+      "title": "bolt orif flg marine 718",
+      "sourceRow": 249
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STB71",
+      "variantCode": "BSS71",
+      "title": "bolt bl/spacer marine 718",
+      "sourceRow": 250
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 251
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 252
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 253
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 254
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 255
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSF1",
+      "title": "Coated boltset std flange",
+      "sourceRow": 256
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSI1",
+      "title": "Coated boltset lapflg ins",
+      "sourceRow": 257
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSM2",
+      "title": "Coated boltset mrun flg",
+      "sourceRow": 258
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSO1",
+      "title": "Coated boltset orificeflg",
+      "sourceRow": 259
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSS1",
+      "title": "Coated boltset blind/spc",
+      "sourceRow": 260
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSF1",
+      "title": "Coated boltset std flange",
+      "sourceRow": 261
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSI1",
+      "title": "Coated boltset lapflg ins",
+      "sourceRow": 262
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSM2",
+      "title": "Coated boltset mrun flg",
+      "sourceRow": 263
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSO1",
+      "title": "Coated boltset orificeflg",
+      "sourceRow": 264
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSS1",
+      "title": "Coated boltset blind/spc",
+      "sourceRow": 265
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 266
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 267
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 268
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 269
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 270
+    },
+    {
+      "classMaterial": "Stainl steel 6Mo LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSF1",
+      "title": "Coated boltset std flange",
+      "sourceRow": 271
+    },
+    {
+      "classMaterial": "Stainl steel 6Mo LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSI1",
+      "title": "Coated boltset lapflg ins",
+      "sourceRow": 272
+    },
+    {
+      "classMaterial": "Stainl steel 6Mo LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSM2",
+      "title": "Coated boltset mrun flg",
+      "sourceRow": 273
+    },
+    {
+      "classMaterial": "Stainl steel 6Mo LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSO1",
+      "title": "Coated boltset orificeflg",
+      "sourceRow": 274
+    },
+    {
+      "classMaterial": "Stainl steel 6Mo LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSS1",
+      "title": "Coated boltset blind/spc",
+      "sourceRow": 275
+    },
+    {
+      "classMaterial": "Stainl steel 6Mo LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 276
+    },
+    {
+      "classMaterial": "Stainl steel 6Mo LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 277
+    },
+    {
+      "classMaterial": "Stainl steel 6Mo LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 278
+    },
+    {
+      "classMaterial": "Stainl steel 6Mo LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 279
+    },
+    {
+      "classMaterial": "Stainl steel 6Mo LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 280
+    },
+    {
+      "classMaterial": "Stainl steel 6Mo LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 281
+    },
+    {
+      "classMaterial": "Stainl steel 6Mo LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 282
+    },
+    {
+      "classMaterial": "Stainl steel 6Mo LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 283
+    },
+    {
+      "classMaterial": "Duplex stainless steel",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 284
+    },
+    {
+      "classMaterial": "Duplex stainless steel",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 285
+    },
+    {
+      "classMaterial": "Duplex stainless steel",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 286
+    },
+    {
+      "classMaterial": "Duplex stainless steel",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 287
+    },
+    {
+      "classMaterial": "Duplex stainless steel",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 288
+    },
+    {
+      "classMaterial": "Duplex stainless steel",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 289
+    },
+    {
+      "classMaterial": "Duplex stainless steel",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 290
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSF1",
+      "title": "Coated boltset std flange",
+      "sourceRow": 291
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSI1",
+      "title": "Coated boltset lapflg ins",
+      "sourceRow": 292
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSM2",
+      "title": "Coated boltset mrun flg",
+      "sourceRow": 293
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSO1",
+      "title": "Coated boltset orificeflg",
+      "sourceRow": 294
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSS1",
+      "title": "Coated boltset blind/spc",
+      "sourceRow": 295
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 296
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 297
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 298
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 299
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 300
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 301
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 302
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 303
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 304
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 305
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 306
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 307
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 308
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 309
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSF1",
+      "title": "Coated boltset std flange",
+      "sourceRow": 310
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSI1",
+      "title": "Coated boltset lapflg ins",
+      "sourceRow": 311
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSM2",
+      "title": "Coated boltset mrun flg",
+      "sourceRow": 312
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSO1",
+      "title": "Coated boltset orificeflg",
+      "sourceRow": 313
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSS1",
+      "title": "Coated boltset blind/spc",
+      "sourceRow": 314
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 315
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 316
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 317
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 318
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 319
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 320
+    },
+    {
+      "classMaterial": "Duplex stainless steel LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 321
+    },
+    {
+      "classMaterial": "Super Duplex stainless steel",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 322
+    },
+    {
+      "classMaterial": "Super Duplex stainless steel",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 323
+    },
+    {
+      "classMaterial": "Super Duplex stainless steel",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 324
+    },
+    {
+      "classMaterial": "Super Duplex stainless steel",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 325
+    },
+    {
+      "classMaterial": "Super Duplex stainless steel",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 326
+    },
+    {
+      "classMaterial": "Super Duplex stainless steel",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 327
+    },
+    {
+      "classMaterial": "Super Duplex stainless steel",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 328
+    },
+    {
+      "classMaterial": "Super Duplex SS steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSF1",
+      "title": "Coated boltset std flange",
+      "sourceRow": 329
+    },
+    {
+      "classMaterial": "Super Duplex SS steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSI1",
+      "title": "Coated boltset lapflg ins",
+      "sourceRow": 330
+    },
+    {
+      "classMaterial": "Super Duplex SS steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSM2",
+      "title": "Coated boltset mrun flg",
+      "sourceRow": 331
+    },
+    {
+      "classMaterial": "Super Duplex SS steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSO1",
+      "title": "Coated boltset orificeflg",
+      "sourceRow": 332
+    },
+    {
+      "classMaterial": "Super Duplex SS steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSS1",
+      "title": "Coated boltset blind/spc",
+      "sourceRow": 333
+    },
+    {
+      "classMaterial": "Super Duplex SS steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 334
+    },
+    {
+      "classMaterial": "Super Duplex SS steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 335
+    },
+    {
+      "classMaterial": "Super Duplex SS steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 336
+    },
+    {
+      "classMaterial": "Super Duplex SS steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 337
+    },
+    {
+      "classMaterial": "Super Duplex SS steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 338
+    },
+    {
+      "classMaterial": "Super Duplex SS steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 339
+    },
+    {
+      "classMaterial": "Super Duplex SS steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 340
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 341
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 342
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 343
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 344
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 345
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 346
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 347
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSF1",
+      "title": "Coated boltset std flange",
+      "sourceRow": 348
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSI1",
+      "title": "Coated boltset lapflg ins",
+      "sourceRow": 349
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSM2",
+      "title": "Coated boltset mrun flg",
+      "sourceRow": 350
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSO1",
+      "title": "Coated boltset orificeflg",
+      "sourceRow": 351
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSS1",
+      "title": "Coated boltset blind/spc",
+      "sourceRow": 352
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 353
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 354
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 355
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 356
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 357
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 358
+    },
+    {
+      "classMaterial": "Super Duplex SS steel LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 359
+    },
+    {
+      "classMaterial": "Alloy 400",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 360
+    },
+    {
+      "classMaterial": "Alloy 400",
+      "wordCode": "STBT",
+      "variantCode": "BSLF",
+      "title": "Std boltset lap flange",
+      "sourceRow": 361
+    },
+    {
+      "classMaterial": "Alloy 400",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 362
+    },
+    {
+      "classMaterial": "Alloy 20",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 363
+    },
+    {
+      "classMaterial": "Titanium",
+      "wordCode": "STBT",
+      "variantCode": "BSLF",
+      "title": "Std boltset lap flange",
+      "sourceRow": 364
+    },
+    {
+      "classMaterial": "Alloy 625 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSF1",
+      "title": "Coated boltset std flange",
+      "sourceRow": 365
+    },
+    {
+      "classMaterial": "Alloy 625 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSI1",
+      "title": "Coated boltset lapflg ins",
+      "sourceRow": 366
+    },
+    {
+      "classMaterial": "Alloy 625 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSM2",
+      "title": "Coated boltset mrun flg",
+      "sourceRow": 367
+    },
+    {
+      "classMaterial": "Alloy 625 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSO1",
+      "title": "Coated boltset orificeflg",
+      "sourceRow": 368
+    },
+    {
+      "classMaterial": "Alloy 625 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSS1",
+      "title": "Coated boltset blind/spc",
+      "sourceRow": 369
+    },
+    {
+      "classMaterial": "Alloy 625 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 370
+    },
+    {
+      "classMaterial": "Alloy 625 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 371
+    },
+    {
+      "classMaterial": "Alloy 625 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 372
+    },
+    {
+      "classMaterial": "Alloy 625 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 373
+    },
+    {
+      "classMaterial": "Alloy 625 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 374
+    },
+    {
+      "classMaterial": "Alloy 625 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 375
+    },
+    {
+      "classMaterial": "Alloy 625 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 376
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSF1",
+      "title": "Coated boltset std flange",
+      "sourceRow": 377
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSI1",
+      "title": "Coated boltset lapflg ins",
+      "sourceRow": 378
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSM2",
+      "title": "Coated boltset mrun flg",
+      "sourceRow": 379
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSO1",
+      "title": "Coated boltset orificeflg",
+      "sourceRow": 380
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSS1",
+      "title": "Coated boltset blind/spc",
+      "sourceRow": 381
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 382
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 383
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 384
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 385
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 386
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 387
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 388
+    },
+    {
+      "classMaterial": "Carbon steel Galvanised",
+      "wordCode": "STBT",
+      "variantCode": "BSBA",
+      "title": "Boltset API 609 wafer lug",
+      "sourceRow": 389
+    },
+    {
+      "classMaterial": "Carbon steel Galvanised",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 390
+    },
+    {
+      "classMaterial": "Carbon steel Galvd (Grooved)",
+      "wordCode": "STBT",
+      "variantCode": "BSBA",
+      "title": "Boltset API 609 wafer lug",
+      "sourceRow": 391
+    },
+    {
+      "classMaterial": "Carbon steel Galvd (Grooved)",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 392
+    },
+    {
+      "classMaterial": "Carbon steel",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 393
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 394
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 395
+    },
+    {
+      "classMaterial": "Carbon steel H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 396
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 397
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 398
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 399
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour [A] PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 400
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 401
+    },
+    {
+      "classMaterial": "Carbon steel [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 402
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 403
+    },
+    {
+      "classMaterial": "Carbon steel LT H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 404
+    },
+    {
+      "classMaterial": "Carbon steel LT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 405
+    },
+    {
+      "classMaterial": "Carbon steel LT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 406
+    },
+    {
+      "classMaterial": "Carbon steel LT PWHT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 407
+    },
+    {
+      "classMaterial": "Carbon steel LT PWHT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 408
+    },
+    {
+      "classMaterial": "Carbon steel Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSB1",
+      "title": "Coated boltset blind flg",
+      "sourceRow": 409
+    },
+    {
+      "classMaterial": "Carbon steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 410
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 411
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr Sour",
+      "wordCode": "STB1",
+      "variantCode": "BSB1",
+      "title": "Coated boltset blind flg",
+      "sourceRow": 412
+    },
+    {
+      "classMaterial": "Carbon steel LT F-Gr Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 413
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 414
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 415
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 416
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 417
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 418
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 419
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSBTU",
+      "title": "bolt bl flange uninsulat.",
+      "sourceRow": 420
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSFTU",
+      "title": "bolt std flg uninsulated",
+      "sourceRow": 421
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSLIU",
+      "title": "bolt lap flg[inst] unins.",
+      "sourceRow": 422
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSMRU",
+      "title": "bolt mrun flg. uninsulat.",
+      "sourceRow": 423
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSOTU",
+      "title": "bolt or flg uninsulated",
+      "sourceRow": 424
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSSTU",
+      "title": "bolt bl/spacer uninsulat.",
+      "sourceRow": 425
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 426
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo",
+      "wordCode": "STBUN",
+      "variantCode": "BSBTU",
+      "title": "bolt bl flange uninsulat.",
+      "sourceRow": 427
+    },
+    {
+      "classMaterial": "Alloy steel 5Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 428
+    },
+    {
+      "classMaterial": "Alloy steel 2.25Cr-1.0Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 429
+    },
+    {
+      "classMaterial": "Alloy steel 2.25Cr-1.0Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 430
+    },
+    {
+      "classMaterial": "Alloy steel 2.25Cr-1.0Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 431
+    },
+    {
+      "classMaterial": "Alloy steel 2.25Cr-1.0Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 432
+    },
+    {
+      "classMaterial": "Alloy steel 2.25Cr-1.0Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSFTU",
+      "title": "bolt std flg uninsulated",
+      "sourceRow": 433
+    },
+    {
+      "classMaterial": "Alloy steel 2.25Cr-1.0Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSLIU",
+      "title": "bolt lap flg[inst] unins.",
+      "sourceRow": 434
+    },
+    {
+      "classMaterial": "Alloy steel 2.25Cr-1.0Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSOTU",
+      "title": "bolt or flg uninsulated",
+      "sourceRow": 435
+    },
+    {
+      "classMaterial": "Alloy steel 2.25Cr-1.0Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSSTU",
+      "title": "bolt bl/spacer uninsulat.",
+      "sourceRow": 436
+    },
+    {
+      "classMaterial": "Alloy steel 9Cr-1Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 437
+    },
+    {
+      "classMaterial": "Alloy steel 9Cr-1Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSBTU",
+      "title": "bolt bl flange uninsulat.",
+      "sourceRow": 438
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 439
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 440
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 441
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSFHU",
+      "title": "bolt std flg [h] uninsul.",
+      "sourceRow": 442
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSOHU",
+      "title": "bolt or lg[h] uninsulated",
+      "sourceRow": 443
+    },
+    {
+      "classMaterial": "Alloy steel 1.25Cr-0.5Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSSHU",
+      "title": "bolt bl/spc [h] uninsul.",
+      "sourceRow": 444
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 445
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321/347 [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 446
+    },
+    {
+      "classMaterial": "Stainl steel AISI 321 stab HT",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 447
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347 Stab.",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 448
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347 Stab.",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 449
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347 Stab.",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 450
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347 Stab.",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 451
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347 Stab.",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 452
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 453
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 454
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 455
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSLF",
+      "title": "Std boltset lap flange",
+      "sourceRow": 456
+    },
+    {
+      "classMaterial": "Alloy 400 PWHT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 457
+    },
+    {
+      "classMaterial": "Alloy 400 PWHT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 458
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 459
+    },
+    {
+      "classMaterial": "Alloy steel 2.25Cr-1.0Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 460
+    },
+    {
+      "classMaterial": "Alloy steel 2.25Cr-1.0Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 461
+    },
+    {
+      "classMaterial": "Alloy steel 2.25Cr-1.0Mo PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 462
+    },
+    {
+      "classMaterial": "Alloy steel 2.25Cr-1.0Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSFHU",
+      "title": "bolt std flg [h] uninsul.",
+      "sourceRow": 463
+    },
+    {
+      "classMaterial": "Alloy steel 2.25Cr-1.0Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSOHU",
+      "title": "bolt or lg[h] uninsulated",
+      "sourceRow": 464
+    },
+    {
+      "classMaterial": "Alloy steel 2.25Cr-1.0Mo PWHT",
+      "wordCode": "STBUN",
+      "variantCode": "BSSHU",
+      "title": "bolt bl/spc [h] uninsul.",
+      "sourceRow": 465
+    },
+    {
+      "classMaterial": "Alloy steel 0.5Mo",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 466
+    },
+    {
+      "classMaterial": "Alloy steel 0.5Mo",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 467
+    },
+    {
+      "classMaterial": "Alloy steel 0.5Mo",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 468
+    },
+    {
+      "classMaterial": "Alloy steel 0.5Mo",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 469
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 470
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 471
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 472
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 473
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 474
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 475
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 476
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 477
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 478
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 479
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 480
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304 LT [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 481
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 482
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 483
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 LT",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 484
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 485
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 486
+    },
+    {
+      "classMaterial": "Duplex stainless steel Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 487
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321[A]",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 488
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321[A]",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 489
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321[A]",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 490
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321[A]",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 491
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321[A]",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 492
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 493
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 494
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 495
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 496
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 497
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 498
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 499
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 500
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 501
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347/321 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 502
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 503
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347 Stab.",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 504
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347 Stab.",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 505
+    },
+    {
+      "classMaterial": "Stainl steel AISI 347 Stab.",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 506
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STB8M",
+      "variantCode": "BSB8M",
+      "title": "bolt blind fl coastal LNG",
+      "sourceRow": 507
+    },
+    {
+      "classMaterial": "Alloy 625 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 508
+    },
+    {
+      "classMaterial": "Alloy 625 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 509
+    },
+    {
+      "classMaterial": "Alloy 625 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 510
+    },
+    {
+      "classMaterial": "Alloy 625 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 511
+    },
+    {
+      "classMaterial": "Alloy 625 Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 512
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 513
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 514
+    },
+    {
+      "classMaterial": "Alloy 825 LT Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 515
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 516
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 517
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 518
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 519
+    },
+    {
+      "classMaterial": "Stainl steel AISI 316 M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 520
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 521
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 522
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 523
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 524
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 525
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 526
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 527
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 528
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 529
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 530
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 531
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 532
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 533
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr [A]",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 534
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBS1",
+      "variantCode": "BSFS1",
+      "title": "Boltset std flg sour coat",
+      "sourceRow": 535
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBS1",
+      "variantCode": "BSIS1",
+      "title": "Boltset lap flg sour coat",
+      "sourceRow": 536
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBS1",
+      "variantCode": "BSMS1",
+      "title": "Boltset mrun sour coated",
+      "sourceRow": 537
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBS1",
+      "variantCode": "BSOS1",
+      "title": "Boltset or flg sour coat",
+      "sourceRow": 538
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBS1",
+      "variantCode": "BSPQ1",
+      "title": "Bolts mono.ball sour coat",
+      "sourceRow": 539
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBS1",
+      "variantCode": "BSPS1",
+      "title": "Blts mono. slim sour coat",
+      "sourceRow": 540
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBS1",
+      "variantCode": "BSSS1",
+      "title": "Boltset bl/spc sour coat",
+      "sourceRow": 541
+    },
+    {
+      "classMaterial": "Carbon st F-Gr M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSFS",
+      "title": "Std boltset std flg sour",
+      "sourceRow": 542
+    },
+    {
+      "classMaterial": "Carbon st F-Gr M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSIS",
+      "title": "Std bolt lapflg inst sour",
+      "sourceRow": 543
+    },
+    {
+      "classMaterial": "Carbon st F-Gr M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSMS",
+      "title": "Std boltset mrun flg sour",
+      "sourceRow": 544
+    },
+    {
+      "classMaterial": "Carbon st F-Gr M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSOS",
+      "title": "Std boltset orif flg sour",
+      "sourceRow": 545
+    },
+    {
+      "classMaterial": "Carbon st F-Gr M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSPQ",
+      "title": "St bolt monoflg ball sour",
+      "sourceRow": 546
+    },
+    {
+      "classMaterial": "Carbon st F-Gr M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSPS",
+      "title": "St bolt monofl.sliml sour",
+      "sourceRow": 547
+    },
+    {
+      "classMaterial": "Carbon st F-Gr M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSSS",
+      "title": "Std bltset bl/spacer sour",
+      "sourceRow": 548
+    },
+    {
+      "classMaterial": "Carbon st F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 549
+    },
+    {
+      "classMaterial": "Carbon st F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 550
+    },
+    {
+      "classMaterial": "Carbon st F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 551
+    },
+    {
+      "classMaterial": "Carbon st F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 552
+    },
+    {
+      "classMaterial": "Carbon st F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 553
+    },
+    {
+      "classMaterial": "Carbon st F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 554
+    },
+    {
+      "classMaterial": "Carbon st F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 555
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 556
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 557
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 558
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 559
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 560
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr H-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 561
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr H-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 562
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr H-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 563
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr H-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 564
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr H-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 565
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 566
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr H-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 567
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 568
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 569
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 570
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 571
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 572
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFH",
+      "title": "Std boltset stand flg [h]",
+      "sourceRow": 573
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSLI",
+      "title": "Std boltset lap flg[inst]",
+      "sourceRow": 574
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSML",
+      "title": "Std boltset mrun flg",
+      "sourceRow": 575
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOH",
+      "title": "Std boltset orificeflg[h]",
+      "sourceRow": 576
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSSH",
+      "title": "Std boltset blind/spc [h]",
+      "sourceRow": 577
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 578
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 579
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 580
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSFT",
+      "title": "Std boltset standard flg",
+      "sourceRow": 581
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSOT",
+      "title": "Std boltset orifice flg",
+      "sourceRow": 582
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSST",
+      "title": "Std boltset blind/spacer",
+      "sourceRow": 583
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBS1",
+      "variantCode": "BSFS1",
+      "title": "Boltset std flg sour coat",
+      "sourceRow": 584
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBS1",
+      "variantCode": "BSIS1",
+      "title": "Boltset lap flg sour coat",
+      "sourceRow": 585
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBS1",
+      "variantCode": "BSMS1",
+      "title": "Boltset mrun sour coated",
+      "sourceRow": 586
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBS1",
+      "variantCode": "BSOS1",
+      "title": "Boltset or flg sour coat",
+      "sourceRow": 587
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBS1",
+      "variantCode": "BSSS1",
+      "title": "Boltset bl/spc sour coat",
+      "sourceRow": 588
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSFS",
+      "title": "Std boltset std flg sour",
+      "sourceRow": 589
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSIS",
+      "title": "Std bolt lapflg inst sour",
+      "sourceRow": 590
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSMS",
+      "title": "Std boltset mrun flg sour",
+      "sourceRow": 591
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSOS",
+      "title": "Std boltset orif flg sour",
+      "sourceRow": 592
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSSS",
+      "title": "Std bltset bl/spacer sour",
+      "sourceRow": 593
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 594
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSBS",
+      "title": "Std boltset bl flng sour",
+      "sourceRow": 595
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 596
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSBS",
+      "title": "Std boltset bl flng sour",
+      "sourceRow": 597
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPB",
+      "title": "Std boltset monoflg. ball",
+      "sourceRow": 598
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSPM",
+      "title": "Std boltset monoflg.sliml",
+      "sourceRow": 599
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour PWHT",
+      "wordCode": "STBT",
+      "variantCode": "BSBT",
+      "title": "Std boltset blind flange",
+      "sourceRow": 600
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour PWHT",
+      "wordCode": "STBS1",
+      "variantCode": "BSBS1",
+      "title": "Boltset bl flg Sour coat",
+      "sourceRow": 601
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSHS",
+      "title": "Std boltset st flg[h]sour",
+      "sourceRow": 602
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSIS",
+      "title": "Std bolt lapflg inst sour",
+      "sourceRow": 603
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSMS",
+      "title": "Std boltset mrun flg sour",
+      "sourceRow": 604
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSOHS",
+      "title": "Std boltset or flg[h]sour",
+      "sourceRow": 605
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour PWHT",
+      "wordCode": "STBSO",
+      "variantCode": "BSSHS",
+      "title": "Std bolt bl/spc [h] sour",
+      "sourceRow": 606
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSHS",
+      "title": "Std boltset st flg[h]sour",
+      "sourceRow": 607
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSOHS",
+      "title": "Std boltset or flg[h]sour",
+      "sourceRow": 608
+    },
+    {
+      "classMaterial": "Carbon steel M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSSHS",
+      "title": "Std bolt bl/spc [h] sour",
+      "sourceRow": 609
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSBS",
+      "title": "Std boltset bl flng sour",
+      "sourceRow": 610
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSFS",
+      "title": "Std boltset std flg sour",
+      "sourceRow": 611
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSIS",
+      "title": "Std bolt lapflg inst sour",
+      "sourceRow": 612
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSMS",
+      "title": "Std boltset mrun flg sour",
+      "sourceRow": 613
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSOS",
+      "title": "Std boltset orif flg sour",
+      "sourceRow": 614
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSSS",
+      "title": "Std bltset bl/spacer sour",
+      "sourceRow": 615
+    },
+    {
+      "classMaterial": "Carbon steel F-Gr M-Sour",
+      "wordCode": "STBT",
+      "variantCode": "BSMR",
+      "title": "Std boltset mrun flg.",
+      "sourceRow": 616
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBS1",
+      "variantCode": "BSBS1",
+      "title": "Boltset bl flg Sour coat",
+      "sourceRow": 617
+    },
+    {
+      "classMaterial": "Carbon steel LT M-Sour",
+      "wordCode": "STBSO",
+      "variantCode": "BSBS",
+      "title": "Std boltset bl flng sour",
+      "sourceRow": 618
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STB1",
+      "variantCode": "BSB1",
+      "title": "Coated boltset blind flg",
+      "sourceRow": 619
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STB1",
+      "variantCode": "BSF1",
+      "title": "Coated boltset std flange",
+      "sourceRow": 620
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STB1",
+      "variantCode": "BSI1",
+      "title": "Coated boltset lapflg ins",
+      "sourceRow": 621
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STB1",
+      "variantCode": "BSM1",
+      "title": "Coated boltset mrun flg",
+      "sourceRow": 622
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STB1",
+      "variantCode": "BSO1",
+      "title": "Coated boltset orificeflg",
+      "sourceRow": 623
+    },
+    {
+      "classMaterial": "Stainl steel AISI 304",
+      "wordCode": "STB1",
+      "variantCode": "BSS1",
+      "title": "Coated boltset blind/spc",
+      "sourceRow": 624
+    }
+  ],
+  "nominalSourceRows": {
+    "60": 2,
+    "70": 3,
+    "80": 4,
+    "90": 5,
+    "100": 6,
+    "110": 7,
+    "120": 8,
+    "130": 9,
+    "140": 10,
+    "150": 11,
+    "160": 12,
+    "170": 13,
+    "180": 14,
+    "190": 15,
+    "200": 16,
+    "210": 17,
+    "220": 18,
+    "230": 19,
+    "240": 20,
+    "250": 21,
+    "260": 22,
+    "270": 23,
+    "280": 24,
+    "290": 25,
+    "300": 26,
+    "310": 27,
+    "320": 28,
+    "330": 29,
+    "340": 30,
+    "350": 31,
+    "360": 32,
+    "370": 33,
+    "380": 34,
+    "390": 35,
+    "400": 36,
+    "410": 37,
+    "420": 38,
+    "430": 39,
+    "440": 40,
+    "450": 41,
+    "460": 42,
+    "470": 43,
+    "480": 44,
+    "490": 45,
+    "500": 46,
+    "510": 47,
+    "520": 48,
+    "530": 49,
+    "540": 50,
+    "550": 51,
+    "560": 52,
+    "570": 53,
+    "580": 54,
+    "590": 55,
+    "600": 56,
+    "610": 57,
+    "620": 58,
+    "630": 59,
+    "640": 60,
+    "660": 61,
+    "690": 62,
+    "700": 63,
+    "710": 64,
+    "720": 65,
+    "730": 66,
+    "740": 67,
+    "750": 68,
+    "760": 69,
+    "780": 70,
+    "800": 71,
+    "820": 72,
+    "840": 73,
+    "850": 74,
+    "890": 75,
+    "1000": 76
+  },
+  "sourceWorkbook": {
+    "name": "bolt master DB.xlsx",
+    "sha256": "3b18c784ac907afd44f07daeb307946e7246b67327b4e01978476b97a2a3b30c",
+    "variantSheet": "short names bolts",
+    "nominalSheet": "boltlength mm vs in"
   }
 }

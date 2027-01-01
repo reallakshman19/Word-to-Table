@@ -2,6 +2,7 @@
     'use strict';
     const root=document.getElementById('tab-docx-caps');
     const el=id=>document.getElementById(id);
+    const DEFAULT_RUN_RANGE_EXPANSION=true;
     const legacy=document.createElement('div');
     legacy.append(...root.childNodes);
     root.innerHTML='<div class="family-workspace"><header class="conversion-intro"><h2>Docx to CAPS conversion</h2>'+
@@ -16,7 +17,10 @@
         '<button type="button" id="family-open">Choose Word file</button> '+
         '<button type="button" id="family-convert">Convert to structured HTML</button> '+
         '<button type="button" id="family-next" disabled>Continue to MESC-first</button>'+
-        '<p id="family-source-status" role="status"></p><div id="family-audit"></div></section>'+
+        '<p id="family-source-status" role="status"></p><div id="family-audit"></div><details id="caps-structure-resolution">'+
+        '<summary>HTML structure resolver (read-only)</summary><p id="caps-structure-summary" role="status">Convert a DOCX or load its preserved HTML.</p>'+
+        '<label>Inspect extracted HTML <input id="caps-structure-input" type="file" accept=".html,.htm,text/html"></label> '+
+        '<button type="button" id="caps-structure-download" disabled>Download structure report</button><div id="caps-structure-breakdown"></div></details></section>'+
         '<section id="family-caps" aria-label="HTML to CAPS" hidden>'+
         '<div id="family-export-policy"></div><div class="family-batch"><button type="button" id="family-batch-run" disabled><span aria-hidden="true">&#9654; </span>Run classic batch</button>'+
         '<p id="family-batch-status" role="status">Convert a Word document in Step 1 first.</p>'+
@@ -43,7 +47,7 @@
         '<div class="mesc-settings-fields"><div><label for="mesc-first-precision">CAPS inch precision (corrosion allowance)</label>'+
         '<select id="mesc-first-precision" aria-describedby="mesc-precision-status"></select>'+
         '<p id="mesc-precision-status"></p></div>'+
-        '<label id="mesc-first-range-option" hidden><input type="checkbox" id="mesc-first-range"> Expand run ranges from the selected Word DN table</label></div></section>'+
+        '<label id="mesc-first-range-option" hidden><input type="checkbox" id="mesc-first-range"'+(DEFAULT_RUN_RANGE_EXPANSION?' checked':'')+'> Expand run ranges from the selected Word DN table</label></div></section>'+
         '<div id="mesc-variant-master" hidden></div>'+
          '<details id="mesc-bolt-special-tools" hidden><summary>Optional: instrument assemblies</summary>'+
          '<div id="mesc-instrument-master" hidden></div></details>'+
@@ -136,7 +140,7 @@
     let policy=CapsFamily.exportPolicy(), refreshThermowellWorkbook=()=>{};
     // Imported masters apply only to the explicit MESC-first workflow.
     function classicExportPolicy(){
-        const {nominalMaster,variantMaster,instrumentMaster,boltMappingNominals,...classic}=policy;
+        const {nominalMaster,variantMaster,instrumentMaster,boltMappingNominals,boltMappingSaved,boltMappingAuthority,...classic}=policy;
         return CapsFamily.exportPolicy(structuredClone(classic));
     }
     let pipelineStage='word',pipelineOffset=0,pipelineCache=null,pipelineVersion=0,pipelineAdmissionError=null;
@@ -179,40 +183,88 @@
         const word=source,selected=selections.get('valves')??initial('valves'), opener=el('mesc-valve-id-review');
         const rows=CapsFamily.valveAlphaReview(word,discovery,selected,classInchesPlaces,policy);
         const dialog=make('dialog'), title=make('h3','Review valve identifiers');
-        dialog.style.cssText='width:min(710px,92vw);max-height:85vh;overflow:auto;padding:1rem';
+        dialog.dataset.valveIdentifierDialog='';
         title.id='caps-valve-id-title';title.tabIndex=-1;dialog.setAttribute('aria-labelledby',title.id);
         dialog.append(title,make('p','Word '+word.classIdentity.classId+' Rev '+word.classIdentity.classRevision+
-            '. Select only identifiers you want in this file’s export. Formats, approvals and values do not carry over to another Word file.'));
+            '. CAPS joins the exact Word stem and suffix without the separator space. The original identifier remains in the audit. Selection applies only to this loaded Word file.'));
         if(!rows.length)dialog.append(make('p','No alphanumeric identifiers in the selected Valve tables.'));
-        const prior=new Set(selected.valveAlphaApprovals??[]), inputs=[];
-        for(const r of rows){
-            const panel=make('fieldset'),label=make('label'),box=make('input');
-            panel.append(make('legend',r.wordCode+' · DN '+r.at.dn));
-            const ready=r.status==='ready';
-            box.type='checkbox';box.disabled=!ready;box.checked=ready&&prior.has(r.valveAlphaKey);
-            box.setAttribute('aria-label','Include '+r.wordCode+' DN '+r.at.dn);
-            label.append(box,document.createTextNode(' Include this Word row'));panel.append(label,
-                make('p',ready?r.cells[6]+' · '+r.cells[9]+' · '+r.cells[28]:r.description+' · '+r.reason));
-            const trace=make('p','Word evidence: ');
-            wordLink(trace,r.evidence.stem,'Open identifier stem');trace.append(' ');
-            wordLink(trace,r.evidence.mesc,'Open identifier suffix');trace.append(' ');
-            wordLink(trace,r.evidence.size,'Open DN header');
-            const material=r.fields?.find(f=>f.index===28)?.sources?.[0];
-            if(material){trace.append(' ');wordLink(trace,material,'Open valve definition');}
-            panel.append(trace);dialog.append(panel);inputs.push({r,box});
+        const readyRows=rows.filter(r=>r.status==='ready'), prior=new Set(selected.valveAlphaApprovals??[]), inputs=[];
+        const tools=make('div'), counter=make('strong'), selectAll=make('button','Include all'),clear=make('button','Clear selections');
+        tools.className='valve-identifier-tools';counter.setAttribute('aria-live','polite');
+        selectAll.type=clear.type='button';selectAll.disabled=!readyRows.length;
+        selectAll.title='Include all '+readyRows.length+' verified identifiers. Held identifiers cannot be selected; Apply is separate.';
+        tools.append(counter,selectAll,clear);dialog.append(tools);
+        const table=make('table'),header=make('thead'),head=make('tr');
+        table.dataset.valveIdentifierTable='';
+        for(const label of ['Include','DN','Word MESC','CAPS MESC','Material / status (AC)','Word evidence']){
+            const th=make('th',label);th.scope='col';head.append(th);
         }
+        header.append(head);table.append(header);
+        const groups=new Map();
+        for(const r of rows){
+            // Group by actual component description; each physical source
+            // occurrence retains its own checkbox and exact approval key.
+            const key=JSON.stringify([r.cells?.[6]??'unresolved',r.description]);
+            if(!groups.has(key))groups.set(key,[]);
+            groups.get(key).push(r);
+        }
+        const groupCounters=[];
+        for(const [key,items] of groups){
+            const [short,description]=JSON.parse(key),body=make('tbody'),groupRow=make('tr'),groupLabel=make('th');
+            groupRow.className='valve-identifier-group';groupLabel.scope='rowgroup';groupLabel.colSpan=6;
+            groupCounters.push({summary:groupLabel,short,description,items:[]});
+            groupRow.append(groupLabel);body.append(groupRow);
+            for(const r of items){
+                const tr=make('tr'), checkbox=make('td'),box=make('input'),ready=r.status==='ready';
+                tr.dataset.valveIdentifierRow='';tr.dataset.reviewState=ready?'verified':'held';
+                box.type='checkbox';box.disabled=!ready;box.checked=ready&&prior.has(r.valveAlphaKey);
+                box.setAttribute('aria-label','Include '+r.wordCode+' DN '+r.at.dn);
+                checkbox.append(box);
+                if(!ready)checkbox.append(make('small','Held'));
+                const dn=make('td',String(r.at.dn??'—')),wordCode=make('td',r.wordCode),capsCode=make('td',r.alphaCapsCode);
+                wordCode.className=capsCode.className='valve-identifier-code';
+                const materialCell=make('td',ready?r.cells[28]:r.reason??'Unresolved source evidence');
+                materialCell.className='valve-identifier-material';
+                const evidenceCell=make('td'),trace=make('details'),summary=make('summary','Sources');
+                trace.className='valve-identifier-sources';trace.append(summary);
+                wordLink(trace,r.evidence.stem,'Open identifier stem');
+                wordLink(trace,r.evidence.mesc,'Open identifier suffix');
+                wordLink(trace,r.evidence.size,'Open DN header');
+                const material=r.fields?.find(f=>f.index===28)?.sources?.[0];
+                if(material)wordLink(trace,material,'Open valve definition');
+                const trim=r.fields?.find(f=>f.index===28)?.supporting?.find(f=>f.label.startsWith('Valve trim'));
+                if(trim){trace.append(make('small',trim.value+(trim.includedInOutput?' (included in AC)':' (audit only)')));wordLink(trace,trim.source,'Open Word trim');}
+                evidenceCell.append(trace);tr.append(checkbox,dn,wordCode,capsCode,materialCell,evidenceCell);body.append(tr);
+                const input={r,box};inputs.push(input);groupCounters.at(-1).items.push(input);
+            }
+            table.append(body);
+        }
+        const scroll=make('div');scroll.className='valve-identifier-table-scroll';scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Valve identifier review rows');scroll.append(table);dialog.append(scroll);
+        const refreshSelection=()=>{
+            const count=inputs.filter(({box})=>box.checked&&!box.disabled).length;
+            counter.textContent=count+' selected · '+readyRows.length+' verified · '+(rows.length-readyRows.length)+' held';
+            clear.disabled=!count;selectAll.disabled=count===readyRows.length;
+            for(const g of groupCounters){
+                const verified=g.items.filter(({box})=>!box.disabled).length, selected=g.items.filter(({box})=>box.checked).length;
+                g.summary.textContent=g.short+' · '+g.description+' ('+selected+'/'+verified+' selected'+(g.items.length>verified?' · '+(g.items.length-verified)+' held':'')+')';
+            }
+        };
+        selectAll.onclick=()=>{for(const {box} of inputs)if(!box.disabled)box.checked=true;refreshSelection();};
+        clear.onclick=()=>{for(const {box} of inputs)box.checked=false;refreshSelection();};
+        for(const {box} of inputs)box.onchange=refreshSelection;
+        refreshSelection();
         const footer=make('footer'), cancel=make('button','Cancel'),save=make('button','Apply valve selections to this Word file');
-        footer.style.cssText='position:sticky;bottom:-1rem;background:Canvas;color:CanvasText;padding:.35rem 0;border-top:1px solid GrayText';
+        footer.className='valve-identifier-footer';
         cancel.type=save.type='button';cancel.onclick=()=>dialog.close();save.disabled=!rows.some(r=>r.status==='ready')&&!prior.size;
         save.onclick=()=>{
             if(source!==word||JSON.stringify(selections.get('valves')??initial('valves'))!==JSON.stringify(selected))return dialog.close();
             selections.set('valves',{...selected,valveAlphaApprovals:inputs.filter(({r,box})=>r.status==='ready'&&box.checked).map(({r})=>r.valveAlphaKey)});
             results.delete('valves');outputs.delete('valves');invalidateBatch();
-            dialog.close();renderMescFirst();
+            dialog.close();refreshMescReview();
         };
         footer.append(cancel,document.createTextNode(' '),save);dialog.append(footer);
         dialog.addEventListener('close',()=>{dialog.remove();if(opener.isConnected&&!opener.hidden)opener.focus();},{once:true});
-        document.body.append(dialog);dialog.showModal();title.focus({preventScroll:true});
+        document.body.append(dialog);CapsModalLayer.open(dialog,{initialFocus:title,returnFocus:opener});
     };
     const mescRange=el('mesc-first-range'), mescPrecision=el('mesc-first-precision');
     let precisionSource=null;
@@ -250,17 +302,44 @@
         classInchesPlaces=next;results.clear();outputs.clear();previousBatch=null;branchReview=null;
         invalidateBatch();renderVerify();renderMescFirst();
     };
-    mescRange.onchange=()=>renderMescFirst();
+    mescRange.onchange=()=>refreshMescReview();
     const boltHeadingChoices=new WeakMap(), boltMappingSkips=new WeakMap();
     const mappingSkips=word=>{
         if(!boltMappingSkips.has(word))boltMappingSkips.set(word,new Set());
         return boltMappingSkips.get(word);
     };
+    // Persist policy only, never Word material, dimensions, range or identifiers.
+    const dynamicStore=CapsFamily.dynamicPolicySchema, dynamicFiles=new WeakMap();
+    function savedDynamicPolicies(){
+        try{
+            const data=JSON.parse(localStorage.getItem(dynamicStore)||'null');
+            return data?.schema===dynamicStore&&data.policies&&typeof data.policies==='object'?data.policies:{};
+        }catch{return {};}
+    }
     function mescSelection(family){
         const selection=structuredClone(selections.get(family)??initial(family));
         if(CapsFamily.isBoltFamily(family)){
             const skip=mappingSkips(source);
             selection.matrixIds=selection.matrixIds.filter(id=>!skip.has(id));
+        }
+        if(source&&['misc','reducing'].includes(family)){
+            // The document-specific record expires with the source. Filter remembered
+            // policies to exact current Word definitions so unrelated exports are unchanged.
+            const file=dynamicFiles.get(source)??{};
+            const codes=new Set(), descriptions=new Set();
+            for(const c of discovery.contexts.filter(c=>c.family===family))
+                for(const row of discovery.tables.get(c.id)??[]){
+                    codes.add(row[0]?.text?.trim().replace(/\s+/g,' '));descriptions.add(row[1]?.text?.trim().replace(/\s+/g,' '));
+                }
+            const relevant=(key)=>{
+                try{const [schema,f,dialect,component,description,signature]=JSON.parse(key);
+                    return schema===dynamicStore&&f===family&&/^[a-f0-9]{64}$/.test(signature)&&codes.has(component)&&descriptions.has(description);
+                }catch{return false;}
+            };
+            const saved=Object.fromEntries(Object.entries(savedDynamicPolicies()).filter(([key])=>relevant(key)));
+            const scoped=Object.fromEntries(Object.entries(file).filter(([,v])=>relevant(v.key)));
+            if(Object.keys(saved).length)selection.dynamicPolicies=saved;
+            if(Object.keys(scoped).length)selection.dynamicFilePolicies=scoped;
         }
         return selection;
     }
@@ -306,6 +385,10 @@
             mescLimit=75;paintMescFirst();
         }catch(error){mescView=null;paintMescFirst();el('mesc-first-status').textContent=error.message;}
     };
+    function refreshMescReview(){
+        if(mescFamily==='all'&&mescView?.source===source&&mescView.family==='all')el('mesc-first-batch-run').click();
+        else renderMescFirst();
+    }
     function renderMescFirst(){
         syncSimpleBoltPolicy();
         const family=mescFamily;
@@ -326,15 +409,20 @@
     // One editable table for ordinary boltset codes and nominal lengths.
     const boltMappingStates=new WeakMap(), boltMappingStore='caps-bolt-mapping-table/v1/';
     let repoBoltMappings={options:[],mappings:[],nominalInches:{}}, repoBoltMappingUnavailable=false;
+    let repoBoltMappingAuthority={status:'loading'};
     const catalogueUrl=new URL('../data/caps-bolt-mappings.json',document.currentScript.src);
     fetch(catalogueUrl,{signal:AbortSignal.timeout(6000)}).then(r=>{
         if(!r.ok)throw Error('Catalogue unavailable');
-        return r.json();
-    }).then(data=>{
-        if(data.schema!=='caps-bolt-mappings/v1'||!Array.isArray(data.options)||!Array.isArray(data.mappings))
+        return r.text();
+    }).then(async text=>{
+        const data=JSON.parse(text), sha256=await XYInventory.hash(text);
+        if(data.schema!=='caps-bolt-mappings/v1'||!Array.isArray(data.options)||!Array.isArray(data.mappings)||
+            !data.nominalInches||typeof data.nominalInches!=='object'||Array.isArray(data.nominalInches)||
+            Object.entries(data.nominalInches).some(([mm,v])=>!/^[1-9]\d{0,5}$/.test(mm)||!CapsFamily.explicitInches(v)))
             throw Error('Invalid catalogue');
         repoBoltMappings=data;
-    }).catch(()=>{repoBoltMappingUnavailable=true;}).finally(()=>{
+        repoBoltMappingAuthority={status:'available',sha256,rows:data.nominalSourceRows??{},workbookSha:data.sourceWorkbook?.sha256??null};
+    }).catch(()=>{repoBoltMappingUnavailable=true;repoBoltMappingAuthority={status:'unavailable'};}).finally(()=>{
         if(source&&!el('family-mesc').hidden)rerunBoltMappings();
     });
     function simpleBoltRows(){
@@ -344,7 +432,7 @@
     }
     function simpleBoltState(word){
         if(boltMappingStates.has(word))return boltMappingStates.get(word);
-        const state={pending:new Map(),saved:new Map(),pendingLengths:new Map(),savedLengths:new Map(),notice:'',store:null};
+        const state={pending:new Map(),saved:new Map(),pendingLengths:new Map(),savedLengths:new Map(),nominalReviews:new Map(),notice:'',store:null};
         if(word.classIdentity){
             const {classId,classRevision}=word.classIdentity;
             state.store=boltMappingStore+JSON.stringify([classId,classRevision]);
@@ -373,10 +461,23 @@
                             typeof value==='string'&&(value===''||CapsFamily.explicitInches(value)))
                             state.savedLengths.set(mm,value);
                     }
+                if(data?.schema==='caps-bolt-mapping-table/v1'&&Array.isArray(data.nominalReviews)&&data.nominalReviews.length<=250)
+                    for(const [mm,review] of data.nominalReviews){
+                        if(state.savedLengths.has(mm)&&review?.schema===CapsFamily.nominalReviewSchema&&typeof review.key==='string'&&
+                            ['db','override','blank'].includes(review.choice)&&typeof review.reference==='string'&&review.reference.length<=240)
+                            state.nominalReviews.set(mm,review);
+                    }
             }catch{/* An invalid browser save does not stop re-extraction. */}
         }
         boltMappingStates.set(word,state);
         return state;
+    }
+    function workbookBoltMatches(row){
+        const v=row.values;
+        const material=discovery.tables.get(source.classIdentity?.tableId)?.[0]?.[0]?.heading?.trim().replace(/\s+/g,' ');
+        return (repoBoltMappings.materialMappings??[]).filter(m=>m.classMaterial.trim().replace(/\s+/g,' ')===material&&
+            CapsFamily.variantMasterKey(v.class_number,v.revision,v.family,m.title)===row.key&&
+            /^[A-Z0-9]{2,12}$/.test(m.variantCode)&&row.wordDefinitions.some(d=>d.code===m.wordCode));
     }
     function simpleBoltChoice(row,state){
         if(state.saved.has(row.key))return state.saved.get(row.key);
@@ -384,14 +485,23 @@
         const matches=repoBoltMappings.mappings.filter(m=>m&&String(m.classId)===v.class_number&&m.revision===v.revision&&m.family===v.family&&
             typeof m.title==='string'&&CapsFamily.variantMasterKey(m.classId,m.revision,m.family,m.title)===row.key&&
             /^[A-Z0-9]{2,12}$/.test(m.variantCode)&&row.wordDefinitions.some(d=>d.code===m.wordCode));
-        return matches.length===1?{...matches[0],reference:'Repository CAPS mapping JSON'}:null;
+        if(matches.length)return matches.length===1?{...matches[0],reference:'Repository CAPS mapping JSON'}:null;
+        const exact=workbookBoltMatches(row),unique=new Map(exact.map(m=>[JSON.stringify([m.wordCode,m.variantCode]),m]));
+        if(unique.size!==1)return null;
+        const chosen=[...unique.values()][0];
+        return {...chosen,reference:'DB bolt master: short names bolts row '+exact.filter(m=>m.wordCode===chosen.wordCode&&m.variantCode===chosen.variantCode).map(m=>m.sourceRow).join(', ')};
     }
     function syncSimpleBoltPolicy(){
         if(!source)return;
         const rows=simpleBoltRows(),state=simpleBoltState(source);
         // Snapshot every applied mapping. A tab change or filter never applies pending edits.
-        policy.boltMappingNominals={...repoBoltMappings.nominalInches,
-            ...Object.fromEntries([...state.savedLengths].map(([mm,value])=>[mm,{value,edited:true}]))};
+        policy.boltMappingNominals={...repoBoltMappings.nominalInches};
+        if(state.savedLengths.size){
+            policy.boltMappingSaved=Object.fromEntries([...state.savedLengths].map(([mm,value])=>[mm,{value,review:state.nominalReviews.get(mm)??null}]));
+            policy.boltMappingAuthority={...repoBoltMappingAuthority};
+        }else{delete policy.boltMappingSaved;
+            if(repoBoltMappingAuthority.status!=='available')policy.boltMappingAuthority={...repoBoltMappingAuthority};
+            else delete policy.boltMappingAuthority;}
         policy.variantMaster=CapsFamily.compileBoltMappings(rows,new Map(rows.map(row=>[row.key,simpleBoltChoice(row,state)])));
     }
     function repoBoltOptions(row){
@@ -400,13 +510,91 @@
             CapsFamily.variantMasterKey(v.class_number,v.revision,v.family,m.title)===row.key).flatMap(m=>m.codes)
             .filter(code=>typeof code==='string'&&/^[A-Z0-9]{2,12}$/.test(code));
     }
+    function saveSimpleBoltState(state){
+        if(state.store)try{
+            localStorage.setItem(state.store,JSON.stringify({schema:'caps-bolt-mapping-table/v1',rows:[...state.saved],
+                lengths:[...state.savedLengths],nominalReviews:[...state.nominalReviews]}));
+        }catch{state.notice+=' The mappings could not be saved in this browser.';}
+    }
+    // One decision per class/revision/mm, shared across both bolt families.
+    // The UI is an adapter to the common conflict engine; the mapping gate
+    // independently enforces the same current authority on every receiving row.
+    function paintNominalMappingConflicts(section,state,allRows,word,family,host){
+        const groups=new Map(), matrices=new Map(['standard','coated'].flatMap(f=>discovery.matrices[f].map(m=>[m.id,m])));
+        for(const row of allRows){
+            const m=matrices.get(row.matrixId);
+            if(!m)continue;
+            for(const [i,r] of (discovery.tables.get(m.id)??[]).slice(m.start).entries()){
+                const mm=r[4]?.text?.trim(),mesc=r[5]?.text?.trim();
+                if(!state.savedLengths.has(mm)||!/^\d{10}$/.test(mesc??'')||!r[4]?.fact?.id||!r[5]?.fact?.id)continue;
+                const result=CapsFamily.nominalMappingReview(mm,policy,word.classIdentity);
+                const w=result?.nominalConflict;if(!w)continue;
+                const group=groups.get(w.key)??{w,uses:[]};
+                group.uses.push({detail:row.values.family+' · DN '+r[0]?.text+' · '+m.title+' · MESC '+mesc+' · Table '+m.number+' row '+(m.start+i+1),
+                    evidence:r[4].fact,mesc,physical:r[5].fact.id});groups.set(w.key,group);
+            }
+        }
+        if(!groups.size)return;
+        const records=[...groups.values()].map(({w,uses})=>{
+            const unique=[...new Map(uses.map(u=>[u.physical,u])).values()];
+            const detail=w.dbStatus==='available'?(w.dbValue===null?'No exact pair in loaded DB':'DB nominal mm/inch pair'+(w.dbRow?' · workbook row '+w.dbRow:'')):
+                'DB '+w.dbStatus+'; no qualified saved override';
+            return {key:w.key,w,category:'Nominal bolt length (Y)',size:w.mm+' mm (X)',occurrence:unique.length+' physical Word use'+(unique.length===1?'':'s'),
+                location:'Class '+w.classId+' Rev '+w.revision+' · all selected Standard/Coated uses · '+
+                    (w.disposition==='db-default'?'Effective: DB '+w.dbValue+' in (default)':w.disposition==='override-reviewed'?'Effective: referenced override '+w.savedValue+' in':'No qualified nominal value; review required'),
+                candidates:[
+                    {id:'override',value:w.savedRaw+' in (saved browser edit)',optionLabel:'Keep saved value with engineering reference',
+                        detail:'Previous saved value · '+unique.length+' physical uses',evidence:unique[0]?.evidence,sources:unique,
+                        requiresReference:true,selectable:w.dbStatus==='available'},
+                    {id:'db',value:w.dbValue===null?detail:w.dbRaw+' in (DB)',optionLabel:'Use current DB value (default)',detail,
+                        selectable:w.dbStatus==='available'&&w.dbValue!==null},
+                    {id:'blank',value:'Leave nominal inch length blank',optionLabel:'Leave Y blank / unresolved',
+                        detail:'No nominal value approved; physical Word length X retained.'}
+                ]};
+        });
+        const current=()=>source===word&&family===mescFamily&&host.contains(section);
+        const defaults=records.filter(r=>r.w.disposition==='db-default').length, overrides=records.filter(r=>r.w.disposition==='override-reviewed').length;
+        const unresolved=records.length-defaults-overrides;
+        const summaryText=[defaults?defaults+' DB default'+(defaults===1?'':'s')+' applied (optional review)':'',
+            overrides?overrides+' referenced override'+(overrides===1?'':'s')+' (optional review)':'',
+            unresolved?unresolved+' nominal value'+(unresolved===1?'':'s')+' unresolved':''].filter(Boolean).join(' · ');
+        CapsConflictReview.mount({host:section,records,current,summaryText,linkEvidence:wordLink,title:'Nominal bolt length conflict review',
+            candidateHeading:'Saved / current DB nominal length',selectHeading:'Selectable authority',sizeHeading:'Word length (mm)',
+            occurrenceHeading:'Affected Word uses',summaryLabel:'nominal length differences',openerLabel:'Review / override nominal values',
+            panelAttribute:'nominalMappingReview',confirmLabel:'Confirm nominal selections',
+            referenceLabel:'Engineering reference (required to keep saved override)',referenceAria:'Nominal override engineering reference',
+            emptyChoiceLabel:'Choose authority',referencePlaceholder:'Required only for an explicit saved override',
+            instruction:'An exact current DB pair is already applied by default. Open this review only to override, restore DB authority, or explicitly leave Y blank. An override needs an engineering reference. If DB authority is missing or unavailable, the affected rows stay unresolved; other rows remain downloadable. Word links show metric length X, not authority for Y.',
+            apply:selected=>{
+                if(!current())return;
+                for(const {record,candidate,reference} of selected){
+                    const w=CapsFamily.nominalMappingReview(record.w.mm,policy,word.classIdentity)?.nominalConflict;
+                    if(!w||w.key!==record.key)continue;
+                    let value=w.savedValue,key=w.key;
+                    if(candidate.id==='db'){
+                        if(w.dbStatus!=='available'||w.dbValue===null)continue;
+                        value=w.dbValue;const tuple=JSON.parse(key);tuple[tuple.length-1]=value;key=JSON.stringify(tuple);
+                    }else if(candidate.id==='override'){
+                        if(w.dbStatus!=='available'||!reference.trim())continue;
+                    }else if(candidate.id==='blank')value='';
+                    else continue;
+                    const ref=reference.trim()|| (candidate.id==='db'?'User selected current DB nominal pair':'User explicitly left Y blank');
+                    state.savedLengths.set(w.mm,value);
+                    state.nominalReviews.set(w.mm,{schema:CapsFamily.nominalReviewSchema,key,choice:candidate.id,reference:ref,
+                        previousValue:w.savedRaw,dbValue:w.dbValue,dbSha:w.dbSha,dbRow:w.dbRow});
+                    state.pendingLengths.delete(w.mm);
+                }
+                state.notice='Reviewed nominal selections applied for this class and revision.';
+                saveSimpleBoltState(state);rerunBoltMappings();
+            }});
+    }
     function renderSimpleBoltMappings(){
         const host=el('mesc-variant-master'),word=source, family=mescFamily;
         host.hidden=!word||!['all','standard','coated'].includes(family);
         host.replaceChildren();
         if(host.hidden)return;
         const state=simpleBoltState(word);
-        const rows=simpleBoltRows().filter(row=>family==='all'||row.values.family===family);
+        const allRows=simpleBoltRows(),rows=allRows.filter(row=>family==='all'||row.values.family===family);
         const lengths=new Map();
         for(const row of rows)for(const [,,,mm] of row.previewRows)
             if(typeof mm==='string'&&/^[1-9]\d{0,5}$/.test(mm))lengths.set(mm,(lengths.get(mm)??0)+1);
@@ -426,14 +614,14 @@
         const hint=()=>{const n=rows.filter(r=>state.pending.has(r.key)).length+
                 [...lengths.keys()].filter(mm=>state.pendingLengths.has(mm)).length;
             status.textContent=n?(state.notice?state.notice+' ':'')+n+' edit'+(n===1?'':'s')+' pending. Re-extract to update the preview and CSV.':
-                state.notice||(repoBoltMappingUnavailable?'Saved browser mappings and manual entries still work; the repository catalogue did not load.':
+                state.notice||(repoBoltMappingUnavailable?'Repository catalogue did not load; no exact DB authority; saved nominal values remain unresolved unless explicitly blank.':
                     'Saved codes are shown below. Check or change them, then re-extract. Word data that is missing stays separate from the code choices.');};
         for(const row of rows){
             const v=row.values, tr=make('tr'), heading=make('td',row.mappingLabel), input=make('td'), note=make('td');
             tr.dataset.boltMappingRow=row.matrixId;
             heading.append(make('small',row.loc+' · '+v.family+' · '+row.previewRows.length+' Word rows'));
             const chosen=queue(row), definitions=row.wordDefinitions;
-            const matched=repoBoltOptions(row);
+            const workbook=workbookBoltMatches(row), matched=[...repoBoltOptions(row),...workbook.map(m=>m.variantCode)];
             const cached=CapsFamily.boltShortNameOptions(boltShortNameReferences,word.classIdentity,v.family,v.assembly_title).map(x=>x.code);
             const codes=[...new Set([...matched,...cached,chosen?.variantCode].filter(code=>typeof code==='string'&&/^[A-Z0-9]{2,12}$/.test(code)))];
             const select=make('select');select.setAttribute('aria-label','CAPS short name for '+row.mappingLabel);
@@ -476,7 +664,7 @@
                 custom.value=custom.value.toUpperCase().trim();stage(custom.value,wordCode);
             };
             const d=definitions.find(x=>x.code===chosen?.wordCode);
-            note.textContent=d?'Word '+d.code+' · '+d.material+' · '+d.loc:
+            note.textContent=!chosen&&new Set(workbook.map(m=>JSON.stringify([m.wordCode,m.variantCode]))).size>1?'Workbook conflict: '+workbook.map(m=>m.variantCode+' (row '+m.sourceRow+')').join(' / ')+'. Select explicitly; no code assigned.':d?'Word '+d.code+' · '+d.material+' · '+d.loc:
                 !definitions.length?'No matching Word studbolt definition/material. CAPS codes are still selectable.':
                 definitions.length>1?'Choose the code with the matching Word definition.':'Select a CAPS short name.';
             input.append(select,custom);tr.append(heading,input,note);body.append(tr);
@@ -496,15 +684,21 @@
                 const box=make('input');box.type='text';box.maxLength=20;box.placeholder='Not supplied';
                 box.setAttribute('aria-label','Nominal bolt length (in) for '+mm+' mm');
                 tr.dataset.nominalBoltMm=mm;
-                const repo=repoBoltMappings.nominalInches?.[mm];
+                const repo=repoBoltMappings.nominalInches?.[mm],effective=CapsFamily.nominalMappingReview(mm,policy,word.classIdentity);
+                // Show the actual receiving value, not an unapproved historical
+                // edit. The historical value is retained in the optional review.
                 box.value=state.pendingLengths.has(mm)?state.pendingLengths.get(mm):
-                    state.savedLengths.has(mm)?state.savedLengths.get(mm):repo??'';
+                    effective?.status==='resolved'?effective.value:
+                    effective?.status==='left-blank'?'':effective?.status==='authority-conflict'?'':state.savedLengths.has(mm)?state.savedLengths.get(mm):repo??'';
                 const explain=(pending=false)=>{
                     const value=box.value.trim(),invalid=Boolean(value&&!CapsFamily.explicitInches(value));
+                    const conflict=CapsFamily.nominalMappingReview(mm,policy,word.classIdentity)?.nominalConflict;
                     box.setAttribute('aria-invalid',String(invalid));
                     note.textContent=invalid?'Enter a positive inch value, e.g. 4 3/4. Invalid values are not applied.':
-                        !value?'No nominal value; unmapped boltset rows can download with blank Y. Word length in X is retained.':
-                        pending?'Edited · pending re-extraction':state.savedLengths.has(mm)?'Saved browser edit':'Repository nominal-length table';
+                        pending?'Edited · pending re-extraction':conflict?.disposition==='db-default'?
+                            'DB default applied · saved '+conflict.savedRaw+' in retained for optional override.':
+                        conflict?.disposition==='override-reviewed'?'Referenced override applied · '+(conflict.dbValue===null?'no exact DB pair':'DB default '+conflict.dbValue+' in')+'; optional review.':
+                        conflict?'No exact current DB authority; affected rows held.':!value?'No nominal value; Word length in X is retained.':state.savedLengths.has(mm)?'Saved value matches current DB':'DB nominal-length table (default)';
                     note.append(make('small',lengths.get(mm)+' Word row'+(lengths.get(mm)===1?'':'s')+' in this view'));
                 };
                 box.oninput=()=>{
@@ -531,19 +725,19 @@
                 if(!state.pendingLengths.has(mm))continue;
                 const value=state.pendingLengths.get(mm),normal=value?CapsFamily.explicitInches(value):'';
                 if(normal===null){invalid++;continue;}
+                if(CapsFamily.explicitInches(state.savedLengths.get(mm))!==normal||normal==='')state.nominalReviews.delete(mm);
                 state.savedLengths.set(mm,normal);state.pendingLengths.delete(mm);
             }
             state.notice='CAPS data re-extracted for '+(family==='all'?'all boltset families':family+' boltsets')+'.'+
                 (invalid?' Invalid nominal edits were not applied; prior values were retained.':'');
-            if(state.store)try{
-                localStorage.setItem(state.store,JSON.stringify({schema:'caps-bolt-mapping-table/v1',rows:[...state.saved],lengths:[...state.savedLengths]}));
-            }catch{state.notice+=' The mappings could not be saved in this browser.';}
+            saveSimpleBoltState(state);
             const refreshAll=family==='all';
             if(refreshAll)el('mesc-first-batch-run').click();else renderMescFirst();
             host.querySelector('button')?.focus();
         };
         scroll.append(table);
-        section.append(label,make('p','Edit H codes or nominal inch lengths (Y) only if needed. Word headings and mm (X) stay unchanged. Edits are saved in this browser for this class and revision.'),scroll,action,status);host.append(section);hint();
+        section.append(label,make('p','Edit H codes or nominal inch lengths (Y) only if needed. Word headings and mm (X) stay unchanged. Edits are saved in this browser for this class and revision.'),scroll,action,status);
+        paintNominalMappingConflicts(section,state,allRows,word,family,host);host.append(section);hint();
     }
 
     const masterViews=[
@@ -582,6 +776,10 @@
             state={scope:scope(),page:0,entryRefs:{...savedEntries,...policy[config.policyKey]},includePairs:kind!=='variant',draft:null,edits:state?.edits??new Map(),pendingHeadings:state?.pendingHeadings??new Map()};
             states.set(kind,state);
         }
+        // A late-loading workbook must invalidate a blank or stale draft, not approve it.
+        if(kind==='instrument'&&state.workbook!==repoBoltMappings){
+            state.workbook=repoBoltMappings;state.draft=null;state.reviewed=null;state.reviewedCsv=null;
+        }
         const panel=make('details'),caption=make('summary',kind==='variant'?'Boltset mappings: K to H':'Review Word-prefilled table'),header=make('p'),
             status=make('p'),review=make('div'),preview=make('p'),controls=make('div');
         status.setAttribute('role','status');
@@ -598,19 +796,21 @@
         const saved=make('button','Use saved lookup as draft reference'), keepPairs=make('button','Keep reference pairs in this browser');
         const pagePrev=make('button','Previous draft rows'),pageNext=make('button','Next draft rows');
         const validate=make('button','Review completed draft rows'),use=make('button','Apply reviewed rows to this Word file'),
-            saveReviewed=make('button','Save reviewed rows and apply');
-        for(const b of [saved,keepPairs,pagePrev,pageNext,validate,use,saveReviewed])b.type='button';
+            saveReviewed=make('button','Save reviewed rows and apply'),quick=make('button','Confirm exact prefilled instrument boltsets');
+        quick.hidden=true;
+        for(const b of [saved,keepPairs,pagePrev,pageNext,validate,use,saveReviewed,quick])b.type='button';
         saved.disabled=!savedEntries||!Object.keys(savedEntries).length;
         const clearReview=()=>{
             state.reviewed=null;state.reviewedCsv=null;state.reviewedFamily=null;use.disabled=saveReviewed.disabled=true;preview.textContent='';
         };
         const skips=kind==='variant'?mappingSkips(word):new Set();
         const selected=rows=>kind==='variant'&&mescFamily!=='all'?rows.filter(r=>r.values.family===mescFamily):rows;
+        const freshDraft=()=>CapsFamily.buildMasterDraft(kind,word,discovery,getSelections(),
+            {entries:state.entryRefs,pairs:state.includePairs?nominalPairReference?.values:null,pairLabel:nominalPairReference?.label,
+                ...(kind==='instrument'?{boltWorkbook:repoBoltMappings}:{})});
         const draft=()=>{
             if(!state.draft){
-                const sels=getSelections();
-                state.draft=CapsFamily.buildMasterDraft(kind,word,discovery,sels,
-                    {entries:state.entryRefs,pairs:state.includePairs?nominalPairReference?.values:null,pairLabel:nominalPairReference?.label});
+                state.draft=freshDraft();
                 for(const row of state.draft.rows){
                     const patch=state.edits.get(row.key);
                     if(!patch)continue;
@@ -621,6 +821,32 @@
                 }
             }
             return state.draft;
+        };
+        const quickRows=()=>kind==='instrument'?draft().rows.filter(r=>r.exactInstrumentPrefill&&!r.edited&&
+            !Object.hasOwn(policy.instrumentMaster??{},r.key)):[];
+        function refreshQuick(){
+            const rows=quickRows();
+            quick.hidden=!rows.length;
+            quick.disabled=!rows.length;
+            quick.textContent='Confirm '+rows.length+' exact prefilled instrument boltset'+(rows.length===1?'':'s')+' for this file';
+        }
+        quick.onclick=()=>{
+            if(kind!=='instrument'||source!==word||state.scope!==scope()||!host.contains(panel)||state.workbook!==repoBoltMappings)return;
+            try{
+                const rows=quickRows(),fresh=new Map(freshDraft().rows.map(r=>[r.key,r]));
+                if(!rows.length||rows.some(r=>!fresh.get(r.key)?.exactInstrumentPrefill||
+                    JSON.stringify(fresh.get(r.key).values)!==JSON.stringify(r.values)))throw Error('Source or reference changed; reopen the draft review.');
+                const approved=rows.map(r=>({...r,values:{...r.values,disposition:'approved',
+                    source_reference:r.values.source_reference+'; confirmed for this Word file'}}));
+                const compiled=CapsFamily.compileMasterDraft(kind,approved);
+                if(!compiled.entries||compiled.omitted||Object.keys(compiled.entries).length!==rows.length)
+                    throw Error('A prefilled row is incomplete; review it manually.');
+                const verified=CapsFamily.instrumentCatalogue(discovery,getSelections().standard,word.classIdentity,compiled.entries);
+                if(Object.values(verified).filter(r=>r.confirmed).length!==rows.length)
+                    throw Error('The exact Word uses or dimensions changed; review the evidence.');
+                // File-local only. No persisted master or approval for another source.
+                activate({...policy.instrumentMaster,...compiled.entries});
+            }catch(error){preview.textContent=error.message;}
         };
         let painted=false,referencePicker=null;
         function show(){
@@ -662,7 +888,7 @@
                 }
             }
             pagePrev.disabled=!state.page;pageNext.disabled=state.page>=last;validate.disabled=!q.rows.length;
-            use.disabled=saveReviewed.disabled=!state.reviewed;
+            use.disabled=saveReviewed.disabled=!state.reviewed;refreshQuick();
             if(!q.rows.length){
                 review.append(make('p','No eligible Word rows in the selected source tables.'));
                 return;
@@ -671,9 +897,13 @@
             const wrap=make('div');wrap.className='caps-master-table-scroll';
             const table=make('table'),thead=make('thead'),head=make('tr'),body=make('tbody');
             if(kind==='variant')table.className='caps-bolt-mapping-table';
-            const cols=kind==='nominal'?['nominal_length_in','source_reference']:
+            if(kind==='instrument')table.className='caps-instrument-draft-table';
+            let cols=kind==='nominal'?['nominal_length_in','source_reference']:
                 kind==='variant'?['caps_variant_code','word_studbolt_code','source_reference']:
                 ['word_studbolt_code','caps_variant_code','bolt_count','bolt_diameter_in','bolt_length_mm','nominal_length_in','disposition','source_reference'];
+            // Do not allocate narrow columns to immutable values already shown as one readable Word item.
+            if(kind==='instrument')cols=cols.filter(k=>!['word_studbolt_code','bolt_count','bolt_diameter_in','bolt_length_mm'].includes(k)||
+                q.rows.some(row=>row.editable.includes(k)));
             for(const label of kind==='variant'?['K · Comp Description bolts','H · Short name bolts','Remarks']:
                 ['Word source','Word fields',...cols.map(k=>draftFieldLabels[k]),'Provenance']){
                 const th=make('th',label);th.scope='col';head.append(th);
@@ -692,7 +922,13 @@
                     ...(v.pipe_dn?['DN '+v.pipe_dn,'MESC '+v.mesc]:[]),
                     ...(kind==='nominal'?[v.bolt_count+' × '+v.bolt_diameter_in+' in · '+v.bolt_length_mm+' mm']:[])];
                 const wordFields=make('td',(kind==='variant'?row.previewRows.length+' rows · ':'')+dimensions.join(' · '));
-                if(kind==='instrument'&&v.material_description)wordFields.append(make('small',v.material_description));
+                if(kind==='instrument'){
+                    const compact=[...(!cols.includes('word_studbolt_code')?[v.word_studbolt_code]:[]),
+                        ...(['bolt_count','bolt_diameter_in','bolt_length_mm'].every(k=>!cols.includes(k))?
+                            [v.bolt_count+' × '+v.bolt_diameter_in+' in × '+v.bolt_length_mm+' mm']:[])];
+                    if(compact.length)wordFields.append(make('small',compact.join(' · ')));
+                    if(v.material_description)wordFields.append(make('small',v.material_description));
+                }
                 if(kind==='variant'){
                     name.append(make('small',wordFields.textContent));
                 }else tr.append(wordFields);
@@ -731,17 +967,20 @@
                             wordFields.replaceChildren(document.createTextNode(dimensions.join(' · ')));
                             if(v.material_description)wordFields.append(make('small',v.material_description));
                         }
-                        if(k!=='source_reference'){
+                        if(k!=='source_reference'&&k!=='disposition'){
                             const ref=tr.querySelector('[data-draft-reference]');
                             v.source_reference='';patch.source_reference='';
                             if(ref){ref.value='';ref.placeholder='Enter the source for this edited value';}
                         }
+                        refreshQuick();
                     };
-                    if(k==='source_reference')value.dataset.draftReference='true';
+                    if(k==='source_reference'){value.dataset.draftReference='true';if(kind==='instrument')value.title=v[k]??'';}
                     if(inputs&&k==='source_reference'){
                         const label=make('label','Approved value source');
                         label.append(value);td.append(label);
                     }else if(!(kind==='variant'&&k==='caps_variant_code'))td.append(value);
+                    if(kind==='instrument'&&k==='source_reference'&&row.exactInstrumentPrefill)
+                        td.append(make('small',v[k]));
                     if(kind==='variant'&&k==='caps_variant_code'){
                         const options=CapsFamily.boltShortNameOptions(boltShortNameReferences,word.classIdentity,v.family,v.assembly_title);
                         const scoped=options.filter(x=>x.sources.some(r=>
@@ -920,7 +1159,7 @@
             message.setAttribute('role','status');label.append(file);refs.append(label,forget,message);report();
             referencePanel=refs;
         }
-        controls.append(pagePrev,pageNext,validate,use,saveReviewed);
+        controls.append(pagePrev,pageNext,quick,validate,use,saveReviewed);
         panel.append(caption,header,...(referencePanel?[referencePanel]:[]),...(kind==='nominal'?[pairLabel,keepPairs]:[]),saved,status,review,controls,preview);
         if(panel.open)show();
         return {panel,setRefs};
@@ -1220,6 +1459,143 @@
             }
         }
     }
+    function paintThermowellGenericReview(view,host){
+        const data=(view.result.thermowellReview??[]).filter(x=>x.genericProposal&&x.automaticGeneric);
+        if(!data.length)return;
+        const panel=make('details');panel.dataset.thermowellGenericReview='';
+        panel.append(make('summary',data.length+' listed thermowell lengths use exact generic Word codes'),
+            make('p','A unique DN-only Word definition applies automatically to the lengths explicitly listed for that DN. Length-specific definitions take priority; missing or conflicting definitions remain held.'));
+        const groups=new Map();
+        for(const x of data){const k=JSON.stringify([x.at.dn,x.genericProposal.codeSource.id]);
+            if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);}
+        for(const rows of groups.values()){
+            const g=rows[0].genericProposal, line=make('p','DN '+rows[0].at.dn+' · '+g.code+' · '+rows.map(x=>x.length+' mm').join(', ')+' ');
+            wordLink(line,g.codeSource,'Open generic Word code');wordLink(line,g.materialSource,'Open Word material');
+            panel.append(line);
+        }
+        host.append(panel);
+    }
+    function paintDynamicComponentReview(view,host){
+        const rows=view.family==='all'?view.result.entries.flatMap(e=>e.rows):view.result.rows;
+        const groups=new Map();
+        for(const row of rows){
+            const q=row.dynamicProposal;
+            if(!q)continue;
+            if(!groups.has(q.key))groups.set(q.key,{...q,rows:[]});
+            groups.get(q.key).rows.push(q.occurrence);
+        }
+        const applied=new Map(rows.filter(r=>r.dynamicRule).map(r=>[r.dynamicRule.key,r.dynamicRule]));
+        if(!groups.size&&!applied.size)return;
+        const panel=make('section');panel.dataset.dynamicComponentReview='';
+        const current=()=>source===view.source&&mescView===view;
+        const refresh=()=>{invalidateBatch();results.clear();outputs.clear();
+            if(mescFamily==='all')el('mesc-first-batch-run').click();else renderMescFirst();};
+        if(groups.size)panel.append(make('strong',groups.size+' new component '+(groups.size===1?'type':'types')+' detected. '),
+            make('span','Confirm one mapping rule per exact definition (including changed definitions). Other ready rows can still be downloaded.'));
+        for(const g of groups.values()){
+            const button=make('button','Review '+g.component+' · '+g.rows.length+' occurrences');button.type='button';button.setAttribute('aria-haspopup','dialog');
+            button.onclick=()=>{
+                if(!current())return;
+                const dialog=make('dialog');dialog.setAttribute('aria-label','Review new component '+g.component);
+                dialog.dataset.dynamicComponentDialog='';
+                const heading=make('h3',g.component+' — '+g.description);
+                const sizes=g.rows.map(r=>r.at.dn), lo=Math.min(...sizes),hi=Math.max(...sizes);
+                dialog.append(heading,make('p',g.rows.length+' Word occurrences · DN '+lo+(lo===hi?'':'–'+hi)+
+                    ' · '+CapsFamily.families[g.family].title));
+                for(const r of new Map(g.rows.map(r=>[r.definition.id,r])).values()){
+                    const item=make('p','Word definition: '+r.material+' · DN '+r.lo+'–'+r.hi+' ');
+                    wordLink(item,r.definition,'Open Word definition');dialog.append(item);
+                }
+                const label=make('label','Schedule applicability '), select=make('select');
+                select.setAttribute('aria-label','Schedule applicability');
+                for(const [value,title] of [['','Choose applicability'],['none','Not applicable'],
+                    ['word',g.family==='reducing'?'Use exact Word run and branch schedules':'Use exact Word schedule']]){
+                    const option=make('option',title);option.value=value;select.append(option);
+                }
+                label.append(select);dialog.append(label,make('p','Only the policy and definition fingerprint are remembered. Changed material, DN range or definition requires reconfirmation. Word remains the source of material, sizes and MESC.'));
+                const feedback=make('p');feedback.setAttribute('role','status');dialog.append(feedback);
+                const footer=make('footer'), remember=make('button','Confirm & remember'), once=make('button','Confirm for this file'),skip=make('button','Skip with warning'),cancel=make('button','Cancel');
+                for(const b of [remember,once,skip,cancel])b.type='button';
+                remember.disabled=once.disabled=true;select.onchange=()=>{remember.disabled=once.disabled=!select.value;};
+                const apply=(scope,schedule)=>{
+                    if(!current())return dialog.close();
+                    const files={...(dynamicFiles.get(source)??{})};
+                    const decision={schema:dynamicStore,key:g.key,scope,schedule};
+                    if(scope==='remember'){
+                        const policies={...savedDynamicPolicies(),[g.key]:decision};
+                        try{localStorage.setItem(dynamicStore,JSON.stringify({schema:dynamicStore,policies}));}
+                        catch{feedback.textContent='Browser storage is unavailable. Choose Confirm for this file instead.';return;}
+                        delete files[g.fileKey];
+                    }else{decision.fileKey=g.fileKey;files[g.fileKey]=decision;}
+                    dynamicFiles.set(source,files);dialog.close();refresh();
+                };
+                remember.onclick=()=>apply('remember',select.value);once.onclick=()=>apply('file',select.value);
+                skip.onclick=()=>apply('file','skip');cancel.onclick=()=>dialog.close();
+                footer.append(remember,once,skip,cancel);dialog.append(footer);
+                dialog.addEventListener('close',()=>{dialog.remove();if(button.isConnected)button.focus();},{once:true});document.body.append(dialog);CapsModalLayer.open(dialog);
+            };
+            panel.append(button);
+        }
+        if(applied.size){
+            const reset=make('button','Clear applied component rules');reset.type='button';
+            reset.onclick=()=>{
+                if(!current())return;
+                const policies=savedDynamicPolicies(), files={...(dynamicFiles.get(source)??{})};
+                for(const key of applied.keys()){delete policies[key];for(const [k,v] of Object.entries(files))if(v.key===key)delete files[k];}
+                try{localStorage.setItem(dynamicStore,JSON.stringify({schema:dynamicStore,policies}));}catch{return;}
+                dynamicFiles.set(source,files);refresh();
+            };
+            panel.append(make('p',applied.size+' confirmed component '+(applied.size===1?'rule':'rules')+' applied ('+[...applied.values()].filter(r=>r.scope==='remember').length+' remembered).'),reset);
+        }
+        host.append(panel);
+    }
+    // Material adapter: all component families pass their actual competing
+    // source definitions into the same technical conflict engine.
+    function paintDefinitionChooser(rows,host,current,applyChoices,clearChoices){
+        const unresolved=rows.filter(r=>r.definitionReviewKey&&r.definitionCandidates?.length>1);
+        const applied=rows.filter(r=>r.definitionReview);
+        const category=r=>{
+            const descriptions=[...new Set(r.definitionCandidates.map(c=>c.description))],
+                codes=[...new Set(r.definitionCandidates.map(c=>c.component))];
+            return CapsFamily.families[r.family]?.title+' · '+(r.component||codes.join(' / '))+' · '+descriptions.join(' / ');
+        };
+        const sizes=r=>r.at.branchDn!=null?'DN '+r.at.dn+' × '+r.at.branchDn:
+            'DN '+r.at.dn+(r.lengthMm!=null?' · '+r.lengthMm+' mm stem':'');
+        const ordered=[...unresolved].sort((a,b)=>category(a).localeCompare(category(b))||
+            (+a.at.dn)-(+b.at.dn)||(+a.at.branchDn||0)-(+b.at.branchDn||0)||(+a.lengthMm||0)-(+b.lengthMm||0)||
+            String(a.wordCode).localeCompare(String(b.wordCode)));
+        const records=ordered.map(r=>({family:r.family,key:r.definitionReviewKey,category:category(r),size:sizes(r),section:r.at.section,
+            occurrence:String(r.wordCode??''),location:'Table '+r.at.table+' / row '+r.at.row+' / col '+r.at.column,evidence:r.evidence?.mesc,
+            candidates:r.definitionCandidates.map(c=>({id:c.id,value:c.material,description:c.description,
+                detail:c.component+' · DN '+c.lo+(c.lo===c.hi?'':'–'+c.hi)+' · Table '+c.table+' row '+c.row,
+                optionLabel:c.component+' · '+c.material+' · DN '+c.lo+(c.lo===c.hi?'':'–'+c.hi)+' · Table '+c.table+' row '+c.row,
+                evidence:c.materialSource,table:c.table,row:c.row}))}));
+        CapsConflictReview.mount({host,records,confirmed:applied.length,current,linkEvidence:wordLink,
+            apply:selected=>applyChoices(selected.map(({record:r,candidate:c,reference})=>({
+                family:r.family,key:r.key,candidateId:c.id,decisionMode:'category-dn-dropdown',
+                reference:reference||'User confirmed exact Word item in Category/DN review; Table '+c.table+' row '+c.row}))),
+            clearConfirmed:()=>clearChoices(applied)});
+    }
+    function paintDefinitionReview(view,host){
+        const familiesRows=view.family==='all'?view.result.entries.flatMap(x=>x.rows.map(r=>({...r,family:x.family}))):
+            view.result.rows.map(r=>({...r,family:view.family}));
+        const current=()=>source===view.source&&mescView===view;
+        const refresh=()=>{invalidateBatch();results.clear();outputs.clear();
+            if(mescFamily==='all')el('mesc-first-batch-run').click();else renderMescFirst();};
+        paintDefinitionChooser(familiesRows,host,current,choices=>{
+            for(const f of new Set(choices.map(x=>x.family))){
+                const selected=selections.get(f)??initial(f), decisions={...(selected.definitionReviews??{})};
+                for(const x of choices.filter(x=>x.family===f))decisions[x.key]={candidateId:x.candidateId,reference:x.reference,decisionMode:x.decisionMode};
+                selections.set(f,{...selected,definitionReviews:decisions});
+            }
+            refresh();
+        },applied=>{
+            for(const f of new Set(applied.map(x=>x.family))){
+                const selected=selections.get(f)??initial(f),next={...selected};delete next.definitionReviews;selections.set(f,next);
+            }
+            refresh();
+        });
+    }
     function paintWordRangeAction(view,host){
         const panel=el('mesc-range-action'), active=view.inputs.selection.mescExpandRanges;
         const entries=new Map(), reasons=new Map();
@@ -1237,7 +1613,7 @@
         const ranges=[...entries.values()],count=ranges.length;
         const ready=ranges.reduce((n,r)=>n+r.ready.length,0),held=ranges.reduce((n,r)=>n+r.held.length,0);
         const withoutSize=ranges.filter(r=>!r.ready.length&&!r.held.length).length;
-        if(count||active){
+        if(count){
             panel.hidden=false;
             const label=active?'Undo expansion':'Expand '+count+' Word '+(count===1?'range':'ranges');
             const action=make('button',label);action.type='button';action.id='mesc-word-range-toggle';
@@ -1274,6 +1650,176 @@
             host.append(detail);
         }
     }
+    function paintLapReferenceReview(view,host){
+        if(!['all','lap'].includes(view.family))return;
+        const groups=discovery.lapCandidates.filter(g=>g.headerDns.length>1&&CapsFamily.lapReferenceKey(g));
+        if(!groups.length)return;
+        const selected=selections.get('lap')??initial('lap'), word=source;
+        const refresh=()=>{invalidateBatch();results.clear();outputs.clear();
+            if(mescFamily==='all')el('mesc-first-batch-run').click();else renderMescFirst();};
+        for(const g of groups){
+            const panel=make('section');panel.dataset.lapReferenceReview='';panel.className='family-review';
+            const current=selected.lapInputs?.[g.key], yes=CapsFamily.lapReferenceChoice(g,current,word);
+            panel.append(make('strong',yes?'Confirmed flange DN '+current.dn:'Lap joint flange DN needs confirmation'),
+                make('p',g.mesc+' · '+g.uses.length+' Word uses · connection DN '+g.headerDns.join(' / ')+' (not flange DN)'));
+            const review=make('button',yes?'Change flange DN review':'Review flange DN');review.type='button';panel.append(review);
+            review.onclick=()=>{
+                if(source!==word||mescView!==view)return;
+                const dialog=make('dialog');dialog.dataset.lapReferenceDialog='';dialog.setAttribute('aria-label','Review lap joint flange DN');
+                dialog.append(make('h3','Confirm actual flange DN'),make('p','Only confirm one catalogue item when the independent reference establishes the same actual flange DN for every listed use. Otherwise leave held. Connection headings are not flange DN evidence.'));
+                const table=make('table'), header=make('tr'), head=make('thead'),body=make('tbody');
+                for(const col of ['Category','Connection DN (clue only)','Word occurrence','Qty']){
+                    const th=make('th',col);th.scope='col';header.append(th);
+                }head.append(header);table.append(head,body);
+                for(const u of g.uses){const row=make('tr'), at=make('td','Table '+u.table+' / row '+u.row+' / col '+u.column+' ');
+                    wordLink(at,u.descriptionFact,'Open Word item');wordLink(at,u.headingFact,'Open heading');
+                    row.append(make('td','Lap Joint Flanges'),make('td',u.headerDn+' · '+u.heading),at,make('td',u.quantity));body.append(row);}
+                const scroll=make('div');scroll.className='family-scroll';scroll.append(table);dialog.append(scroll);
+                const dn=make('select'),item=make('select'),reference=make('input'),status=make('p');
+                const field=(label,input)=>{const wrap=make('label',label+' ');wrap.append(input);dialog.append(wrap);};
+                const option=(select,value,label)=>{const o=make('option',label);o.value=value;select.append(o);};
+                option(dn,'','Select actual flange DN');for(const d of Object.keys(CapsFamily.npsByDn))option(dn,d,'DN '+d);
+                option(item,'','Select Word item');option(item,g.mesc,g.definition.short+' | '+g.definition.mat+' | '+g.mesc);
+                reference.maxLength=240;status.setAttribute('role','status');
+                if(yes){dn.value=current.dn;item.value=g.mesc;reference.value=current.reference;}
+                field('Actual flange DN',dn);field('Selectable Word item',item);field('Independent source reference',reference);
+                const def=make('p');wordLink(def,g.definition.materialFact,'Open Word definition');dialog.append(def,status);
+                const save=make('button','Confirm one catalogue item for all listed uses'),cancel=make('button','Cancel');
+                save.type=cancel.type='button';cancel.onclick=()=>dialog.close();
+                save.onclick=()=>{if(source!==word||mescView!==view){dialog.close();return;}
+                    const choice={mode:'input',dn:dn.value,reference:reference.value.trim(),catalogueKey:CapsFamily.lapReferenceKey(g),wordSha:word.revision,htmlSha:word.htmlSha256};
+                    if(item.value!==g.mesc||!CapsFamily.lapReferenceChoice(g,choice,word)){status.textContent='Select actual DN and Word item, and enter the independent source reference.';return;}
+                    (selected.lapInputs??={})[g.key]=choice;selections.set('lap',selected);dialog.close();refresh();
+                };
+                const footer=make('footer');footer.append(save,cancel);dialog.append(footer);dialog.addEventListener('close',()=>dialog.remove());document.body.append(dialog);CapsModalLayer.open(dialog);
+            };
+            if(yes){const off=make('button','Clear flange DN confirmation');off.type='button';off.onclick=()=>{
+                if(source!==word||mescView!==view)return;delete selected.lapInputs[g.key];if(!Object.keys(selected.lapInputs).length)delete selected.lapInputs;selections.set('lap',selected);refresh();};panel.append(off);}
+            host.append(panel);
+        }
+    }
+    function paintMescReviewQueue(view,host){
+        if(view.family!=='all')return;
+        const q=CapsFamily.mescReviewQueue(view.result), panel=make('section');
+        panel.className='family-review';panel.dataset.mescReviewQueue='';panel.setAttribute('aria-label','Final review queue');
+        const {held,incomplete,excluded}=q;
+        panel.append(make('h3','Final review queue'),
+            make('p',held+' held · '+incomplete+' incomplete (downloadable) · '+excluded+' outside scope · '+q.notes.length+' source warning'+(q.notes.length===1?'':'s')));
+        panel.append(make('p','Review by reason. Open a review to inspect the exact source and make a separate decision. No selection is applied by opening it. Partial CSV remains available.'));
+        const go=(family)=>{mescFamily=family;mescQuery.value='';renderMescFirst();};
+        const focus=(target)=>{if(!target)return false;if(target.tagName==='DETAILS')target.open=true;
+            target.scrollIntoView({block:'start'});(target.matches('button,input,select,summary')?target:target.querySelector('summary,button,input,select'))?.focus({preventScroll:true});return true;};
+        const open=(g)=>{
+            if(view!==mescView||view.source!==source)return;
+            switch(g.action){
+            case 'valve':el('mesc-valve-id-review').click();break;
+            case 'definition':host.querySelector('[data-open-definition-dialog]')?.click();break;
+            case 'nominal':el('mesc-variant-master').querySelector('[data-nominal-mapping-review] [data-open-conflict-dialog]')?.click();break;
+            case 'range':focus(el('mesc-first-range'));break;
+            case 'thermowell':host.querySelector('[data-thermowell-generic-review] button')?.click();break;
+            case 'instrument':{
+                el('mesc-bolt-special-tools').open=true;
+                const master=el('mesc-instrument-master').querySelector(':scope > details');if(master)master.open=true;
+                const draft=el('mesc-instrument-master').querySelector('[data-word-master-draft=instrument]');
+                if(draft){draft.open=true;focus(draft);}else focus(master);break;
+            }
+            case 'lap':{
+                const nodes=host.querySelectorAll('[data-lap-reference-review]');
+                if(nodes.length===1)nodes[0].querySelector('button')?.click();
+                else if(nodes.length)focus(nodes[0]);else go('lap');break;
+            }
+            case 'dynamic':focus(host.querySelector('[data-dynamic-component-review]:not([data-thermowell-generic-review])'));break;
+            default:if(g.action.startsWith('family:'))go(g.action.slice(7));
+            }
+        };
+        const names={valve:'Open valve review',definition:'Review technical conflicts',nominal:'Open nominal authority review',range:'Open range setting',
+            thermowell:'Open thermowell review',instrument:'Open instrument bolt review',lap:'Open flange DN review',dynamic:'Open component rule review'};
+        const hints={valve:'Confirm exact literal identifiers.',definition:'Choose the exact item for each Category / DN.',nominal:'Reconcile saved Y with current DB for all matching physical uses.',range:'Opt in to Word-listed DN expansion.',
+            thermowell:'Confirm exact generic Word codes.',instrument:'Inspect DB dimensions and confirm exact prefilled records.',
+            lap:'Independent flange DN evidence required.',dynamic:'Confirm the new structural policy.'};
+        if(q.groups.length){
+            const table=make('table'),head=make('thead'),hr=make('tr'),body=make('tbody'),scroll=make('div');
+            for(const name of ['Review group','Rows','Action']){const th=make('th',name);th.scope='col';hr.append(th);}head.append(hr);table.append(head,body);
+            for(const g of q.groups){
+                const tr=make('tr');tr.dataset.reviewGroup=g.key;const title=make('td'), count=make('td',String(g.rows.length)), action=make('td');
+                count.dataset.reviewCount='';title.append(make('strong',g.label));
+                const details=make('details'),list=make('ul');details.append(make('summary','Show '+g.rows.length+' source rows'),list);
+                for(const row of g.rows){
+                    const size=row.runRange&&!row.expandedRun?'DN '+row.runRange.join('–'):
+                        row.at.dn!=null?'DN '+row.at.dn:row.requestedDn?'Connection DN '+row.requestedDn+' (clue)':'DN unresolved';
+                    const line=make('li',row.wordCode+' · '+size+(row.at.branchDn!=null?' × '+row.at.branchDn:'')+
+                        (row.lengthMm!=null?' · '+row.lengthMm+' mm':'')+' · Table '+row.at.table+' / row '+row.at.row+' / col '+row.at.column+' · '+row.reason+' ');
+                    wordLink(line,row.evidence.mesc,'Open Word source');list.append(line);
+                }
+                title.append(details);const b=make('button',names[g.action]??'Open family review');b.type='button';b.onclick=()=>open(g);
+                action.append(b,make('small',hints[g.action]??'Inspect source and unresolved fields.'));tr.append(title,count,action);body.append(tr);
+            }
+            scroll.className='family-scroll';scroll.append(table);panel.append(scroll);
+        }else panel.append(make('p','No held or incomplete rows. Source warnings and out-of-scope items remain separate.'));
+        if(q.notes.length){
+            const warnings=make('details'),list=make('ul');warnings.dataset.reviewWarnings='';warnings.append(make('summary',q.notes.length+' source warning'+(q.notes.length===1?'':'s')+' (not row approvals)'),list);
+            for(const {family,note} of q.notes)list.append(make('li',CapsFamily.families[family].title+' · '+note));panel.append(warnings);
+        }
+        const discrepancies=view.result.sourceDiscrepancies??[];
+        if(discrepancies.length){
+            const records=discrepancies.map(issue=>{
+                const bolt=issue.kind==='bolt-dimension-conflict';
+                const uses=[...issue.uses,...(issue.catalogue??[])],groups=new Map();
+                for(const u of uses){
+                    // Group by the *actual conflicting field*, not identical
+                    // physical occurrences. Neutral roles are retained in the
+                    // source warning list but aren't competing category values.
+                    if(!bolt&&!u.role)continue;
+                    const key=bolt?JSON.stringify([u.diameter,u.lengthMm]):u.role;
+                    const g=groups.get(key)??[];g.push(u);groups.set(key,g);
+                }
+                const candidates=[...groups.values()].map(group=>{
+                    const u=group[0],sources=group.map(x=>({detail:'Table '+x.at.table+' row '+x.at.row+' col '+x.at.column+' · '+(bolt?x.title:x.description),
+                        evidence:bolt?x.dimensionSources?.[4]:x.descriptionSource}));
+                    return {id:u.code.id,value:bolt?u.diameter+' in × '+u.lengthMm+' mm':u.description+' ('+u.role+')',
+                        detail:sources.length===1?sources[0].detail:sources.length+' occurrences of '+(bolt?'this dimension pair':u.role),
+                        evidence:sources[0].evidence,sources};
+                });
+                return {category:bolt?'Bolt dimensions':'Assembly / catalogue category',size:bolt?[...new Set(uses.map(x=>'DN '+x.dn))].join(' / '):'Source roles',
+                    occurrence:issue.mesc,location:issue.message,selectable:false,holdReason:'Source correction required (warning only)',candidates};
+            });
+            CapsConflictReview.mount({host,records,current:()=>view===mescView&&source===view.source,linkEvidence:wordLink,
+                title:'Source data conflict review',candidateHeading:'Conflicting source values',summaryLabel:'source data conflicts',
+                openerLabel:'Review source data conflicts',panelAttribute:'sourceConflictReview'});
+        }
+
+        if(discrepancies.length){
+            const extra=make('details'),list=make('div');extra.dataset.sourceDiscrepancies='';
+            extra.append(make('summary','Source discrepancy evidence · '+discrepancies.length+' (includes conversion warnings; not additional held rows)'),list);
+            for(const issue of discrepancies){
+                const block=make('section');block.append(make('h4',issue.mesc+' · '+(issue.kind==='bolt-dimension-conflict'?'Conflicting bolt dimensions':'Assembly / catalogue category mismatch')),
+                    make('p',issue.message));
+                for(const row of [...issue.uses,...(issue.catalogue??[])]){
+                    const catalogue=issue.catalogue?.includes(row), differing=issue.differing?.includes(row);
+                    const desc=issue.kind==='bolt-dimension-conflict'?row.title+' · DN '+row.dn+' · '+row.quantity+' × '+row.diameter+' in × '+row.lengthMm+' mm':
+                        row.description+(row.role?' ('+row.role+')':'')+(row.quantity?' · Qty '+row.quantity:'');
+                    const line=make('p',(catalogue?'Catalogue':differing?'Conflicting BOM use':'Word use')+' · T'+row.at.table+' R'+row.at.row+' C'+row.at.column+' · '+desc+' ');
+                    wordLink(line,row.code,'Open Word MESC');if(row.stem)wordLink(line,row.stem,'Open identifier stem');
+                    if(row.descriptionSource)wordLink(line,row.descriptionSource,'Open description');
+                    if(row.dimensionSources)wordLink(line,row.dimensionSources[4],'Open bolt length');
+                    if(row.titleSource)wordLink(line,row.titleSource,'Open assembly title');
+                    block.append(line);
+                }
+                list.append(block);
+            }
+            panel.append(extra);
+        }
+        host.append(panel);
+    }
+    // Adapt the unique #71 source-list improvement on the current UI.
+    // Catalogue consolidation never removes a physical Word occurrence.
+    function mescWordUses(row){
+        if(row.instrumentUses?.length)return row.instrumentUses.map(u=>({
+            at:{...row.at,table:u.table,row:u.row,column:u.column??row.at.column},
+            mesc:u.codeFact,heading:u.heading
+        }));
+        return row.lapUses??[{at:row.at,mesc:row.evidence.mesc}];
+    }
     function paintMescFirst(){
         const status=el('mesc-first-status'), host=el('mesc-first-results'), csv=el('mesc-first-export'), audit=el('mesc-first-audit');
         const more=el('mesc-first-more'), view=mescView;
@@ -1294,8 +1840,12 @@
             status.textContent=source&&mescFamily==='all'?'Review all families to check the current selections together.':
                 'Load and convert Word in Step 1 to read its MESC tables.';return;
         }
+        paintMescReviewQueue(view,host);
         renderMescBenchmark(host,view);
-        if(view.family==='all'){paintMescBatch(view,host,status,more);return;}
+        paintDynamicComponentReview(view,host);
+        paintThermowellGenericReview(view,host);
+        paintLapReferenceReview(view,host);
+        if(view.family==='all'){paintDefinitionReview(view,host);paintMescBatch(view,host,status,more);return;}
         const {result,family}=view;
         if(!result.supported){status.textContent='This family needs a different MESC table layout. Use the existing family converter for now.';return;}
         const held=result.rows.length-result.accepted.length, incomplete=result.rows.filter(r=>r.status==='incomplete').length;
@@ -1304,13 +1854,13 @@
         const query=mescQuery.value.trim().toLowerCase(),shown=result.rows.filter(r=>!query||
             r.wordCode.toLowerCase().includes(query)||String(r.at.dn)===query||r.description.toLowerCase().includes(query));
         const expanded=result.rows.some(r=>r.expandedRun);
-        const grouped=result.rows.some(r=>r.lapUses);
-        const physicalCount=expanded?new Set(result.rows.map(r=>JSON.stringify([r.at.table,r.at.row,r.at.column]))).size:
-            result.rows.reduce((n,r)=>n+(r.lapUses?.length??1),0);
+        const grouped=result.rows.some(r=>r.lapUses||r.instrumentUses?.length>1);
+        const physicalCount=new Set(result.rows.flatMap(r=>mescWordUses(r).map(({at})=>JSON.stringify([at.section??null,at.table,at.row,at.column])))).size;
         status.replaceChildren(make('strong',(result.accepted.length-incomplete)+' ready'+(incomplete?' · '+incomplete+' incomplete (downloadable)':'')+' · '+held+' held'),
             ' · '+physicalCount+' populated MESC cells'+(expanded?' · '+result.rows.length+' run/branch rows':grouped?' · '+result.rows.length+' catalogue rows':'')+
             '.'+(result.notes.length?' '+result.notes.length+' source-scope issues.':'')+
-            ' Showing '+Math.min(mescLimit,shown.length)+' of '+shown.length+'. Search only filters the preview.');
+            ' Showing '+Math.min(mescLimit,shown.length)+' of '+shown.length+'. Search filters this source list only.');
+        paintDefinitionReview(view,host);
         if(reducing)paintWordRangeAction(view,host);
         if(result.notes.length){
             const notices=make('details'),list=make('ul');notices.append(make('summary','Source-scope issues'),list);
@@ -1326,11 +1876,13 @@
             }
             const head=make('thead');head.append(headers);table.append(head,body);
             for(const r of shown.slice(0,mescLimit)){
-                const tr=make('tr'), src=make('td','Table '+r.at.table+' / row '+r.at.row+' / col '+r.at.column+' ');
-                wordLink(src,r.evidence.mesc,'Open source');
-                if(r.lapUses)for(const u of r.lapUses.slice(1)){
-                    const extra=make('div','Table '+u.at.table+' / row '+u.at.row+' / col '+u.at.column+' ');
-                    wordLink(extra,u.mesc,'Open additional assembly use');src.append(extra);
+                const tr=make('tr'),src=make('td'),uses=mescWordUses(r),linkedInstrument=r.instrumentUses?.length>1;
+                if(linkedInstrument)src.append(make('strong',uses.length+' Word uses'+(r.status==='ready'?' → 1 CAPS row':'')));
+                for(const [i,u] of uses.entries()){
+                    const where=make('div','Table '+u.at.table+' / row '+u.at.row+' / col '+u.at.column+' ');
+                    if(linkedInstrument)where.prepend(make('div',u.heading));
+                    wordLink(where,u.mesc,linkedInstrument?'Open source: '+u.heading:i?'Open additional assembly use':'Open source');
+                    src.append(where);
                 }
                 tr.append(make('td',r.wordCode),make('td',r.runRange&&!r.expandedRun?r.runRange.join('–'):r.at.dn??(r.requestedDn?r.requestedDn+' (unconfirmed)':'—')),make('td',r.nps??'—'),
                     ...(reducing?[make('td',r.at.branchDn??'—'),make('td',r.branchNps??'—')]:bolt?
@@ -1406,7 +1958,7 @@
         }
         prev.onclick=()=>{offset-=size;paint();};
         next.onclick=()=>{offset+=size;paint();};
-        paint();exportDialog.showModal();
+        paint();CapsModalLayer.open(exportDialog);
     }
     function setMescDownloads(view,partial,held,status){
         const {result,family}=view,all=family==='all';
@@ -1441,7 +1993,8 @@
         audit.textContent=all?'Download consolidated MESC-first audit':'Download MESC-first audit';
         audit.onclick=()=>{
             if(!current())return;
-            const evidence=all?{totals:result.totals,families:result.entries,conflicts:result.conflicts,csvRecords:result.exports}:
+            const evidence=all?{totals:result.totals,families:result.entries,conflicts:result.conflicts,csvRecords:result.exports,
+                ...(result.sourceDiscrepancies?.length?{sourceDiscrepancies:result.sourceDiscrepancies}:{})}:
                 {rows:result.rows,notes:result.notes};
             download(stem+'-audit.json',JSON.stringify({schema:all?'caps-mesc-first-batch/v1':'caps-mesc-first/v1',
                 family,wordSha:source.revision,htmlSha:source.htmlSha256,inputs:view.inputs,...evidence,
@@ -1461,11 +2014,43 @@
     for(const b of root.querySelectorAll('[data-family-page]'))b.onclick=()=>openPage(b.dataset.familyPage);
     for(const b of root.querySelectorAll('[data-caps-family]'))b.onclick=()=>{activeFamily=b.dataset.capsFamily;renderEditor();el('family-heading').focus();};
     openPage('source');
+    let structurePreview=null,structureNonce=0;
+    function showStructure(result,error=null){
+        structurePreview=result??null;
+        const msg=el('caps-structure-summary'),host=el('caps-structure-breakdown');host.replaceChildren();
+        el('caps-structure-download').disabled=!result;
+        if(!result){msg.textContent=error||'Convert a DOCX or load its preserved HTML.';return;}
+        const body=result.physical.filter(t=>t.part==='word/document.xml'),nested=body.filter(t=>t.parentId).length;
+        msg.textContent=(result.provenanceMode==='audited-docx'?'Audited DOCX':'HTML-only (not a qualified Word source)')+' · '+body.length+' document tables ('+nested+' nested) · '+result.occurrences.length+' direct component/bolt occurrences · '+result.assemblyUses.length+' assembly uses · '+result.warnings.length+' structural warnings. Original HTML unchanged.';
+        const counts=new Map();for(const o of result.occurrences)counts.set(o.kind,(counts.get(o.kind)??0)+1);
+        const list=make('ul');for(const [kind,count] of counts)list.append(make('li',kind+': '+count));
+        for(const w of result.warnings)list.append(make('li','Warning: table '+w.table+' — '+w.reason));host.append(list);
+        const grouped=result.blocks.filter(b=>b.kind==='material-definitions').flatMap(b=>b.definitions.filter(r=>r.continuationCellIds.length).map(r=>({b,r})));
+        if(grouped.length){
+            const detail=make('details');detail.append(make('summary','Logical records with continuation rows ('+grouped.length+')'));
+            const table=make('table'),head=make('thead'),hr=make('tr'),body=make('tbody');
+            for(const label of ['Primary key / source','Column B','Column C','Column D']){const th=make('th',label);th.scope='col';hr.append(th);}
+            head.append(hr);table.append(head,body);
+            for(const {b,r} of grouped.slice(0,100)){
+                const tr=make('tr');tr.append(make('td',r.code+' · table '+b.table+' / row '+r.row));
+                for(const col of r.columns.slice(1)){const td=make('td');for(const frag of col.fragments){const line=make('div',frag.raw);if(frag.kind==='continuation')line.append(make('small',' [continuation row '+frag.row+']'));td.append(line);}tr.append(td);}
+                body.append(tr);
+            }
+            detail.append(table);if(grouped.length>100)detail.append(make('p','Additional logical records are in the downloaded structure report.'));host.append(detail);
+        }
+    }
+    el('caps-structure-input').onchange=async()=>{
+        const file=el('caps-structure-input').files[0],token=++structureNonce;if(!file)return;
+        try{if(file.size>32*1024*1024)throw Error('HTML exceeds 32 MiB.');const result=CapsHtmlResolver.fromHtml(await file.text());
+            if(token===structureNonce)showStructure(result);
+        }catch(error){if(token===structureNonce)showStructure(null,error.message);}
+    };
+    el('caps-structure-download').onclick=()=>{if(structurePreview)download('caps-html-structure.json',JSON.stringify(structurePreview,null,2),'application/json');};
     el('family-open').onclick=()=>el('fileInput').click();
     el('family-next').onclick=()=>{openPage('mesc');el('mesc-first-precision').focus();};
     function clearSource(){
-        ++conversionNonce;++referenceNonce;sourceStages.clear();
-        mescRange.checked=false;
+        ++conversionNonce;++referenceNonce;++structureNonce;showStructure(null);el('caps-structure-input').value='';sourceStages.clear();
+        mescRange.checked=DEFAULT_RUN_RANGE_EXPANSION;
         source=currentRun=discovery=reference=null;pipelineAdmissionError=null;classInchesPlaces=null;classBoltLengths={};policy=CapsFamily.exportPolicy();selections=new Map();results=new Map();outputs=new Map();
         el('family-reference').value='';el('family-reference-status').textContent='';el('family-reference-class').replaceChildren();
         el('family-next').disabled=true;invalidateBatch();renderEditor();renderVerify();
@@ -1494,6 +2079,7 @@
             if(token!==conversionNonce||run!==WordPreservationUI.get())return;
             if(currentRun!==run||!source){
                 source=next;discovery=CapsFamily.discover(source);currentRun=run;pipelineAdmissionError=null;
+                ++structureNonce;showStructure(source.structure,source.structureError);
                 invalidateBatch();renderVerify();
             }
             el('family-next').disabled=false;
@@ -1512,7 +2098,7 @@
         return {matrixIds,
             contextIds,
             scheduleId:hasSchedule(family)&&schedulesFor(family).length===1?schedulesFor(family)[0].id:'',
-            expandRanges:false,...(CapsFamily.isBoltFamily(family)?{boltCodes:{},studboltCode:compact?.definitions.length===1?compact.definitions[0].code:'',
+            expandRanges:family==='reducing'&&DEFAULT_RUN_RANGE_EXPANSION,...(CapsFamily.isBoltFamily(family)?{boltCodes:{},studboltCode:compact?.definitions.length===1?compact.definitions[0].code:'',
                 boltLengths:classBoltLengths,...(compact?.variants.length?{compactBolt:{codes:{},lengths:{},labels:{},evidence:{},touched:{},consolidate:false}}:{})}:{})};
     }
     function renderExportPolicy(){
@@ -2103,6 +2689,16 @@
                 }
                 held.append(list);review.append(held);
             }
+            const overlapRows=result.issues.filter(x=>x.definitionReviewKey).map(x=>({...x,family,
+                at:{table:x.table,row:x.row,column:x.column,dn:x.dn,branchDn:x.branchDn,section:x.section},
+                component:x.definitionCandidates?.[0]?.component,lengthMm:x.stemLengthMm,wordCode:x.mesc??x.source?.raw,
+                evidence:{mesc:x.source}}));
+            const reviewedRows=result.accepted.filter(r=>r.derived?.definitionReview).map(r=>({family,definitionReview:r.derived.definitionReview}));
+            paintDefinitionChooser([...overlapRows,...reviewedRows],review,()=>results.get(family)===result,choices=>{
+                const decisions={...(selected.definitionReviews??{})};
+                for(const x of choices)decisions[x.key]={candidateId:x.candidateId,reference:x.reference,decisionMode:x.decisionMode};
+                selected.definitionReviews=decisions;invalidate();runReview();
+            },()=>{delete selected.definitionReviews;invalidate();runReview();});
             const visibleIssues=result.issues.filter(x=>family!=='valves'||x.code!=='valve-alphanumeric-identifier');
             const mappingIssues=visibleIssues.filter(x=>x.scope!=='class');
             if(mappingIssues.length||visibleIssues.some(x=>x.scope==='class'&&x.code!=='class-inch-precision'&&x.code!=='class-corrosion')){
@@ -2156,7 +2752,7 @@
                     wordLink(def,material?.sources[0],'Open Word body material');
                     evidence.append(id,def);
                     for(const trim of material?.supporting??[]){
-                        const note=make('p',trim.value+' | Audit only; no CAPS field. ');
+                        const note=make('p',trim.value+(trim.includedInOutput?' | Included in column AC. ':' | Audit only; not exported. '));
                         wordLink(note,trim.source,'Open Word trim');evidence.append(note);
                     }
                     locator.append(evidence);
@@ -2371,8 +2967,9 @@
             if(g.sourceDn){box.append(make('p','Flange DN '+g.sourceDn+' explicitly stated in Word.'));parent.append(box);continue;}
             const label=make('label','Size 1 (DN) '), input=make('input'), ref=make('input'), refLabel=make('label','Source reference for a different or missing DN ');
             const choice=selected.lapInputs?.[g.key], catalogueKey=CapsFamily.lapCatalogueKey(g);
+            const referenceKey=CapsFamily.lapReferenceKey(g);
             const grouped=make('input'), groupedLabel=make('label');
-            grouped.type='checkbox';grouped.checked=!!catalogueKey&&choice?.catalogueKey===catalogueKey;
+            grouped.type='checkbox';grouped.checked=!!catalogueKey&&choice?.catalogueKey===catalogueKey||!!referenceKey&&CapsFamily.lapReferenceChoice(g,choice,source);
             groupedLabel.append(grouped,document.createTextNode(' Use one MESC-first catalogue row; keep all Word assembly references'));
             input.inputMode='numeric';input.maxLength=5;input.value=choice?.dn??g.suggestedDn??'';
             ref.value=choice?.reference??'';ref.maxLength=240;
@@ -2394,12 +2991,13 @@
                 }
                 const header=g.suggestedDn===value&&!g.ownedDns.length&&g.headerDns.length===1;
                 if(!header&&!reference){footer.textContent='Enter a source reference for this DN.';ref.focus();return;}
+                if(!header&&g.uses.length>1&&(!referenceKey||!grouped.checked)){footer.textContent='Confirm one actual flange DN applies to all listed uses, with independent reference.';return;}
                 (selected.lapInputs??={})[g.key]={dn:value,mode:header?'header':'input',reference:header?'':reference,
-                    ...(header&&catalogueKey&&grouped.checked?{catalogueKey}:{})};
+                    ...(header&&catalogueKey&&grouped.checked?{catalogueKey}:!header&&referenceKey&&grouped.checked?{catalogueKey:referenceKey,wordSha:source.revision,htmlSha:source.htmlSha256}:{})};
                 update();changed();
             };
             footer.setAttribute('role','status');update();box.append(label,refLabel);
-            if(catalogueKey)box.append(groupedLabel);
+            if(catalogueKey||referenceKey)box.append(groupedLabel);
             box.append(confirm,footer);parent.append(box);
         }
         parent.append(preview,status);result();
@@ -2447,10 +3045,10 @@
             title.id='caps-bolt-choice-title';title.tabIndex=-1;dlg.setAttribute('aria-labelledby',title.id);
             const owner=make('input'),checks=make('div'),notice=make('p');
             notice.setAttribute('role','status');owner.type='file';owner.accept='.csv,text/csv';
-            owner.setAttribute('aria-label','Owner nominal length CSV');
+            owner.setAttribute('aria-label','DB nominal length CSV');
             const close=make('button','Cancel'),apply=make('button','Apply choices to this Word file');
             close.type=apply.type='button';close.onclick=()=>dlg.close();
-            let pairs=nominalPairReference?.values??{},ownerName=nominalPairReference?.label??'owner CSV';
+            let pairs=nominalPairReference?.values??{},ownerName=nominalPairReference?.label??'DB CSV';
             let ownerEpoch=0, controls=[], codeInput={}, pendingOwner=false;
             const labels={flange:'Flange joint CAPS code',spacer:'Blind/spacer CAPS code'};
             const sizeCount=new Map();
@@ -2462,7 +3060,7 @@
             }
             function draw(){
                 const priorCodes=Object.fromEntries(Object.entries(codeInput).map(([g,el])=>[g,el.value]));
-                const priorChoices=new Map(controls.map(c=>[c.mm,{type:c.select.value,manual:c.manual.value}]));
+                const priorChoices=new Map(controls.map(c=>[c.mm,{type:c.select.value,manual:c.manual.value,explicit:c.explicit}]));
                 checks.replaceChildren();controls=[];codeInput={};
                 const section=make('fieldset');section.append(make('legend','Variant codes (column H)'));
                 for(const group of ['flange','spacer']){
@@ -2470,29 +3068,40 @@
                     field(section,labels[group],el);
                 }
                 checks.append(section);
-                const useAgreed=make('button','Select available owner values');
+                const useAgreed=make('button','Select available DB values');
                 useAgreed.type='button';
-                useAgreed.onclick=()=>{for(const c of controls)if(c.ownerOption&&c.select.value==='hold')c.select.value=c.ownerOption;};
+                useAgreed.onclick=()=>{for(const c of controls)if(c.ownerOption&&c.select.value==='hold'){c.select.value=c.ownerOption;c.explicit=true;}};
                 checks.append(make('h4','Nominal inch lengths (column Y)'),useAgreed);
                 for(const [mm,count] of [...sizeCount].sort((a,b)=>a[0]-b[0])){
-                    const sel=make('select');
-                    const opts=new Map(), manual=make('input');
-                    manual.setAttribute('aria-label','Custom inches for '+mm+' mm');manual.maxLength=12;manual.hidden=true;
-                    opt(sel,'hold','Leave unresolved');
-                    const existing=profile.lengths[mm];
-                    if(existing){opt(sel,'existing','Keep existing: '+existing+' in');opts.set('existing',{value:existing,reference:profile.evidence?.[evidenceKey('lengths',mm)]?.reference??'Existing Word-file profile'});}
-                    const ownerValue=pairs[mm];
-                    if(ownerValue){opt(sel,'owner','Owner table: '+ownerValue+' in');opts.set('owner',{value:ownerValue,reference:'Owner nominal length CSV: '+ownerName});}
+                    const opts=new Map(), manual=make('input');manual.setAttribute('aria-label','Custom inches for '+mm+' mm');manual.maxLength=12;manual.hidden=true;
+                    const existing=profile.lengths[mm],ownerValue=pairs[mm];
+                    if(existing)opts.set('existing',{value:existing,reference:profile.evidence?.[evidenceKey('lengths',mm)]?.reference??'Existing Word-file profile'});
+                    if(ownerValue)opts.set('owner',{value:ownerValue,reference:'DB nominal length CSV: '+ownerName});
+                    const conflict=existing&&ownerValue&&CapsFamily.boltInch(existing)!==CapsFamily.boltInch(ownerValue);
+                    const review=conflict?CapsConflictReview.control([...opts.entries()].map(([id,v])=>({
+                        id,value:v.value+' in',detail:v.reference,optionLabel:(id==='existing'?'Existing profile: ':'DB table: ')+v.value+' in'
+                    })),{label:'Select nominal length for '+mm+' mm',emptyLabel:'Leave unresolved'}):null;
+                    const sel=review?.select??make('select');
+                    if(review)sel.options[0].value='hold';
+                    else{
+                        opt(sel,'hold','Leave unresolved');
+                        if(existing)opt(sel,'existing','Keep existing: '+existing+' in');
+                        if(ownerValue)opt(sel,'owner','DB table: '+ownerValue+' in');
+                    }
                     opt(sel,'manual','Enter a value…');
-                    const prior=priorChoices.get(mm);sel.value=prior&&([...sel.options].some(o=>o.value===prior.type))?prior.type:existing?'existing':'hold';
-                    if(prior?.type==='manual'){manual.value=prior.manual;manual.hidden=false;}
-                    sel.onchange=()=>{manual.hidden=sel.value!=='manual';};
-                    const row=make('div');field(row,mm+' mm ('+count+' uses)',sel);
+                    const prior=priorChoices.get(mm),validPrior=prior&&([...sel.options].some(o=>o.value===prior.type));
+                    sel.value=validPrior&&(!conflict||prior.explicit)?prior.type:conflict?'hold':existing?'existing':'hold';
+                    if(sel.value==='manual'){manual.value=prior?.manual??'';manual.hidden=false;}
+                    const control={mm,select:sel,opts,manual,ownerOption:ownerValue?'owner':null,explicit:!!prior?.explicit};
+                    sel.onchange=()=>{control.explicit=true;manual.hidden=sel.value!=='manual';};
+                    const row=make('div');
+                    if(review){row.append(make('strong',mm+' mm ('+count+' uses) — Conflicting nominal lengths'),review.alternatives);field(row,'Select value',sel);}
+                    else field(row,mm+' mm ('+count+' uses)',sel);
                     row.append(manual);
-                    checks.append(row);controls.push({mm,select:sel,opts,manual,ownerOption:ownerValue?'owner':null});
+                    checks.append(row);controls.push(control);
                 }
             }
-            field(dlg.appendChild(make('div')),'Owner nominal length CSV',owner);
+            field(dlg.appendChild(make('div')),'DB nominal length CSV',owner);
             dlg.prepend(title,make('p','Word '+id.classId+' Rev '+id.classRevision+'. Keep the original short name, grade, metric dimensions and separate assembly labels. Nothing changes until Apply.'));
             const footer=make('footer');footer.style.cssText='position:sticky;bottom:-1rem;background:Canvas;color:CanvasText;padding:.35rem 0;border-top:1px solid GrayText';
             footer.append(notice,close,document.createTextNode(' '),apply);
@@ -2503,7 +3112,7 @@
                 try{if(f.size>1500000)throw Error('Choose a CSV below 1.5 MB.');
                     const next=CapsFamily.parseNominalReferencePairs(await f.text());
                     if(token!==ownerEpoch||!dlg.open)return;
-                    pairs=next;ownerName=f.name;notice.textContent='Owner table loaded for review.';draw();
+                    pairs=next;ownerName=f.name;notice.textContent='DB table loaded for review.';draw();
                 }catch(err){if(token===ownerEpoch&&dlg.open)notice.textContent=err.message;}
                 finally{if(token===ownerEpoch&&dlg.open){pendingOwner=false;apply.disabled=false;}}
             };
@@ -2537,7 +3146,7 @@
                 if(openReview.dataset.returnToMesc==='true'){openPage('mesc');el('mesc-bolt-review').focus();}
                 else if(openReview.isConnected)openReview.focus();
             },{once:true});
-            document.body.append(dlg);draw();dlg.showModal();title.focus({preventScroll:true});
+            document.body.append(dlg);draw();CapsModalLayer.open(dlg,{initialFocus:title});
         };
         const missing=[...new Set(physical.variants.filter(v=>v.missingLength).map(v=>v.mm))].sort((a,b)=>a-b);
         const lengths=make('details');lengths.dataset.resolve='bolt-lengths';lengths.append(make('summary','Nominal inch lengths · '+missing.length+' profile fields'));
@@ -2878,7 +3487,7 @@
         const receipt=currentRun?.report;
         if(!receipt)return;
         const original=source?.ledger.get(fact.id)??fact;
-        const openAudit=()=>{openPage('source');WordPreservationUI.focusOccurrence(original);};
+        const openAudit=()=>{node.closest('dialog[data-definition-dialog]')?.close();openPage('source');WordPreservationUI.focusOccurrence(original);};
         const b=make('button',label);b.type='button';b.onclick=()=>{
             if(label==='Open Word source audit')openAudit();
             else WordPreservationUI.previewOccurrence(original,openAudit);
@@ -2943,8 +3552,12 @@
             return ()=>{};
         }
         const data=result.thermowellReview;
-        card.append(make('p',data.length+' variants | '+data.filter(x=>!x.short&&!x.input).length+
+        card.append(make('p',data.length+' variants | '+data.filter(x=>!x.short&&!x.input&&!x.automaticGeneric).length+
             ' need review. Workbook comparison never fills a short code.'));
+        if(data.some(x=>x.genericProposal&&!x.automaticGeneric&&!x.input)){
+            const review=make('button','Review exact generic Word codes in MESC-first');review.type='button';
+            review.onclick=()=>{mescFamily='thermowell';openPage('mesc');};card.append(review);
+        }
         const workbook=make('button','Workbook comparison settings');workbook.type='button';
         workbook.onclick=()=>{openPage('verify');el(reference?'family-reference-class':'family-reference').focus();};
         card.append(make('p','For a workbook with a different class ID, choose that class in Audit before comparing.'),workbook);
@@ -2954,10 +3567,11 @@
             const group=make('fieldset');group.className='family-instrument-bolt';
             group.append(make('legend',x.length+' mm | DN '+x.at.dn+' | MESC '+x.mesc),
                 make('p',x.short?'Word short code: '+x.short:x.input?'Approved input: '+x.input.code+' | '+x.input.reference:
+                    x.automaticGeneric?'Automatic generic Word short code: '+x.genericProposal.code:
                     x.conflicting?'Conflicting Word definitions. Correct the source before exporting.':'No length-specific Word short code.'));
             const evidence=make('p','Word Table '+x.at.table+', row '+x.at.row+' ');
             wordLink(evidence,x.titleFact,'Word heading');wordLink(evidence,x.stemLength,'Word length');
-            wordLink(evidence,x.codeFact,'Word MESC');wordLink(evidence,x.definitionFact,'Word short code');
+            wordLink(evidence,x.codeFact,'Word MESC');wordLink(evidence,x.definitionFact??x.genericProposal?.codeSource,'Word short code');
             wordLink(evidence,x.materialFact,'Word material');group.append(evidence);
             const difference=make('p');difference.hidden=true;group.append(difference);lines.push([x,difference]);
             if(x.id){
@@ -3044,7 +3658,7 @@
                 wordLink(item,source,'Open gasket detail in Word: '+WordPreservationUI.sourceLocation(source));
                 evidence.append(item);
             }
-            card.append(make('p','Gasket details stay in Audit, not in the CAPS CSV.'),evidence);
+            card.append(make('p','Gasket material continuations are included in column AC; exact source links are retained in the audit.'),evidence);
         }else if(!result&&matrices.some(m=>m.dialect))card.append(make('p','Review mapped rows to see any exact gasket evidence links.'));
         return requiresSchedule;
     }

@@ -41,6 +41,11 @@ const CapsExplicit = (() => {
             return {table,rows,id:id(table),number:i+1,part:source.part,path:source.path,title:first?cellText(first):''};
         }).filter(Boolean);
         const source={tables,ledger,revision:report.revision,htmlSha256:report.htmlSha256};
+        // Resolve structure as an additive overlay; the preservation ledger and original DOM remain unchanged.
+        if(typeof CapsHtmlResolver!=='undefined'){
+            try{source.structure=CapsHtmlResolver.resolve(dom,{ledger});}
+            catch(error){source.structureError=String(error.message);}
+        }
         const metadata=readClassMetadata(source);
         source.classRating=metadata.rating;
         source.classIdentity=metadata.identity;

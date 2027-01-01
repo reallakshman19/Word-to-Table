@@ -1,9 +1,10 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'), path=require('node:path'), vm=require('node:vm');
 const dir=path.join(__dirname,'../prototype/js'), sandbox=vm.createContext({});
-for(const f of ['xy_caps_engine.js','xy_caps_config.js','caps_class_profile.js','caps_family.js'])
+for(const f of ['xy_caps_engine.js','xy_caps_config.js','caps_class_profile.js','caps_family.js','caps_pipeline_audit.js'])
  vm.runInContext(fs.readFileSync(path.join(dir,f),'utf8'),sandbox,{filename:f});
 const Caps=vm.runInContext('CapsFamily',sandbox);
+const Pipeline=vm.runInContext('CapsPipelineAudit',sandbox);
 const plain=x=>JSON.parse(JSON.stringify(x));
 let serial=0;
 const cell=(text,extra={})=>({text,heading:text,fact:{id:'w'+(++serial),raw:text},...extra});
@@ -153,7 +154,7 @@ for(const r of blank.accepted)assert.equal(r.fields.find(f=>f.index===7).basis,'
 const mixed=Caps.mescFirst(source,bolts,'standard',{...bs,boltCodes:{[boltTitleA]:'BSF1'}},null,blankSettings);
 assert.deepEqual(plain(mixed.rows.map(r=>r.status)),['ready','incomplete']);
 const mixedBatch=Caps.mescBatch(source,bolts,{standard:{...bs,boltCodes:{[boltTitleA]:'BSF1'}}},null,blankSettings);
-assert.deepEqual(plain(mixedBatch.totals),{ready:1,incomplete:1,held:0,excluded:2,notes:0});
+assert.deepEqual(plain(mixedBatch.totals),{ready:1,incomplete:1,held:0,excluded:2,notes:1});
 assert.equal(mixedBatch.partial,true);
 assert.equal(mixedBatch.exports[1].status,'incomplete');
 const ambiguousBolts={...bolts,tables:new Map(bolts.tables)};
@@ -166,6 +167,52 @@ const duplicateCheck=Caps.mescFirst(source,duplicateBlank,'standard',{...bs,bolt
 assert.deepEqual(plain(duplicateCheck.rows.map(r=>r.status)),['held','held','incomplete']);
 assert.equal(Caps.mescFirst(source,bolts,'standard',{...bs,boltCodes:{}},null,Caps.exportPolicy()).accepted.length,0);
 console.log('Incomplete boltset checks passed: blank H, source-only G/material, mixed rows, batch identity, duplicate hold and strict path.');
+
+// Saved nominal browser edits cannot outrank an asynchronous or changed
+// current DB without a reference-qualified, exact class/revision/mm receipt.
+{
+ const id={classId:'12345',classRevision:'A'};
+ const authority={status:'available',sha256:'a'.repeat(64),rows:{400:36}};
+ const mk=(value,db='15¾',extra={},review=null)=>({...Caps.exportPolicy(),boltMappingNominals:db===null?{}:{400:db},
+    boltMappingSaved:{400:{value,review}},boltMappingAuthority:{...authority,...extra}});
+ const inspect=(p,scope=id)=>Caps.nominalMappingReview('400',p,scope);
+ for(const [mm,db,old] of [['400','15¾','16'],['490','19½','19¼'],['510','20¼','20'],['550','21¾','22'],['620','24½','24¾'],['730','28¾','29']]){
+    const p={...mk(old),boltMappingNominals:{[mm]:db},boltMappingSaved:{[mm]:{value:old}}};
+    const result=Caps.nominalMappingReview(mm,p,id);
+    assert.equal(result.status,'resolved');assert.equal(result.value,db);
+    assert.equal(result.nominalConflict.dbValue,db);assert.equal(result.nominalReview.choice,'db-default');
+ }
+ assert.equal(inspect(mk('15 3/4')).value,'15¾');
+ assert.equal(inspect(mk('')).status,'left-blank');
+ assert.equal(inspect(mk('15.75')).status,'invalid-input');
+ const pending=inspect(mk('16','15¾',{status:'loading'}));
+ assert.equal(pending.status,'authority-conflict');assert.equal(pending.nominalConflict.dbStatus,'loading');
+ assert.equal(inspect(mk('16','15¾',{status:'unavailable'})).status,'authority-conflict');
+ assert.equal(inspect(mk('16',null)).status,'authority-conflict');
+ const conflict=inspect(mk('16')),receipt={schema:Caps.nominalReviewSchema,key:conflict.nominalConflict.key,choice:'override',reference:'Disposable engineering reference'};
+ assert.equal(inspect(mk('16','15¾',{},receipt)).value,'16');
+ assert.equal(inspect(mk('16','15¾',{},receipt),{...id,classRevision:'B'}).value,'15¾');
+ assert.equal(inspect(mk('16','15¾',{sha256:'b'.repeat(64)},receipt)).value,'15¾');
+ assert.equal(inspect(mk('16','15½',{sha256:'b'.repeat(64)},receipt)).value,'15½');
+ assert.equal(inspect(mk('16','15¾',{}, {...receipt,reference:''})).value,'15¾');
+ assert.equal(inspect(mk('16','15¾',{status:'loading'},receipt)).status,'authority-conflict');
+ assert.equal(inspect({boltMappingNominals:{400:{value:'16',edited:true}}}).status,'authority-conflict');
+ // Enforcement occurs in the engine, including the incomplete-export route;
+ // no UI-only conflict flag can be bypassed by a direct export request.
+ const d={...bolts,tables:new Map(bolts.tables)};
+ d.tables.set('b1',[d.tables.get('b1')[0],row('40','4','½','x','400','8140270991')]);
+ const sel={...bs,boltCodes:{},studboltCode:'',boltLengths:{80:'3¼'}};
+ const run=p=>Caps.mescFirst(source,d,'standard',sel,4,{...p,allowIncompleteBoltset:true});
+ const caught=run(mk('16'));
+ assert.deepEqual(plain(caught.rows.map(r=>r.status)),['incomplete','incomplete']);
+ assert.equal(caught.rows[0].nominalReview.mm,'400');assert.equal(caught.rows[0].nominalReview.choice,'db-default');
+ assert.equal(caught.accepted[0].cells[23],400);assert.equal(caught.accepted[0].cells[24],'15¾');assert.equal(caught.accepted[1].cells[23],80);
+ const unavailable=run(mk('16','15¾',{status:'loading'}));assert.deepEqual(plain(unavailable.rows.map(r=>r.status)),['held','incomplete']);
+ const restored=run(mk('15¾'));
+ assert.equal(restored.accepted[0].cells[23],400);assert.equal(restored.accepted[0].cells[24],'15¾');
+ console.log('Nominal authority: six corrected pairs, canonical equality, blank/invalid, pending/unavailable/missing DB, legacy and scoped receipt invalidation; exact DB default on direct engine exports, no silent stale value.');
+}
+
 const scopedBolt=Caps.mescFirst(source,bolts,'standard',{...bs,matrixIds:['b2']},null,Caps.exportPolicy());
 assert.deepEqual(plain(scopedBolt.accepted.map(x=>x.cells[7])),['BSS1']);
 console.log('Special-family checks passed: run/branch pairs, held ranges and blank branch schedules, distinct boltset uses with shared MESC and Pipe DN.');
@@ -886,3 +933,314 @@ console.log('Socket-welded Miscellaneous: seven source scope and mapping control
  const unselected=Caps.mescFirst(source,dv,'valves',{...opts,scheduleId:''},null,Caps.exportPolicy());assert.equal(unselected.accepted.length,8);assert(unselected.accepted.every(r=>!r.cells[16]));
  console.log('BW valve checks passed: integer schedule, decimal wall including .0, exact source facts, standalone token, exact suffix recovery, ambiguity/missing/duplicate/unselected holds.');
 }
+
+// Public, self-contained mapping contract: logical continuations are authentic source
+// facts, not concatenated pseudo-cells. Test remains useful without private Word fixtures.
+{
+ const matrix={id:'logical-vm',number:12,section:'Standard',kind:'wide',dialect:'split-valves/v1',dns:['15'],start:2,definitionIds:['logical-vd']};
+ const vm=[row('Valves','Nominal Diameter (DN)'),row('Item Description','MESC','15'),row('Ball valve test flgd','123456','0001')];
+ const rec=(defRows)=>({row:1,code:'BVTEST',cellIds:defRows[0].map(c=>c.fact.id),continuationCellIds:defRows.slice(1).flatMap(r=>r.slice(1).filter(c=>c.text).map(c=>c.fact.id)),columns:[0,1,2,3].map(j=>({column:j+1,fragments:defRows.flatMap((r,i)=>r[j].text?[{kind:i===0?'primary':'continuation',row:i+1,column:j+1,cellId:r[j].fact.id,raw:r[j].fact.raw}]:[])}))});
+ const prepare=(defs)=>{const d={...discovery,matrices:{...discovery.matrices,valves:[matrix]},contexts:[{id:'logical-vd',number:7,section:'Standard',family:'valves',dialect:'split-valves/v1'}],tables:new Map([...discovery.tables,['logical-vm',vm],['logical-vd',defs]])};return {d,src:{...source,structure:{provenanceMode:'audited-docx',blocks:[{kind:'material-definitions',tableId:'logical-vd',definitions:[rec(defs)]}]}}};};
+ const opts={matrixIds:['logical-vm'],contextIds:['logical-vd'],scheduleId:''};
+ const moved=prepare([row('BVTEST','','','Body: A'),row('','Ball valve test flgd','DN 15-40','Trim: B')]);
+ const ok=Caps.mescFirst(moved.src,moved.d,'valves',opts,null,Caps.exportPolicy());
+ assert.equal(ok.accepted.length,1);const r=ok.rows[0];assert.equal(r.status,'ready');assert.equal(r.cells[28],'Body: A\nTrim: B');const ac=r.fields.find(f=>f.index===28);assert.equal(ac.basis,'derived');assert.deepEqual(plain(ac.sources.map(f=>f.raw)),['Body: A','Trim: B']);assert.equal(ac.supporting[0].value,'Trim: B');assert.equal(ac.supporting[0].includedInOutput,true);assert.deepEqual(plain(r.logicalDefinition.continuations.map(f=>f.column)),[2,3,4]);
+ assert.equal(ac.composition,'verbatim-word-fragments/v1');
+ const trace=(value,state='exported')=>Pipeline.highlights({wordSha:'w',htmlSha:'h',files:[{scope:'individual'}],items:[
+  {scope:'individual',stage:'csv',state,contributors:[],fields:[{...ac,value}]}]});
+ const marked=trace(ac.value);assert.deepEqual(plain(marked.exported.map(f=>f.id)),plain(ac.sources.map(f=>f.id)));
+ assert(!marked.notExported.some(f=>ac.sources.some(s=>s.id===f.id)));
+ assert.equal(trace('FORGED').exported.length,0);
+ assert.equal(trace(ac.value,'ready').exported.length,0);
+ assert.equal(ok.accepted[0].derived.range.id,moved.d.tables.get('logical-vd')[1][2].fact.id);
+ moved.src.structure.blocks[0].definitions[0].columns[3].fragments[1].raw='FORGED';
+ assert.equal(Caps.mescFirst(moved.src,moved.d,'valves',opts,null,Caps.exportPolicy()).rows[0].status,'held');
+ const repeated=prepare([row('BVTEST','Ball valve test flgd','DN 15-40','Body: A'),row('','','','Trim: B'),row('','','','Additional exact note')]);
+ const combined=Caps.mescFirst(repeated.src,repeated.d,'valves',opts,null,Caps.exportPolicy());
+ assert.equal(combined.rows[0].cells[28],'Body: A\nTrim: B\nAdditional exact note');
+ assert.deepEqual(plain(combined.rows[0].fields.find(f=>f.index===28).sources.map(f=>f.raw)),['Body: A','Trim: B','Additional exact note']);
+ const multiple=prepare([row('BVTEST','Ball valve test flgd','DN 15-40','Body: A'),row('','Extra interpretation','','Trim: B')]);
+ const held=Caps.mescFirst(multiple.src,multiple.d,'valves',opts,null,Caps.exportPolicy());assert.equal(held.rows[0].status,'held');assert.match(held.rows[0].reason,/multiple nonempty fragments in column B/);
+ const alpha=prepare([row('BVTEST','Ball valve test flgd','DN 15-40','Body: A'),row('','','','Trim: B')]);
+ alpha.d.tables.set('logical-vm',[row('Valves','Nominal Diameter (DN)'),row('Item Description','MESC','15'),row('Ball valve test flgd','12ABCD','E001')]);
+ const base=Caps.mescFirst(alpha.src,alpha.d,'valves',opts,null,Caps.exportPolicy());
+ assert.equal(base.rows[0].status,'held');assert.equal(base.rows[0].wordCode,'12ABCD E001');assert.equal(base.rows[0].alphaCapsCode,'12ABCDE001');
+ const chosen={...opts,valveAlphaApprovals:[base.rows[0].valveAlphaKey]};
+ const allowed=Caps.mescFirst(alpha.src,alpha.d,'valves',chosen,null,Caps.exportPolicy());
+ assert.equal(allowed.rows[0].status,'ready');assert.equal(allowed.rows[0].wordCode,'12ABCD E001');assert.equal(allowed.rows[0].cells[26],'12ABCDE001');
+ assert.deepEqual(plain(allowed.rows[0].fields.find(f=>f.index===26).sources.map(f=>f.raw)),['12ABCD','E001']);
+ assert.equal(allowed.rows[0].valveAlphaNormalization.capsCode,'12ABCDE001');
+ const Verify=require('node:vm').runInContext('CapsFamilyVerify',sandbox);
+ const actual=allowed.accepted[0], cmp=Verify.compare({family:'valves',classId:'12345',revision:'A',accepted:[actual]},
+    {rows:[{number:2,cells:actual.cells}]});
+ assert.equal(cmp.matched,1);assert.equal(cmp.conflicts.length,0);assert.equal(cmp.invalid.length,0);
+ const other={...matrix,id:'logical-vm-duplicate',number:13,dns:['20']};
+ alpha.d.matrices.valves.push(other);
+ alpha.d.tables.set(other.id,[row('Valves','Nominal Diameter (DN)'),row('Item Description','MESC','20'),row('Ball valve test flgd','12ABCD','E001')]);
+ assert.equal(Caps.mescFirst(alpha.src,alpha.d,'valves',chosen,null,Caps.exportPolicy()).rows[0].status,'held','Duplicate cleaned identifier must block even when second table unselected');
+ alpha.d.matrices.valves.pop();alpha.d.tables.set('logical-vm',[row('Valves','Nominal Diameter (DN)'),row('Item Description','MESC','15'),row('Ball valve test flgd','12ABCD','E002')]);
+ assert.equal(Caps.mescFirst(alpha.src,alpha.d,'valves',chosen,null,Caps.exportPolicy()).rows[0].status,'held','Stale selection must not admit a changed identifier');
+ console.log('Logical-source mapper: exact B/C fragments, composed AC with all D facts, stale-fact rejection and multi-fragment review passed.');
+}
+
+// Generic dynamic component policy: independent, synthetic source facts, no private fixture.
+{
+ const schema=Caps.dynamicPolicySchema, family='misc', dialect='split-misc/v1';
+ assert.equal(schema,'caps-component-policy/v2');
+ const r0=row('Miscellaneous'), r1=row('New test component','123456','0001','0002');
+ const h0=row('','Nominal pipe size'),h1=row('','','15','20'),h2=row('Item description','MESC','','');
+ const def=row('QZ77','New test component','DN 15-20','Test material A');
+ const m={id:'new-matrix',number:5,section:'Standard',kind:'wide',dns:['15','20'],start:1,
+     headerId:'dn-header',headerTable:3,dialect,definitionIds:['new-def']};
+ const grids=new Map([['class',[row('Carbon steel')]],['new-matrix',[r0,r1]],['dn-header',[h0,h1,h2]],['new-def',[def]]]);
+ const audited={...source,revision:'source-a',htmlSha256:'html-a',structure:{provenanceMode:'audited-docx',blocks:[]},
+     ledger:new Map([...grids.values()].flat(2).map(c=>[c.fact.id,c.fact]))};
+ const d={...discovery,tables:grids,matrices:{...discovery.matrices,pipe:[],misc:[m]},schedules:[],
+     contexts:[{family,id:'new-def',number:2,section:'Standard',dialect}]};
+ const sel={matrixIds:[m.id],contextIds:['new-def'],scheduleId:''};
+ const run=(s=sel,src=audited,dis=d)=>Caps.mescFirst(src,dis,family,s,null,Caps.exportPolicy());
+ const pending=run();assert.equal(pending.rows.length,2);assert(pending.rows.every(r=>r.status==='held'&&r.dynamicProposal));
+ const proposal=pending.rows[0].dynamicProposal;assert.equal(proposal.key,pending.rows[1].dynamicProposal.key);
+ const file={schema,key:proposal.key,fileKey:proposal.fileKey,scope:'file',schedule:'none'};
+ const fileSel={...sel,dynamicFilePolicies:{[proposal.fileKey]:file}};
+ const ready=run(fileSel);assert.equal(ready.accepted.length,2);
+ assert(ready.rows.every(r=>r.dynamicRule.scope==='file'&&r.cells[28]==='Test material A'&&r.cells.slice(16,20).every(v=>v===null)));
+ assert.equal(run(fileSel,{...audited,revision:'source-b'}).accepted.length,0);
+ const remembered={schema,key:proposal.key,scope:'remember',schedule:'none'}, savedSel={...sel,dynamicPolicies:{[proposal.key]:remembered}};
+ assert.equal(run(savedSel,{...audited,revision:'source-b'}).accepted.length,2);
+ // Rebuild fresh source facts, not an edited/stale adapter, and independently
+ // compute SHA-256 of the declared canonical material/range definition.
+ const fresh=(mat,range='DN 15-20',tail=null,rev='fresh-doc',section='Standard')=>{
+    const defs=[row('QZ77','New test component',range,mat),...(tail===null?[]:[row('','','',tail)])];
+    const map=new Map([...grids,['new-def',defs]]);
+    const records=tail===null?[]:[{kind:'material-definitions',tableId:'new-def',definitions:[{
+      row:1,cellIds:defs[0].map(c=>c.fact.id),columns:[0,1,2,3].map(j=>({column:j+1,
+        fragments:defs.flatMap((r,i)=>r[j].text?[{kind:i?'continuation':'primary',row:i+1,column:j+1,cellId:r[j].fact.id,raw:r[j].fact.raw}]:[])}))
+    }]}];
+    const source={...audited,revision:rev,htmlSha256:'html-'+rev,structure:{provenanceMode:'audited-docx',blocks:records},
+      ledger:new Map([...map.values()].flat(2).map(c=>[c.fact.id,c.fact]))};
+    return {src:source,dis:{...d,contexts:d.contexts.map(c=>({...c,section})),tables:map}};
+ };
+ const changed=(f,s=savedSel)=>run(s,f.src,f.dis);
+ const same=fresh('Test material A');
+ assert.equal(changed(same).accepted.length,2);
+ assert.equal(changed(same).rows[0].dynamicRule.key,proposal.key);
+ const canonical=JSON.stringify([schema,family,dialect,'Standard','Standard','QZ77','New test component','New test component',15,20,
+   [['QZ77'],['New test component'],['DN 15-20'],['Test material A']]]);
+ assert.equal(proposal.definitionSignature,require('node:crypto').createHash('sha256').update(canonical).digest('hex'));
+ assert(!proposal.key.includes('Test material A'));
+ for(const f of [fresh('Test material B'),fresh('Test material A','DN 10-25'),fresh('Test material A','DN 15-20','Additional trim')]){
+    const r=changed(f);assert.equal(r.accepted.length,0);assert.equal(r.rows.length,2);
+    assert(r.rows.every(x=>x.status==='held'&&x.dynamicProposal&&x.dynamicProposal.key!==proposal.key));
+ }
+ const unicode='Alloy 825 · ¾ — 鋼 '+('long exact material definition '.repeat(10));
+ const long=fresh(unicode), longProposal=changed(long).rows[0].dynamicProposal;
+ const longCanonical=JSON.stringify([schema,family,dialect,'Standard','Standard','QZ77','New test component','New test component',15,20,
+   [['QZ77'],['New test component'],['DN 15-20'],[unicode]]]);
+ assert.equal(longProposal.definitionSignature,require('node:crypto').createHash('sha256').update(longCanonical).digest('hex'));
+ const baseWithTail=fresh('Test material A','DN 15-20','Trim A');
+ const tailProp=changed(baseWithTail).rows[0].dynamicProposal;
+ const tailPolicy={...remembered,key:tailProp.key};
+ const tailSel={...sel,dynamicPolicies:{[tailProp.key]:tailPolicy}};
+ assert.equal(changed(baseWithTail,tailSel).accepted.length,2);
+ assert.equal(changed(fresh('Test material A','DN 15-20','Trim B'),tailSel).accepted.length,0);
+ const legacyKey=JSON.stringify(['caps-component-policy/v1',family,dialect,'QZ77','New test component']);
+ assert.equal(run({...sel,dynamicPolicies:{[legacyKey]:{schema:'caps-component-policy/v1',key:legacyKey,scope:'remember',schedule:'none'}}}).accepted.length,0);
+ assert.equal(changed(same,fileSel).accepted.length,0);
+ // Two non-overlapping definitions with the same code and description must
+ // require independent decisions, even within one physical Word source.
+ const splitTable=new Map(grids);
+ splitTable.set('new-def',[row('QZ77','New test component','DN 15','Test material A'),row('QZ77','New test component','DN 20','Test material B')]);
+ const splitSrc={...audited,revision:'split-defs',htmlSha256:'split-html',ledger:new Map([...splitTable.values()].flat(2).map(c=>[c.fact.id,c.fact]))};
+ const splitDis={...d,tables:splitTable}, splitResult=run(sel,splitSrc,splitDis);
+ assert.equal(splitResult.rows.length,2);
+ const keys=splitResult.rows.map(r=>r.dynamicProposal.key);assert.notEqual(keys[0],keys[1]);
+ const one=run({...sel,dynamicPolicies:{[keys[0]]:{...remembered,key:keys[0]}}},splitSrc,splitDis);
+ assert.equal(one.accepted.length,1);assert.equal(one.accepted[0].cells[28],'Test material A');
+ assert.equal(one.rows.find(r=>r.at.dn===20).status,'held');
+
+
+ for(const invalid of [{...remembered,schema:'old'}, {...remembered,schedule:'arbitrary'}, {...remembered,key:'different'}])
+    assert.equal(run({...sel,dynamicPolicies:{[proposal.key]:invalid}}).accepted.length,0);
+ assert.equal(run({...sel,dynamicPolicies:{[proposal.key]:{...remembered,schedule:'word'}}}).accepted.length,0);
+ const wordSel={...sel,dynamicPolicies:{[proposal.key]:{...remembered,schedule:'word'}}};
+ const scheduleGrid=[row('DN','Schedule'),row('15','40S'),row('20','80S')];
+ const wordDis={...d,matrices:{...d.matrices,valves:[{id:'v',number:4,headerId:m.headerId,section:'Standard'}]},
+     tables:new Map([...grids,['new-schedule',scheduleGrid]]),
+     schedules:[{id:'new-schedule',number:1,start:1,dialect:'split-pipe/v1',section:'Standard',valveMatrixIds:['v']}]};
+ const scheduled=run(wordSel,audited,wordDis);
+ assert.deepEqual(plain(scheduled.accepted.map(r=>r.cells.slice(16,20))),[['40S','40S',null,null],['80S','80S',null,null]]);
+ const missingSchedule={...wordDis,tables:new Map(wordDis.tables)};
+ missingSchedule.tables.set('new-schedule',[scheduleGrid[0],scheduleGrid[1],row('20','')]);
+ assert.equal(run(wordSel,audited,missingSchedule).accepted.length,1);
+ const wrongSection={...wordDis,schedules:[{...wordDis.schedules[0],valveMatrixIds:[]}]};
+ assert.equal(run(wordSel,audited,wrongSection).accepted.length,0);
+
+ assert.equal(run({...sel,dynamicFilePolicies:{[proposal.fileKey]:{...file,schedule:'skip'}}}).accepted.length,0);
+ assert.equal(run(savedSel,{...audited,structure:null}).accepted.length,0);
+ assert.equal(run(savedSel,{...audited,ledger:new Map()}).accepted.length,0);
+ const duplicate={...d,tables:new Map(grids)};duplicate.tables.set('new-def',[def,row('QZ77','New test component','DN 15-20','Test material B')]);
+ assert.equal(run(savedSel,audited,duplicate).accepted.length,0);
+ const foreign={...d,contexts:d.contexts.map(c=>({...c,section:'Alternative'}))};
+ assert.equal(run(savedSel,audited,foreign).accepted.length,0);
+ console.log('Dynamic component policy: SHA-256 definition signature, material/range/continuation invalidation, legacy policy, UTF-8 digest, unchanged cross-file reuse, explicit file/remember/skip, stale source, invalid policy, unavailable schedule, missing ledger, duplicate and foreign definition controls passed.');
+}
+
+// Shared policy signature must also guard dynamically discovered reducing/branch definitions.
+{
+ const family='reducing',dialect='split-branch-ranges/v1',component='NEWB';
+ const prepare=(material,range='DN 20-50',section='Standard')=>{
+   const m={id:'bmatrix',number:5,section,kind:'range',branch:0,min:1,max:3,first:4,components:[component],start:1,dialect,definitionIds:['bdef']};
+   const tables=new Map([...discovery.tables,['bmatrix',[row('Branch','Run','','pipe',component),row('15','40','-','40','1234567802'),row('20','50','-','50','1234567803')]],
+     ['bdef',[row(component,'New branch example',range,material)]]]);
+   const s={...source,revision:'branch-'+serial,htmlSha256:'branch-html-'+serial,structure:{provenanceMode:'audited-docx',blocks:[]},
+      ledger:new Map([...tables.values()].flat(2).map(c=>[c.fact.id,c.fact]))};
+   return {s,d:{...discovery,tables,matrices:{...discovery.matrices,reducing:[m]},contexts:[{family,id:'bdef',number:2,section,dialect}],schedules:[]}};
+ };
+ const selection={matrixIds:['bmatrix'],contextIds:['bdef'],scheduleId:''};
+ const run=(f,sel=selection)=>Caps.mescFirst(f.s,f.d,family,sel,null,Caps.exportPolicy());
+ const a=prepare('Branch alloy A'), fresh=run(a);assert.equal(fresh.rows.length,2);
+ assert(fresh.rows.every(r=>r.status==='held'&&r.dynamicProposal));
+ const key=fresh.rows[0].dynamicProposal.key,policy={schema:Caps.dynamicPolicySchema,key,scope:'remember',schedule:'none'};
+ const saved={...selection,dynamicPolicies:{[key]:policy}};
+ assert.equal(run(prepare('Branch alloy A'),saved).accepted.length,2);
+ for(const f of [prepare('Branch alloy B'),prepare('Branch alloy A','DN 15-60'),prepare('Branch alloy A','DN 20-50','Alternative')]){
+   const result=run(f,saved);assert.equal(result.accepted.length,0);assert.equal(result.rows.length,2);
+   assert(result.rows.every(r=>r.status==='held'&&r.dynamicProposal&&r.dynamicProposal.key!==key));
+ }
+ console.log('Shared reducing dynamic signature: same definition reused; changed material/range/section held independently.');
+}
+
+// Exact DN-only generic thermowell definition applies to listed lengths automatically.
+{
+ const family='thermowell',dialect='compact-thermowell/v1',title='Thermowell flgd DN 50';
+ const heading=row(title),body=[heading,row('Length (mm)','MESC number'),row('230','1111111111'),row('333','1111111112')];
+ const def=[row('QZTW','Thermowell flgd DN 50','DN 50','Generic source alloy'),
+            row('QZNM','Thermowell flgd DN 50 L=230 mm','DN 50','Named source alloy')];
+ const m={id:'generic-tw-matrix',number:30,section:'Standard',kind:'thermowell',start:2,size:50,length:null,nps:null,
+     title,titleFact:heading[0].fact,dialect,definitionIds:['generic-tw-def']};
+ const grids=new Map([['class',[row('Carbon steel')]], [m.id,body],['generic-tw-def',def]]);
+ const audited={...source,revision:'tw-a',htmlSha256:'tw-html-a',structure:{provenanceMode:'audited-docx',blocks:[]},
+     ledger:new Map([...grids.values()].flat(2).map(c=>[c.fact.id,c.fact]))};
+ const d={...discovery,tables:grids,matrices:{...discovery.matrices,pipe:[],thermowell:[m]},schedules:[],
+     contexts:[{family,id:'generic-tw-def',number:29,section:'Standard',dialect}]};
+ const sel={matrixIds:[m.id],contextIds:['generic-tw-def'],scheduleId:''};
+ const run=(s=sel,src=audited,dis=d)=>Caps.mescFirst(src,dis,family,s,null,Caps.exportPolicy());
+ const accepted=run();assert.equal(accepted.accepted.length,2);assert.equal(accepted.rows[0].cells[6],'QZNM');
+ const proposal=accepted.thermowellReview.find(r=>r.length===333);assert.equal(proposal.genericProposal.code,'QZTW');assert.equal(proposal.automaticGeneric,true);
+ const r=accepted.rows[1];
+ assert.equal(r.cells[6],'QZTW');assert.equal(r.cells[28],'Generic source alloy');assert.equal(r.fields.find(f=>f.index===6).basis,'source');
+ assert.equal(r.fields.find(f=>f.index===6).review.codeSource.raw,'QZTW');
+ assert.equal(r.fields.find(f=>f.index===9).supporting[0].value,333);
+ assert.equal(r.fields.find(f=>f.index===6).review.authority,'automatic-exact-source-rule/v1');
+ assert.equal(run(sel,{...audited,revision:'tw-b'}).accepted.length,2); // re-derive, no saved approval
+ assert.equal(run(sel,{...audited,htmlSha256:'tw-html-b'}).accepted.length,2);
+ assert.equal(run(sel,{...audited,ledger:new Map()}).accepted.length,1);
+ assert.equal(run(sel,{...audited,structure:null}).accepted.length,1);
+ assert.equal(run().rows.some(r=>r.lengthMm===999),false);
+ const duplicate={...d,tables:new Map(grids)};duplicate.tables.set('generic-tw-def',[...def,row('QZTW','Thermowell flgd DN 50','DN 50','Conflicting source alloy')]);
+ assert.equal(run(sel,audited,duplicate).accepted.length,1);
+ const other={...m,id:'generic-tw-other',number:31},dupMesc={...d,matrices:{...d.matrices,thermowell:[m,other]},tables:new Map(grids)};
+ dupMesc.tables.set(other.id,body);
+ assert.equal(run(sel,audited,dupMesc).accepted.length,1); // even if duplicate matrix not selected
+ const duplicateLength={...d,tables:new Map(grids)};
+ duplicateLength.tables.set(m.id,[...body,row('333','1111111113')]);
+ assert.equal(run(sel,audited,duplicateLength).accepted.length,1); // conflicting same length, never assume a second item
+ assert.equal(Caps.mescBatch(audited,d,{thermowell:sel},null).exports.filter(x=>x.family===family).length,2);
+ console.log('Automatic generic thermowell: unseen code and listed length, exact source proof, named priority, fresh source re-derivation, missing proof, duplicate definition/length/MESC and batch controls passed.');
+}
+
+// Advisory reducer series hints are not mapping admission and cannot count expanded,
+// duplicate, unqualified or previously reviewed occurrences as independent witnesses.
+{
+ const a=cell('MAT-A'),b=cell('MAT-B'),ar=cell('DN 15-250'),br=cell('DN 200-600');
+ const candidates=[{id:a.fact.id,material:'MAT-A',materialSource:a.fact,rangeSource:ar.fact},
+                   {id:b.fact.id,material:'MAT-B',materialSource:b.fact,rangeSource:br.fact}];
+ const make=(mesc,table,physicalRow,src,status='ready',extra={})=>{
+    const fact=cell(mesc).fact;
+    return {wordCode:mesc,component:'QZRG',at:{section:'Standard',table,row:physicalRow,column:4,dn:physicalRow*10,branchDn:15},
+       evidence:{mesc:fact},status,fields:[{index:28,basis:'source',value:src.raw,sources:[src]}],...extra};
+ };
+ const target=make('1234560001',9,20,a.fact,'held',{definitionReviewKey:'review-1',definitionCandidates:candidates});
+ const w1=make('1234560002',9,2,a.fact),w2=make('1234560003',10,3,a.fact);
+ const dialects=new Map([[9,'split-reducing-pairs/v1'],[10,'split-reducing-pairs/v1'],[11,'split-branch-ranges/v1']]);
+ const run=rows=>{
+    const facts=[a.fact,b.fact,ar.fact,br.fact,...rows.flatMap(r=>[r.evidence.mesc,...r.fields.flatMap(f=>f.sources)])];
+    return Caps.groupReducerSeriesHints(rows,dialects,new Map(facts.map(f=>[f.id,f])));
+ };
+ const g=run([target,w1,w2]);assert.equal(g.length,1);assert.equal(g[0].suggestedCandidateId,a.fact.id);assert.equal(g[0].witnesses.length,2);
+ assert.equal(run([target,w1])[0].suggestedCandidateId,null);
+ assert.equal(run([target,w1,w2,make('1234560004',9,4,b.fact)])[0].suggestedCandidateId,null);
+ assert.equal(run([target,w1,w2,make('1234560002',9,4,a.fact)])[0].suggestedCandidateId,null);
+ assert.equal(run([target,w1,{...w2,expandedRun:{}}])[0].suggestedCandidateId,null);
+ assert.equal(run([target,w1,{...w2,definitionReview:{reference:'Earlier review'}}])[0].suggestedCandidateId,null);
+ assert.equal(run([target,w1,w2,make('1234560004',9,4,b.fact,'held')])[0].suggestedCandidateId,null);
+ const foreign=make('1234560004',9,4,b.fact);foreign.at.section='Alternative';
+ assert.equal(run([target,w1,w2,foreign,make('1234560005',11,5,b.fact)])[0].suggestedCandidateId,a.fact.id);
+ assert.equal(Caps.groupReducerSeriesHints([target,w1,w2],dialects,new Map()).length,0);
+ console.log('Reducer series hints: exact independent distinct literals, conflicting witnesses, duplicate/expanded/reviewed rows, unresolved witnesses, foreign section/dialect and missing proof controls passed.');
+}
+
+// Common overlap selection must bind an exact category/size/occurrence and candidate set,
+// including the legacy wide matrix, not just the split reducing dialect.
+{
+ const d={...discovery,tables:new Map(discovery.tables)};
+ d.tables.set('definition',[row('PE','PIPE SML BE','DN 15-40','GRADE-A'),row('PE2','PIPE SML BE','DN 15-20','GRADE-B')]);
+ d.tables.set('schedule',[row('DN','Schedule'),row('15','80'),row('20','80')]);
+ const audited={...source,revision:'overlap-a',htmlSha256:'overlap-html-a',structure:{provenanceMode:'audited-docx',blocks:[]},
+     ledger:new Map([...d.tables.values()].flat(2).filter(c=>c.fact).map(c=>[c.fact.id,c.fact]))};
+ const run=(s=selection,src=audited,dis=d)=>Caps.mescFirst(src,dis,'pipe',s,null,Caps.exportPolicy());
+ const pending=run();assert.equal(pending.accepted.length,0);assert.equal(pending.rows.filter(r=>r.definitionReviewKey).length,2);
+ const dn15=pending.rows.find(r=>r.at.dn===15),dn20=pending.rows.find(r=>r.at.dn===20);
+ assert.notEqual(dn15.definitionReviewKey,dn20.definitionReviewKey);
+ const choose=(r,c,reference='User confirmed Word item')=>({[r.definitionReviewKey]:{candidateId:c.id,reference,decisionMode:'category-dn-dropdown'}});
+ const s={...selection,definitionReviews:choose(dn15,dn15.definitionCandidates[1])};
+ const result=run(s);assert.equal(result.accepted.length,1);assert.equal(result.accepted[0].cells[12],15);assert.equal(result.accepted[0].cells[28],'GRADE-B');
+ assert.equal(result.rows.find(r=>r.at.dn===20).status,'held');assert.equal(result.rows[0].definitionReview.category,'pipe');
+ assert.equal(run(s,{...audited,revision:'overlap-b'}).accepted.length,0);
+ assert.equal(run(s,{...audited,htmlSha256:'changed'}).accepted.length,0);
+ assert.equal(run(s,{...audited,ledger:new Map()}).accepted.length,0);
+ assert.equal(run({...selection,definitionReviews:choose(dn15,{id:'unrecognized'})}).accepted.length,0);
+ assert.equal(run({...selection,definitionReviews:choose(dn15,dn15.definitionCandidates[1],'')}).accepted.length,0);
+ const changed={...d,tables:new Map(d.tables)};
+ changed.tables.set('definition',[...d.tables.get('definition'),row('PE3','PIPE SML BE','DN 15-20','GRADE-C')]);
+ const proof={...audited,ledger:new Map([...changed.tables.values()].flat(2).filter(c=>c.fact).map(c=>[c.fact.id,c.fact]))};
+ assert.equal(run(s,proof,changed).accepted.length,0);
+ const batch=Caps.mescBatch(audited,d,{pipe:s},null,Caps.exportPolicy());assert.equal(batch.exports.filter(r=>r.family==='pipe'&&r.definitionReview).length,1);
+ console.log('Legacy wide overlap choice: exact distinct DNs, candidate-set key, user confirmation, stale hashes, missing proof, forged candidate, missing reference and batch parity passed.');
+}
+
+// Same physical range MESC can expand to different run DNs, and category/DN
+// confirmation cannot leak from one expanded pair to another.
+{
+ const d={...reducing,tables:new Map(reducing.tables)};
+ d.tables.set('rdef',[row('TERB','TEE RED. BW','DN 15-80','GRADE-R'),row('TERB','TEE RED. BW','DN 50-80','GRADE-S')]);
+ const audited={...source,revision:'range-overlap-a',htmlSha256:'range-overlap-html',structure:{provenanceMode:'audited-docx',blocks:[]},
+     ledger:new Map([...d.tables.values()].flat(2).filter(c=>c.fact).map(c=>[c.fact.id,c.fact]))};
+ const s={...rsel,mescExpandRanges:true};
+ const run=(selected=s)=>Caps.mescFirst(audited,d,'reducing',selected,null,Caps.exportPolicy());
+ const pending=run().rows.filter(x=>x.wordCode==='7672306999');
+ assert.deepEqual(plain(pending.map(x=>x.at.dn)),[50,80]);
+ assert(pending.every(x=>x.definitionReviewKey&&x.status==='held'));
+ assert.notEqual(pending[0].definitionReviewKey,pending[1].definitionReviewKey);
+ const pick={candidateId:pending[0].definitionCandidates[1].id,reference:'Test-only category and run DN choice',decisionMode:'category-dn-dropdown'};
+ const reviewed=run({...s,definitionReviews:{[pending[0].definitionReviewKey]:pick}}).rows.filter(x=>x.wordCode==='7672306999');
+ assert.equal(reviewed[0].status,'ready');assert.equal(reviewed[0].cells[28],'GRADE-S');
+ assert.equal(reviewed[1].status,'held');assert.equal(reviewed[0].definitionReview.dn,50);assert.equal(reviewed[0].definitionReview.branchDn,15);
+ console.log('Legacy range overlap: physical MESC with two expanded run DNs stays independently selectable; no cross-size carryover.');
+}
+
+// Read-only final review queue partition: generic unknowns are never silently treated as ready.
+{
+ const sourceRows=[{status:'held',family:'valves',valveAlphaKey:'x',at:{table:1,row:1,column:3,dn:15},wordCode:'v'},
+  {status:'held',family:'valves',at:{table:1,row:2,column:3,dn:15},wordCode:'unknown'},
+  {status:'incomplete',family:'standard',at:{table:2,row:1,column:6,dn:40},wordCode:'bolt'},
+  {status:'excluded',family:'standard',at:{table:2,row:2,column:6,dn:50},wordCode:'excluded'},
+  {status:'ready',family:'standard',at:{table:2,row:3,column:6,dn:50},wordCode:'ready'}];
+ const result={entries:[{family:'valves',rows:sourceRows.slice(0,2),notes:[]},
+  {family:'standard',rows:sourceRows.slice(2),notes:['conflicting source evidence']}],totals:{held:2,incomplete:1,excluded:1}};
+ const json=JSON.stringify(result), q=Caps.mescReviewQueue(result);
+ assert.equal(JSON.stringify(result),json);assert.deepEqual(plain(q.groups.map(g=>[g.key,g.rows.length])),[['valve',1],['incomplete:standard',1],['other:valves',1]]);
+ assert.equal(q.notes.length,1);assert.equal(q.excluded,1);assert.equal(q.groups.reduce((n,g)=>n+g.rows.length,0),3);
+}
+console.log('Final review queue partition: held, incomplete, excluded, source warning and unknown fallback kept separate.');
