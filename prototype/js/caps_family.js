@@ -162,7 +162,7 @@ const CapsFamily = (() => {
                 if(typeof value!=='string'||!value)continue;
                 const token=JSON.stringify([field,key]), ev=saved.evidence?.[token];
                 if(benchmarkEvidence(ev)||!(saved.authorityVersion===2&&ev?.sourceType==='approved-input'||
-                    /^(?:Owner nominal length CSV:|User-entered (?:code|value) )/i.test(ev?.reference??''))){next.quarantined++;continue;}
+                    /^(?:(?:Owner|DB) nominal length CSV:|User-entered (?:code|value) )/i.test(ev?.reference??''))){next.quarantined++;continue;}
                 if(field==='short')next.short=value;else next[field][key]=value;
                 next.evidence[token]=ev;
                 if(field==='lengths'&&saved.reviewChoices?.[key]===true)next.reviewChoices[key]=true;
@@ -183,7 +183,7 @@ const CapsFamily = (() => {
                 boltFamilyForTitle(normalize(title))!==family||title.length>160||!dn(pipe)||!dn(count)||!dn(mm)||
                 !/^\d{10}$/.test(mesc)||!diameter||!value||!reference||reference.length>240||
                 /[\r\n]/.test(reference))fail('Invalid identity, dimensions, nominal inches, or source reference.');
-            if(restoreLegacy&&(!/^Owner (?:supplied nominal length|nominal length CSV:)/i.test(reference)||benchmarkEvidence(reference)))return;
+            if(restoreLegacy&&(!/^(?:Owner|DB) (?:supplied nominal length|nominal length CSV:)/i.test(reference)||benchmarkEvidence(reference)))return;
             if(benchmarkEvidence(reference))fail('Benchmark evidence is reference only; use an independently approved production source.');
             const key=nominalMasterKey(classId,revision,family,title,pipe,mesc);
             if(Object.hasOwn(entries,key))fail('Duplicate class/revision/family/title/DN/MESC key.');
@@ -327,7 +327,9 @@ const CapsFamily = (() => {
     function exportPolicy(input){
         return {version:policyVersion,includeGroup:input?.includeGroup!==false,
             nominalLookup:input?.nominalLookup===true,nominalDecisions:Object.fromEntries(Object.entries(input?.nominalDecisions??{}).filter(([,row])=>!benchmarkEvidence(row))), nominalMaster:productionEntries(input?.nominalMaster),variantMaster:productionEntries(input?.variantMaster),instrumentMaster:productionEntries(input?.instrumentMaster),
-            boltMappingNominals:input?.boltMappingNominals??null};
+            boltMappingNominals:input?.boltMappingNominals??null,
+            ...(input?.boltMappingSaved?{boltMappingSaved:input.boltMappingSaved}:{}),
+            ...(input?.boltMappingAuthority?{boltMappingAuthority:input.boltMappingAuthority}:{})};
     }
     function resolveNominal(mm,policy,explicit,scope){
         const decision=Object.hasOwn(policy.nominalDecisions,mm)?policy.nominalDecisions[mm]:null;
@@ -355,6 +357,51 @@ const CapsFamily = (() => {
         if(policy.nominalLookup&&preset)return {value:preset,status:'resolved',preset:true,
             rule:'Versioned nominal bolt length lookup'};
         return {value:null,status:preset?'lookup-not-selected':'not-supplied',rule:'Nominal inch length not supplied'};
+    }
+    const nominalReviewSchema='caps-bolt-nominal-review/v1';
+    // Keep the current catalogue and saved browser edit as separate authorities.
+    // The receiving field is Y only; the physical Word length (X) is never changed.
+    function nominalMappingReview(mm,policy,identity){
+        const entry=policy.boltMappingSaved?.[mm]??(policy.boltMappingNominals?.[mm]?.edited===true?
+            {value:policy.boltMappingNominals[mm].value}:null);
+        if(!entry)return null;
+        const raw=entry.value,value=typeof raw==='string'?explicitInches(raw):null;
+        if(raw==='')return {value:null,status:'left-blank',rule:'Nominal bolt length cleared in Boltset mapping',
+            reference:'Browser edit for this class and revision',authority:'user profile'};
+        if(!value)return {value:null,status:'invalid-input',rule:'Invalid saved nominal bolt length; review this browser edit.'};
+        const authority=policy.boltMappingAuthority, available=authority?.status==='available'&&/^[a-f0-9]{64}$/.test(authority.sha256??'');
+        const rawDb=typeof policy.boltMappingNominals?.[mm]==='string'?policy.boltMappingNominals[mm]:null;
+        const db=available&&rawDb!==null?explicitInches(rawDb):null;
+        const status=available?'available':authority?.status==='loading'?'loading':'unavailable';
+        const dbRow=available&&Number.isInteger(authority.rows?.[mm])?authority.rows[mm]:null;
+        const key=JSON.stringify([nominalReviewSchema,identity?.classId??null,identity?.revision??identity?.classRevision??null,
+            mm,status,available?authority.sha256:null,db,dbRow,value]);
+        const witness={key,schema:nominalReviewSchema,classId:identity?.classId??null,revision:identity?.revision??identity?.classRevision??null,
+            mm,savedRaw:raw,savedValue:value,dbRaw:rawDb,dbValue:db,dbStatus:status,dbRow,
+            dbSha:available?authority.sha256:null,dbWorkbookSha:available?authority.workbookSha??null:null};
+        const reviewed=entry.review?.schema===nominalReviewSchema&&entry.review.key===key&&
+            typeof entry.review.reference==='string'&&entry.review.reference.trim()&&entry.review.reference.length<=240;
+        if(available&&db===value)return {value:db,status:'resolved',rule:'Repository nominal bolt length table',
+            reference:'DB nominal mm to inch pairs in CAPS mapping JSON',authority:'mapping table',
+            ...(reviewed&&entry.review.choice==='db'?{nominalReview:{...witness,choice:'db',reference:entry.review.reference,previousValue:entry.review.previousValue??null}}:{})};
+        // A failed/in-flight fetch cannot authorize an old value; a successfully
+        // loaded catalogue with no pair can be reconciled only with a fresh reference.
+        if(available&&identity?.classId&&witness.revision&&reviewed&&entry.review.choice==='override')
+            return {value,status:'resolved',rule:'Explicitly reconciled nominal bolt length override',
+                reference:'Browser edit; '+entry.review.reference,authority:'user profile',nominalReview:{...witness,choice:'override',reference:entry.review.reference},
+                nominalConflict:{...witness,disposition:'override-reviewed'}};
+        // Owner-selected authority: a qualified exact current DB pair wins
+        // by default. Retain the different saved value as an optional review,
+        // never as a blocker or as an implied engineering/user approval.
+        if(available&&db!==null)
+            return {value:db,status:'resolved',rule:'Repository nominal bolt length table',
+                reference:'DB nominal mm to inch pairs in CAPS mapping JSON',authority:'mapping table',
+                nominalReview:{...witness,choice:'db-default',reference:'Exact current DB default; saved value retained for optional review'},
+                nominalConflict:{...witness,disposition:'db-default'}};
+        const why=status==='loading'?'current DB is loading':status==='unavailable'?'current DB is unavailable':
+            db===null?'current DB has no exact nominal pair':'current DB is '+db+' in';
+        return {value:null,status:'authority-conflict',rule:'Saved nominal bolt length '+value+' in for '+mm+' mm conflicts or awaits authority: '+why+'. Review before export.',
+            nominalConflict:witness};
     }
     const validBoltRow=row=>row.length===6&&[0,1,4].every(i=>dn(val(row,i)))&&val(row,3).toLowerCase()==='x'&&/^\d{10}$/.test(val(row,5));
     const boltInch=value=>explicitInches(normalize(value).replace(/\s*\/\s*/g,'/'));
@@ -410,16 +457,139 @@ const CapsFamily = (() => {
         val(row,1)===socketPlugDescription&&splitDefinitionRange(row)&&val(row,3);
     const scopedSource=(family,record)=>inScope(family,record.section)||
         family==='misc'&&record.section==='Alternative'&&record.dialect===socketPlugDialect;
-    const splitMiscDescriptions=Object.freeze({'Orifice flange set':'ORFS','Gasket spiral wound':'GKSW'});
+    const splitMiscDescriptions=Object.freeze({'Orifice flange set':'ORFS','Gasket spiral wound':'GKSW','Meterrun':'MTRR'});
     const isSplitMiscDescription=description=>Object.hasOwn(splitMiscDescriptions,description);
-    const splitMiscDefinition=row=>row?.length===4&&isSplitMiscDescription(val(row,1))&&
-        val(row,0)===splitMiscDescriptions[val(row,1)]&&splitDefinitionRange(row)&&val(row,3);
+    // Structure is independent of engineering policy. Exact known pairs below
+    // retain legacy qualification; previously unseen pairs require confirmation.
+    const splitComponentDefinition=row=>row?.length===4&&boltCode(val(row,0))&&
+        !!val(row,1)&&!!splitDefinitionRange(row)&&!!val(row,3);
+    const splitMiscDefinition=splitComponentDefinition;
+    // SHA-256 for a small, canonical, UTF-8 definition signature. Mapping is
+    // synchronous in both routes; keep the source material out of persisted keys.
+    // This standard digest is independently checked against Node/WebCrypto.
+    const dynamicSchema='caps-component-policy/v2';
+    const digestDefinition=text=>{
+        const k=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+            0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+            0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+            0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+            0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+            0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+            0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+            0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+        const bytes=encodeURIComponent(text).replace(/%([0-9A-F]{2})/g,(_,hex)=>String.fromCharCode(parseInt(hex,16)));
+        const n=bytes.length, padded=new Uint8Array(Math.ceil((n+9)/64)*64), data=new DataView(padded.buffer);
+        for(let i=0;i<n;i++)padded[i]=bytes.charCodeAt(i);
+        padded[n]=128;data.setUint32(padded.length-8,Math.floor(n/0x20000000));data.setUint32(padded.length-4,n*8);
+        const h=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+        const w=new Uint32Array(64), r=(x,b)=>(x>>>b)|(x<<(32-b));
+        for(let off=0;off<padded.length;off+=64){
+            for(let i=0;i<16;i++)w[i]=data.getUint32(off+4*i);
+            for(let i=16;i<64;i++){
+                const a=w[i-15],b=w[i-2];w[i]=(w[i-16]+(r(a,7)^r(a,18)^(a>>>3))+w[i-7]+(r(b,17)^r(b,19)^(b>>>10)))>>>0;
+            }
+            let [a,b,c,d,e,f,g,j]=h;
+            for(let i=0;i<64;i++){
+                const t=(j+(r(e,6)^r(e,11)^r(e,25))+((e&f)^(~e&g))+k[i]+w[i])>>>0;
+                const u=((r(a,2)^r(a,13)^r(a,22))+((a&b)^(a&c)^(b&c)))>>>0;
+                j=g;g=f;f=e;e=(d+t)>>>0;d=c;c=b;b=a;a=(t+u)>>>0;
+            }
+            [a,b,c,d,e,f,g,j].forEach((v,i)=>{h[i]=(h[i]+v)>>>0;});
+        }
+        return h.map(x=>x.toString(16).padStart(8,'0')).join('');
+    };
+    function dynamicDefinitionSignature(source,family,m,x,description){
+        // Exact current source text, per column and fragment in source order.
+        // Positions and file-local IDs are evidence checks, not signature inputs.
+        const facts=x.logical?.columns?.map(c=>c.map(f=>f.fact))??x.from.map(c=>[c.fact]);
+        if(facts.length!==4||facts.some(c=>!c.length))return null;
+        for(const f of x.materialContinuation??[])if(!facts[3].some(g=>g?.id===f?.id))facts[3].push(f);
+        if(!facts.flat().every(f=>f?.id&&typeof f.raw==='string'&&source.ledger.has(f.id)&&
+            (source.ledger.get(f.id)?.raw===undefined||source.ledger.get(f.id).raw===f.raw)))return null;
+        return digestDefinition(JSON.stringify([dynamicSchema,family,m.dialect,m.section,x.section,x.short,description,x.desc,
+            x.lo,x.hi,facts.map(c=>c.map(f=>f.raw))]));
+    }
+    const dynamicKey=(family,dialect,short,description,signature)=>JSON.stringify([dynamicSchema,family,dialect,short,description,signature]);
+    function dynamicComponentDecision(source,selection,family,m,x,description,codeFact,definitionFact,at,mesc){
+        const supported=family==='misc'&&m.dialect===splitMiscDialect||
+            family==='reducing'&&m.dialect===splitBranchDialect;
+        if(!supported||source.structure?.provenanceMode!=='audited-docx'||!source.revision||!source.htmlSha256||
+            !boltCode(x.short)||!description||!/^[0-9]{10}$/.test(mesc)||
+            ![...x.from.map(c=>c.fact),codeFact,definitionFact].every(f=>f?.id&&source.ledger.has(f.id)))return null;
+        const definitionSignature=dynamicDefinitionSignature(source,family,m,x,description);
+        if(!definitionSignature)return null;
+        const key=dynamicKey(family,m.dialect,x.short,description,definitionSignature);
+        const fileKey=JSON.stringify([source.revision,source.htmlSha256,key]);
+        const file=selection.dynamicFilePolicies?.[fileKey], saved=selection.dynamicPolicies?.[key];
+        const valid=(v,scope)=>v?.schema===dynamicSchema&&v.key===key&&v.scope===scope&&
+            (scope!=='file'||v.fileKey===fileKey)&&['none','word',...(scope==='file'?['skip']:[])].includes(v.schedule);
+        const decision=valid(file,'file')?file:valid(saved,'remember')?saved:null;
+        return {key,fileKey,definitionSignature,family,dialect:m.dialect,component:x.short,description,
+            occurrence:{at,mesc,material:componentMaterial(x).value,lo:x.lo,hi:x.hi,definition:x.from[3].fact},
+            decision};
+    }
     const splitValveBody=row=>row?.length===4&&boltCode(val(row,0))&&val(row,1)&&
         splitDefinitionRange(row)&&/^Body:\s*\S/i.test(val(row,3));
     const valveContinuation=row=>row?.length===4&&row.slice(0,3).every(c=>c.text==='');
+    // The structural resolver never manufactures source facts. Bind its logical
+    // record to the exact physical cells for mapping, while keeping fragments separate.
+    function logicalDefinitionView(structure,tableId,grid,i){
+        if(structure?.provenanceMode!=='audited-docx')return null;
+        const block=structure.blocks?.find(b=>b.kind==='material-definitions'&&b.tableId===tableId);
+        const record=block?.definitions?.find(d=>d.row===i+1);
+        if(!record)return null; // Existing source-only dialects remain supported.
+        const row=grid[i],factId=c=>c?.fact?.id??c?.headingFact?.id;
+        if(row?.length!==4||record.cellIds?.length!==4||!record.cellIds.every((id,j)=>factId(row[j])===id)||record.columns?.length!==4)
+            return {invalid:true,reason:'Resolved definition does not match its physical primary row.'};
+        const seen=new Set(),columns=[];
+        for(let j=0;j<4;j++){
+            const c=record.columns[j];if(c.column!==j+1||!Array.isArray(c.fragments))return {invalid:true,reason:'Invalid logical definition column.'};
+            const fragments=[];
+            for(const f of c.fragments){
+                const physical=grid[f.row-1]?.[j],fact=physical?.fact;
+                const validKind=f.kind==='primary'?f.row===i+1:f.kind==='continuation'&&f.row>i+1&&!val(grid[f.row-1],0);
+                if(!validKind||f.column!==j+1||!fact?.id||fact.id!==f.cellId||fact.raw!==f.raw||seen.has(f.cellId))
+                    return {invalid:true,reason:'Logical continuation is stale or does not match the preserved Word cell.'};
+                seen.add(f.cellId);fragments.push({kind:f.kind,cell:physical,fact,row:f.row,column:f.column});
+            }
+            columns.push(fragments);
+        }
+        if(columns[0].length!==1||columns[0][0].kind!=='primary')return {invalid:true,reason:'Logical definition has no unique physical primary key.'};
+        const effective=row.slice(),ambiguous=[];
+        for(const j of [1,2,3]){
+            if(!val(row,j)){
+                // A sole physical fragment can fill a formerly empty logical column.
+                // For D, an explicit Body is distinct from Trim; never use a trim-only cell as body.
+                const f=columns[j].filter(x=>j!==3||!/^Trim:\s*/i.test(normalize(x.fact.raw)));
+                if(f.length===1)effective[j]=f[0].cell;
+                else if(f.length>1)ambiguous.push(j+1);
+            }
+            if(j!==3&&columns[j].length>1&&!ambiguous.includes(j+1))ambiguous.push(j+1);
+        }
+        const continued=columns.flatMap(c=>c.filter(x=>x.kind==='continuation'));
+        return {row:effective,columns,continued,ambiguous,recordId:record.cellIds[0]};
+    }
+    // Compose AC from the exact D-column fragments of one proven logical definition.
+    // The inserted newline is a formatting separator only; no material is inferred.
+    function componentMaterial(x,preserve=true){
+        const primary=x.from[3]?.fact, logical=x.logical?.columns[3]?.map(f=>f.fact);
+        const facts=[...new Map((logical?.length?logical:[primary,...(x.materialContinuation??[])])
+            .filter(f=>f?.id&&normalize(f.raw)).map(f=>[f.id,f])).values()];
+        const fragments=facts.filter(f=>f.id!==primary?.id);
+        return {value:facts.length>1?facts.map(f=>f.raw).join('\n'):preserve?x.from[3].text:x.mat,
+            facts:facts.length?facts:[primary].filter(Boolean),fragments};
+    }
+    function boltDefinitionView(source,t,grid,i){
+        const logical=logicalDefinitionView(source.structure,t.id,grid,i);
+        if(logical?.invalid||logical?.ambiguous.length)return null;
+        const row=logical?.row??grid[i], facts=[row[3]?.fact,...(logical?.columns[3]??[])
+            .filter(f=>f.kind==='continuation'&&f.fact.id!==row[3]?.fact?.id).map(f=>f.fact)].filter(Boolean);
+        const material=facts.length>1?facts.map(f=>f.raw).join('; '):row[3]?.text??'';
+        return {row,table:t.number,i,material,facts};
+    }
     const splitReducingDialect='split-reducing-pairs/v1';
     const splitBranchDialect='split-branch-ranges/v1';
-    const splitBranchCodes=new Set(['BN3P','BN3T','BR3B','BR6B','BROB','BRSB']);
+    const splitBranchCodes=new Set(['BN3F','BN3P','BN3T','BR3B','BR6B','BROB','BRSB']);
     const standaloneReducing=m=>[splitReducingDialect,splitBranchDialect].includes(m.dialect);
     const scheduleToken=value=>/^[1-9]\d{0,2}S?$/i.test(value);
     const compactThermowellDialect='compact-thermowell/v1';
@@ -614,6 +784,13 @@ const CapsFamily = (() => {
             }
         }
         for(const [i,{table,rows}] of tables.entries()){
+            // New resolver events use the same preserved scope semantics as ordinary heading tables.
+            for(const event of source.structure?.eventsByTable?.[table.id]??[]){
+                if(event.kind==='bolting')underBolting=true;
+                else if(['assemblies','alternative-assemblies','components','definitions','reducing','schedule','alternative-components','alternative-definitions','alternative-reducing'].includes(event.kind))underBolting=false;
+                if(['alternative-components','alternative-definitions','alternative-reducing'].includes(event.kind))section='Alternative';
+                else if(['components','reducing'].includes(event.kind))section='Standard';
+            }
             const first=normalize(rows[0]?.[0]?.heading), second=val(rows[0],1);
             const match=boltHeadingMatch(first);
             const picked=match?.mode==='review'?match.candidates.find(c=>c.title===headingChoices[table.id]):null;
@@ -674,7 +851,8 @@ const CapsFamily = (() => {
                 const valve=matrices.valves.find(m=>m.dialect===splitValveDialect&&m.id===prior?.table.id&&m.section===section);
                 if(valve&&valve.number+1===table.number&&valve.headerTable+2===table.number&&
                     prior.table.table.parentElement===table.table.parentElement&&rows.slice(1).some(row=>
-                        row.length===valve.dns.length+2&&isSplitMiscDescription(val(row,0)))){
+                        row.length===valve.dns.length+2&&!!val(row,0)&&
+                            (/^\d{6}$/.test(val(row,1))&&row.slice(2).some(c=>/^\d{4}$/.test(normalize(c.text)))||isSplitMiscDescription(val(row,0))))){
                     matrices.misc.push({id:table.id,number:table.number,title:first,dns:valve.dns,section,kind:'wide',
                         start:1,headerId:valve.headerId,headerTable:valve.headerTable,dialect:splitMiscDialect});
                 }
@@ -687,12 +865,15 @@ const CapsFamily = (() => {
                     ...(definitionRows.some(r=>Object.hasOwn(splitReducingCodes,val(r,0)))?[splitReducingDialect]:[]),
                     ...(definitionRows.some(r=>splitBranchCodes.has(val(r,0)))?[splitBranchDialect]:[])
                 ];
-                if(dialects.length)contexts.push({family:'reducing',id:table.id,number:table.number,title:first,section,dialects});
+                if(dialects.length||definitionRows.some(splitComponentDefinition))
+                    contexts.push({family:'reducing',id:table.id,number:table.number,title:first,section,dialects});
             }
             // These physical columns are Branch DN, run start, separator, and run end.
             const branchCodes=rows[0].slice(4).map((_,i)=>val(rows[0],i+4));
+            const resolvedBranch=source.structure?.blocks?.find(b=>b.tableId===table.id&&b.kind==='branch-range'&&
+                b.columns.firstMesc===5&&b.componentHeaders?.length===branchCodes.length&&b.componentHeaders.every((k,j)=>k===branchCodes[j]));
             if(['Branch','Run','','pipe'].every((name,k)=>val(rows[0],k)===name)&&branchCodes.length&&
-                new Set(branchCodes).size===branchCodes.length&&branchCodes.every(k=>splitBranchCodes.has(k))){
+                new Set(branchCodes).size===branchCodes.length&&(branchCodes.every(k=>splitBranchCodes.has(k))||resolvedBranch)){
                 matrices.reducing.push({id:table.id,number:table.number,title:'Branch with run DN range',section,kind:'range',
                     branch:0,min:1,max:3,first:4,components:branchCodes,start:1,dialect:splitBranchDialect});
             }
@@ -746,7 +927,10 @@ const CapsFamily = (() => {
             if(first==='Instruments'&&rows[0].length===1&&inScope('thermowell',section)&&
                 rows[1]?.length===4&&rows[1].every(c=>c.text==='')){
                 const parsed=rows.slice(2).map(compactThermowellDefinition).filter(Boolean);
-                const sizes=[...new Set(parsed.filter(x=>x.length===null&&parsed.some(y=>y.size===x.size&&y.length!==null)).map(x=>x.size))];
+                // A source-owned exact DN-only definition is sufficient even when
+                // no named length definitions exist. Admission still verifies
+                // the unique physical length/MESC and exact source evidence.
+                const sizes=[...new Set(parsed.filter(x=>x.length===null).map(x=>x.size))];
                 if(sizes.length)compactThermowellContexts.push({family:'thermowell',id:table.id,number:table.number,
                     title:first,section,sizes,dialect:compactThermowellDialect});
             }
@@ -797,6 +981,14 @@ const CapsFamily = (() => {
                 r.length===4&&boltCode(val(r,0))&&/^Studbolt with nuts$/i.test(val(r,1))&&val(r,2)==='-'&&val(r,3))){
                 for(const family of ['coated','standard'])if(inScope(family,section))
                     contexts.push({family,id:table.id,number:table.number,title:'Studbolt definitions',section});
+            }else if(first==='Miscellaneous'&&source.structure?.blocks?.some(b=>b.tableId===table.id&&b.kind==='material-definitions')){
+                // A merged title/header/body can carry both standard and coated studbolts.
+                // Require the resolver's exact physical record, including coating continuation.
+                for(const family of ['coated','standard'])if(inScope(family,section)&&
+                    !contexts.some(c=>c.id===table.id&&c.family===family)&&rows.some((_,i)=>{
+                        const d=boltDefinitionView(source,{id:table.id,number:table.number},rows,i);
+                        return d&&compactDefinition(d.row)&&draftCoating.test(d.material)===(family==='coated');
+                    }))contexts.push({family,id:table.id,number:table.number,title:'Studbolt definitions',section});
             }
         }
         const tableParents=new Map(tables.map(({table})=>[table.id,table.table.parentElement]));
@@ -824,6 +1016,24 @@ const CapsFamily = (() => {
         const splitReducing=matrices.reducing.filter(standaloneReducing);
         if(splitPipe||splitReducing.length||matrices.valves.some(m=>m.dialect===splitValveDialect)){
             const parents=tableParents;
+            // Discover unknown branch codes from the audited matrix heading, not from a code list.
+            // Add only exact preceding definition tables within the same section and parent.
+            for(const m of splitReducing.filter(v=>v.dialect===splitBranchDialect)){
+                const audited=source.structure?.blocks?.some(b=>b.tableId===m.id&&b.kind==='branch-range'&&
+                    b.componentHeaders?.length===m.components.length&&b.componentHeaders.every((code,i)=>code===m.components[i]));
+                if(!audited)continue;
+                for(const {table,rows} of tables){
+                    if(table.number>=m.number||parents.get(table.id)!==parents.get(m.id)||
+                        val(rows[0],0)!=='Reducing fittings'||rows[0].length!==1||
+                        rows[1]?.length!==4||!rows[1].every(c=>c.text===''))continue;
+                    // Definition tables discovered in the ordinary scope pass retain their true section.
+                    const c=contexts.find(c=>c.id===table.id&&c.family==='reducing');
+                    if(!c||c.section!==m.section)continue;
+                    if(rows.slice(2).some(r=>splitComponentDefinition(r)&&m.components.includes(val(r,0))&&
+                        !Object.hasOwn(splitReducingCodes,val(r,0)))&&!c.dialects.includes(splitBranchDialect))
+                        c.dialects.push(splitBranchDialect);
+                }
+            }
             for(const m of splitReducing){
                 m.definitionIds=contexts.filter(c=>c.dialects?.includes(m.dialect)&&c.number<m.number&&
                     c.section===m.section&&parents.get(c.id)===parents.get(m.id)).map(c=>c.id);
@@ -839,6 +1049,7 @@ const CapsFamily = (() => {
                 schedules.push({...schedule,fittingMatrixIds,reducingMatrixIds,valveMatrixIds});
             }
         }
+        for(let i=contexts.length-1;i>=0;i--)if(contexts[i].dialects?.length===0)contexts.splice(i,1);
         for(const family of ['coated','standard']){
             const counts=new Map();
             const key=m=>JSON.stringify([m.section,boltHeadingIdentity(m.mappingTitle??m.title)]);
@@ -927,7 +1138,7 @@ const CapsFamily = (() => {
         const legacy=legacyWordScheduleRule(family,description,dialect,short);
         if(legacy!==null)return legacy;
         if(family==='misc'&&dialect===socketPlugDialect)return description===socketPlugDescription&&short==='BPAOW'?false:null;
-        if(family==='misc')return dialect===splitMiscDialect?(isSplitMiscDescription(description)?false:null):miscSchedule(description);
+        if(family==='misc')return dialect===splitMiscDialect?(splitMiscDescriptions[description]===short?false:null):miscSchedule(description);
         if(family==='pipe')return true;
         // Non-BW valves have no pipe-schedule fields; BW uses the exact class DN wall.
         if(family==='valves'||family==='thermowell')return false;
@@ -944,7 +1155,8 @@ const CapsFamily = (() => {
             if(/^(?:CAP|COUPLING|ELBOW|TEE EQUAL|UNION)\b.*\bSW$/.test(description))return false;
         }
         if(family==='reducing'){
-            if(dialect===splitBranchDialect)return /^Branch (?:outlet bw|fitting thrd|fiti{1,2}ng plain|fitting plain)$/.test(description)?true:null;
+            if(dialect===splitBranchDialect)return splitBranchCodes.has(short)&&
+                (short==='BN3F'?description==='Branch fitting flgd':/^Branch (?:outlet bw|fitting thrd|fiti{1,2}ng plain|fitting plain)$/.test(description))?true:null;
             if(dialect===splitReducingDialect)return Object.values(splitReducingCodes).includes(description)?true:null;
             if(short==='CIAOB'&&description==='WELD-IN CON. INS. BW')return true;
             if(/^(?:BRANCH (?:FLGD|NIPPLE|OUTLET)|BOSSET|REDUCER|SWAGE)\b/.test(description)||
@@ -1005,6 +1217,26 @@ const CapsFamily = (() => {
         return JSON.stringify([g.mesc,g.definition.short,g.definition.mat,d,
             uses.map(u=>[u.table,u.row,u.column,u.quantity,u.codeFact.id,u.headingFact.id,u.descriptionFact.id])]);
     }
+    // A connection heading is not evidence of flange DN. A manual catalogue review
+    // binds the unique Word definition and every distinct physical use to an external reference.
+    function lapReferenceKey(g){
+        const uses=g.uses??[], defs=g.defs??[];
+        if(uses.length<2||!g.definition||!g.mesc||g.sourceDn||g.ownedDns?.length!==0||
+            !defs.length||defs.some(x=>x.short!==g.definition.short||x.mat!==g.definition.mat||!x.shortFact?.id||!x.materialFact?.id)||
+            uses.some(u=>u.mesc!==g.mesc||u.dn||!u.headingFact?.id||!u.codeFact?.id||!u.descriptionFact?.id||
+                !/^[1-9]\d*$/.test(u.quantity)))return null;
+        if(new Set(uses.map(u=>u.codeFact.id)).size!==uses.length||
+            new Set(uses.map(u=>JSON.stringify([u.table,u.row,u.column]))).size!==uses.length)return null;
+        return JSON.stringify(['lap-reference/v1',g.mesc,g.definition.short,g.definition.mat,
+            defs.map(x=>[x.table,x.row,x.shortFact.id,x.materialFact.id]),
+            uses.map(u=>[u.table,u.row,u.column,u.quantity,u.headerDn,u.heading,u.codeFact.id,u.headingFact.id,u.descriptionFact.id])]);
+    }
+    function lapReferenceChoice(g,choice,source){
+        const key=lapReferenceKey(g);
+        return !!key&&choice?.mode==='input'&&choice.catalogueKey===key&&
+            Object.hasOwn(npsByDn,choice.dn)&&!!normalize(choice.reference)&&normalize(choice.reference).length<=240&&
+            (!source||(!!source.revision&&!!source.htmlSha256&&choice.wordSha===source.revision&&choice.htmlSha===source.htmlSha256));
+    }
     function mapLap(source,discovery,selection,inchesPlaces,policy) {
         const identity=source.classIdentity;
         if(!identity)throw Error('Word does not identify one piping class and revision.');
@@ -1027,7 +1259,9 @@ const CapsFamily = (() => {
             if(!g.definition){problem('No unique Word short name and material for this flange.');continue;}
             const size=normalize(input?.dn);
             const confirmed=input?.mode==='header'&&size===g.suggestedDn&&!g.sourceDn&&g.ownedDns.length===0&&g.headerDns.length===1;
-            const manual=input?.mode==='input'&&!!normalize(input.reference)&&normalize(input.reference).length<=240;
+            const boundReference=lapReferenceChoice(g,input,source);
+            const manual=input?.mode==='input'&&!!normalize(input.reference)&&normalize(input.reference).length<=240&&
+                (g.uses.length===1||boundReference);
             const d=g.sourceDn??((confirmed||manual)?size:null);
             if(!d||!dn(d)||!Object.hasOwn(npsByDn,d)){problem('Confirm flange DN from the header or enter a supported DN with a source reference.');continue;}
             const x=g.definition, key=rowKey('lap',x.short,d,null,g.mesc);
@@ -1053,7 +1287,7 @@ const CapsFamily = (() => {
             accepted.push({key,cells:out,at,fields,context:{table:x.table,row:x.row},
                 direct:[...sources,...g.defs.flatMap(v=>[v.shortFact,v.materialFact])].filter(f=>f?.id),
                 derived:{lapEvidence:g.uses,flangeDn:{value:d,mode:g.sourceDn?'word':input.mode,reference:input?.reference??null},
-                    wordRevision:identity.classRevision}});
+                    ...(boundReference?{lapReferenceKey:input.catalogueKey}:{}),wordRevision:identity.classRevision}});
         }
         return {family:'lap',columns,accepted,issues,excluded,waitingForClass,corrosion,revision,
             classId:identity.classId,wordSha:source.revision,htmlSha:source.htmlSha256,selection:{...selection,inchesPlaces},profile:policyVersion,exportPolicy:policy};
@@ -1081,8 +1315,10 @@ const CapsFamily = (() => {
         // Count across the entire source; filtering a bundle/DN must not hide a collision.
         const full=mescBasis(discovery,'valves',{matrixIds:discovery.matrices.valves.map(v=>v.id)});
         const counts=new Map();
-        for(const row of full.rows)if(row.valveAlphaKey)counts.set(row.wordCode,(counts.get(row.wordCode)??0)+1);
-        const eligible=full.rows.filter(row=>row.valveAlphaKey&&counts.get(row.wordCode)===1);
+        // The receiving identity is the exact two source fragments concatenated,
+        // not a whitespace-decorated display label. Count before scoped filtering.
+        for(const row of full.rows)if(row.valveAlphaKey)counts.set(row.alphaCapsCode,(counts.get(row.alphaCapsCode)??0)+1);
+        const eligible=full.rows.filter(row=>row.valveAlphaKey&&counts.get(row.alphaCapsCode)===1);
         const wanted=new Set(Array.isArray(selection.valveAlphaApprovals)?selection.valveAlphaApprovals:[]);
         return new Set(eligible.filter(row=>wanted.has(row.valveAlphaKey)).map(row=>row.valveAlphaKey));
     }
@@ -1100,8 +1336,20 @@ const CapsFamily = (() => {
     const physicalMescKey=at=>JSON.stringify([at?.section??null,at?.table,at?.row,at?.column,at?.dn,at?.branchDn??null]);
     const rangePositionKey=at=>physicalMescKey({...at,dn:null,branchDn:null});
     // Enumerate the Word MESC position and size before reading any definition.
-    function specialMescBasis(discovery,family,selection){
+    function specialMescBasis(discovery,family,selection,source){
         const rows=[],notes=[];
+        if(isBoltFamily(family)){
+            const seen=new Map();
+            for(const group of ['standard','coated'])for(const m of discovery.matrices[group]){
+                const grid=discovery.tables.get(m.id)??[];
+                for(const [i,row] of grid.slice(m.start).entries())if(validBoltRow(row)&&boltInch(val(row,2))){
+                    const code=val(row,5),items=seen.get(code)??[];
+                    items.push({family:group,diameter:boltInch(val(row,2)),mm:val(row,4),location:'table '+m.number+' row '+(m.start+i+1),title:m.title});seen.set(code,items);
+                }
+            }
+            for(const [mesc,items] of seen)if(items.some(x=>x.family===family)&&new Set(items.map(x=>x.diameter+'|'+x.mm)).size>1)
+                notes.push('WARNING: MESC '+mesc+' has conflicting Word bolt dimensions: '+items.map(x=>x.title+' ('+x.location+'): '+x.diameter+' in × '+x.mm+' mm').join('; ')+'. Source values retained; resolve before accepting catalogue identity.');
+        }
         const add=(mesc,at,evidence,description,shape,reason=null)=>{
             if(!mesc||mesc==='-')return;
             if(!reason&&!/^\d{10}$/.test(mesc))reason='The numeric CAPS layout requires an exact ten-digit MESC.';
@@ -1170,12 +1418,14 @@ const CapsFamily = (() => {
         if(family==='lap')for(const g of discovery.lapCandidates??[]){
             const choice=selection.lapInputs?.[g.key], key=lapCatalogueKey(g);
             const grouped=!!key&&choice?.catalogueKey===key&&choice.mode==='header'&&choice.dn===g.suggestedDn;
-            if(grouped){
+            const manualGroup=lapReferenceChoice(g,choice,source);
+            if(grouped||manualGroup){
                 const u=g.uses[0], d=choice.dn;
                 const lapUses=g.uses.map(v=>({at:{table:v.table,row:v.row,column:v.column},quantity:v.quantity,heading:v.heading,
                     mesc:v.codeFact,size:v.headingFact,description:v.descriptionFact}));
                 add(g.mesc,{...lapUses[0].at,dn:+d},{mesc:u.codeFact,size:u.headingFact},g.name,
-                    {kind:'lap',variant:u.heading,sizeMode:'confirmed-word-heading',nps:npsByDn[d],lapUses});
+                    {kind:'lap',variant:u.heading,sizeMode:manualGroup?'confirmed-reference':'confirmed-word-heading',nps:npsByDn[d],lapUses,
+                        ...(manualGroup?{lapReferenceKey:choice.catalogueKey,lapReference:normalize(choice.reference)}:{})});
                 continue;
             }
             for(const u of g.uses??[]){
@@ -1229,6 +1479,37 @@ const CapsFamily = (() => {
         instrument:{columns:instrumentMasterColumns,parse:parseInstrumentMaster}
     });
     const draftCoating=/\b(?:coated|zn[- ]ni|plated|electro\s*pl|galvani[sz]ed|ptfe)\b/i;
+    // Exact owner workbook evidence, never an admission decision. No nearest-match or class-specific fallback.
+    function instrumentWorkbookPrefill(source,discovery,g,definitions,refs,prior){
+        const db=refs.boltWorkbook,mm=g.suggestion?.mm;
+        if(db?.schema!=='caps-bolt-mappings/v1'||!Array.isArray(db.materialMappings)||prior||!definitions.length||!g.count||!g.suggestion||g.conflicts||!g.uses.length||
+            g.uses.some(u=>u.ambiguous||u.count!==g.count||!u.headingFact?.id||!u.countFact?.id||!u.codeFact?.id)||
+            !g.matches?.length||g.matches.some(m=>!m.diameterFact?.id||!m.mmFact?.id||!m.mescFact?.id))return null;
+        const material=normalize(discovery.tables.get(source.classIdentity?.tableId)?.[0]?.[0]?.heading);
+        if(!material)return null;
+        // Resolve the exact database short name against logical Word material, including
+        // column-D continuation evidence: a coated definition must never stand in for standard.
+        const candidates=db.materialMappings.filter(r=>normalize(r.classMaterial)===material&&
+            boltHeadingIdentity(r.title)===boltHeadingIdentity(instrumentTitle)&&definitions.some(d=>d.short===r.wordCode));
+        if(!candidates.length||candidates.some(r=>!boltCode(r.variantCode)||!Number.isInteger(r.sourceRow)||r.sourceRow<1)||
+            new Set(candidates.map(r=>JSON.stringify([r.wordCode,r.variantCode]))).size!==1)return null;
+        const matching=definitions.filter(d=>d.short===candidates[0].wordCode);
+        if(matching.length!==1)return null;
+        const definition=matching[0],context=discovery.contexts.find(t=>t.number===definition.table&&t.family==='standard');
+        const logical=context&&boltDefinitionView(source,context,discovery.tables.get(context.id),definition.row-1);
+        if(!logical||draftCoating.test(logical.material)||normalize(logical.material)!==normalize(definition.mat))return null;
+        const inch=explicitInches(db.nominalInches?.[mm]),nominalRow=db.nominalSourceRows?.[mm];
+        if(!inch||!Number.isInteger(nominalRow)||nominalRow<1||
+            refs.pairs?.[mm]&&explicitInches(refs.pairs[mm])!==inch)return null;
+        const variant=candidates[0].variantCode,wordRows=candidates.map(r=>r.sourceRow).join(', ');
+        const loc=g.uses.map(u=>'T'+u.table+' R'+u.row).join(' / ');
+        const dims=g.matches.map(m=>'T'+m.table+' R'+m.row).join(', ');
+        const reference='DB bolt master: short names bolts row '+wordRows+
+            '; boltlength mm vs in row '+nominalRow+'; Word '+loc+'; dimensions '+dims+
+            '; definition T'+definition.table+' R'+definition.row;
+        if(reference.length>200)return null;
+        return {variant,inch,reference,definition};
+    }
     function buildMasterDraft(kind,source,discovery,selections,refs={}) {
         if(!Object.hasOwn(draftSpecs,kind))throw Error('Unsupported lookup type.');
         const identity=source.classIdentity,{classId,classRevision:revision}=identity??{};
@@ -1254,24 +1535,27 @@ const CapsFamily = (() => {
                         && new Set(g.uses.map(u=>normalize(u.heading))).size===g.uses.length;
                     if(!usable||!g.dn||!g.mesc){held++;continue;}
                     const prior=pick(instrumentMasterKey(classId,revision,family,g.dn,g.mesc));
-                    const def=defs.length===1?defs[0]:null;
+                    const prefill=instrumentWorkbookPrefill(source,discovery,g,defs,refs,prior);
+                    const def=prefill?.definition??(defs.length===1?defs[0]:null);
                     const match=prior&&def&&prior.wordCode===def.short&&normalize(prior.material)===normalize(def.mat)
                         &&(!g.count||prior.count===g.count)&&(!g.suggestion||
                             prior.diameter===g.suggestion.diameter&&prior.mm===g.suggestion.mm)
                         &&prior.assemblies.map(normalize).sort().join('|')===g.uses.map(u=>normalize(u.heading)).sort().join('|')?prior:null;
-                    const [inch,authority]=nominal(g.suggestion?.mm??match?.mm,match);
+                    const [inch,authority]=prefill?[prefill.inch,'Exact Word and DB bolt master — confirmation required']:
+                        nominal(g.suggestion?.mm??match?.mm,match);
                     const loc=g.uses.map(evidence).join(' / ');
                     results.push({key:instrumentMasterKey(classId,revision,family,g.dn,g.mesc),loc,label:g.uses.map(u=>u.heading).join(' / '),
+                        ...(prefill?{exactInstrumentPrefill:true}:{}),
                         wordDefinitions:defs.map(d=>({code:d.short,material:d.mat})),
                         editable:['caps_variant_code','nominal_length_in','source_reference','disposition',
                             ...(def?[]:['word_studbolt_code']),...(g.count?[]:['bolt_count']),
                             ...(g.suggestion?[]:['bolt_diameter_in','bolt_length_mm'])],
                         domains:{disposition:['reference-only','approved']},authority:authority||'Needs CAPS reference',
-                        values:{...id,family,pipe_dn:g.dn,mesc:g.mesc,word_studbolt_code:def?.short??'',caps_variant_code:match?.variantCode??'',
+                        values:{...id,family,pipe_dn:g.dn,mesc:g.mesc,word_studbolt_code:def?.short??'',caps_variant_code:match?.variantCode??prefill?.variant??'',
                             bolt_count:g.count??match?.count??'',bolt_diameter_in:g.suggestion?.diameter??match?.diameter??'',
                             bolt_length_mm:g.suggestion?.mm??match?.mm??'',nominal_length_in:inch,
                             material_description:def?.mat??'',disposition:'reference-only',source_assemblies:g.uses.map(u=>normalize(u.heading)).join('|'),
-                            source_reference:clip(authority?authority+'; '+loc:loc+'; confirm reference for missing CAPS values')}});
+                            source_reference:prefill?.reference??clip(authority?authority+'; '+loc:loc+'; confirm reference for missing CAPS values')}});
                 }
                 continue;
             }
@@ -1280,9 +1564,10 @@ const CapsFamily = (() => {
             if(kind==='variant'){
                 for(const m of [...matrices].sort((a,b)=>boltHeadingOrder(a.mappingTitle??a.title)-boltHeadingOrder(b.mappingTitle??b.title))){
                     const loc='Word assembly table '+m.number;
-                    const defs=discovery.contexts.filter(t=>t.family===family&&t.section===m.section&&sel.contextIds.includes(t.id))
-                        .flatMap(t=>(discovery.tables.get(t.id)??[]).flatMap((row,i)=>{
-                            const code=val(row,0),material=val(row,3);
+                    const defs=[...new Map(discovery.contexts.filter(t=>t.family===family&&t.section===m.section&&sel.contextIds.includes(t.id)).map(t=>[t.id,t])).values()]
+                        .flatMap(t=>(discovery.tables.get(t.id)??[]).flatMap((physical,i,grid)=>{
+                            const view=boltDefinitionView(source,t,grid,i);if(!view)return [];
+                            const {row,material}=view,code=val(row,0);
                             return row.length===4&&boltCode(code)&&/^Studbolt with nuts$/i.test(val(row,1))&&val(row,2)==='-'&&
                                 material&&cell(row,0)?.fact?.id&&cell(row,3)?.fact?.id&&draftCoating.test(material)===(family==='coated')?
                                 [{code,material,loc:'definition table '+t.number+', row '+(i+1)}]:[];
@@ -1394,6 +1679,12 @@ const CapsFamily = (() => {
         if(row.kind==='bolt')return result.key===boltKey(family,row.variant,row.at.dn,row.mesc)&&
             Number(result.cells[20])===row.at.dn&&result.cells[10]===row.variant&&
             fieldHas(result,26,row.evidence.mesc)&&fieldHas(result,20,row.evidence.size)&&fieldHas(result,10,row.evidence.title);
+        if(row.kind==='lap'&&row.sizeMode==='confirmed-reference')return Number(result.cells[12])===row.at.dn&&
+            result.derived?.flangeDn?.mode==='input'&&normalize(result.derived.flangeDn.reference)===row.lapReference&&
+            result.derived?.lapReferenceKey===row.lapReferenceKey&&result.derived.lapEvidence?.length===row.lapUses?.length&&
+            row.lapUses.every(u=>fieldHas(result,26,u.mesc)&&fieldHas(result,9,u.description)&&
+                result.derived.lapEvidence.some(v=>v.table===u.at.table&&v.row===u.at.row&&v.column===u.at.column&&
+                    v.quantity===u.quantity&&v.codeFact?.id===u.mesc.id&&v.headingFact?.id===u.size.id));
         if(Number(result.cells[12])!==row.at.dn||!fieldHas(result,12,row.evidence.size))return false;
         if(row.kind==='lap')return result.derived?.lapEvidence?.length===(row.lapUses?.length??1)&&
             result.derived?.flangeDn?.mode===(row.sizeMode==='word'?'word':'header')&&fieldHas(result,26,row.evidence.mesc)&&
@@ -1408,9 +1699,9 @@ const CapsFamily = (() => {
                 fieldHas(result,12,row.evidence.min)&&fieldHas(result,12,row.evidence.max)));
         return result.derived?.suffix?.id===row.evidence.mesc.id&&result.derived?.stem?.id===row.evidence.stem.id;
     }
-    function mescBasis(discovery,family,selection){
+    function mescBasis(discovery,family,selection,source){
         if(!mescFirstFamilies.includes(family))return {supported:false,rows:[],notes:[]};
-        if(['reducing','thermowell','lap'].includes(family)||isBoltFamily(family))return specialMescBasis(discovery,family,selection);
+        if(['reducing','thermowell','lap'].includes(family)||isBoltFamily(family))return specialMescBasis(discovery,family,selection,source);
         const rows=[],notes=[];
         for(const m of discovery.matrices[family].filter(x=>x.kind==='wide'&&scopedSource(family,x)&&selection.matrixIds.includes(x.id))){
             const grid=discovery.tables.get(m.id);
@@ -1440,8 +1731,8 @@ const CapsFamily = (() => {
                         Object.values(evidence).some(f=>!f?.id)?'The source MESC or size lacks an exact Word location.':null;
                     const alphaKey=family==='valves'&&m.dialect===splitValveDialect?valveAlphaKey(evidence,stem,suffix,d):null;
                     rows.push({mesc,wordCode:mesc??[stem,suffix].filter(Boolean).join(' '),at,evidence,
-                        ...(alphaKey?{valveAlphaKey:alphaKey}:{}),
-                        nps:dn(d)?npsByDn[d]??null:null,description:val(row,0),status:reason?'held':'candidate',reason});
+                        ...(alphaKey?{valveAlphaKey:alphaKey,alphaCapsCode:stem+suffix}:{}),
+                        nps:dn(d)?npsByDn[d]??null:null,description:val(row,0),status:reason?'held':'candidate',reason:alphaKey?'Confirm the exact Word alphanumeric valve identifier; CAPS removes only the separator space.':reason});
                 }
             }
         }
@@ -1452,24 +1743,27 @@ const CapsFamily = (() => {
     function mescFirst(source,discovery,family,selection,inchesPlaces,settings){
         if(family==='standard'&&settings?.instrumentMaster)selection={...selection,
             instrumentCatalogue:instrumentCatalogue(discovery,selection,source.classIdentity,settings.instrumentMaster)};
-        const basis=mescBasis(discovery,family,selection), accepted=[],counts=new Map(),resolved=new Map(),issues=new Map(),definitionIssues=new Map();
+        const basis=mescBasis(discovery,family,selection,source), accepted=[],counts=new Map(),resolved=new Map(),issues=new Map(),definitionIssues=new Map(), dynamicIssues=new Map(),nominalIssues=new Map();
         const expand=family==='reducing'&&selection.mescExpandRanges===true;
         const isRangeHold=row=>row.rangePending===true;
-        let classIssues=[],error=null,seeds=basis.rows;
+        let classIssues=[],error=null,seeds=basis.rows,thermowellReview=[];
         if(!basis.supported)return {...basis,columns,accepted};
         if(family==='valves'&&selection.valveAlphaApprovals?.length){
             const alpha=qualifiedValveAlphaKeys(discovery,selection);
             seeds=seeds.map(row=>alpha.has(row.valveAlphaKey)?
-                {...row,mesc:row.wordCode,status:'candidate',reason:null}:row);
+                {...row,mesc:row.alphaCapsCode,status:'candidate',reason:null}:row);
         }
         if(seeds.some(row=>row.status==='candidate'||expand&&isRangeHold(row)))try{
             const mappingSelection={...selection,...(family==='reducing'?{expandRanges:expand}:{}),
                 ...(selection.compactBolt?{compactBolt:{...selection.compactBolt,consolidate:false}}:{})};
             const result=map(source,discovery,family,mappingSelection,inchesPlaces,settings);
             classIssues=result.issues.filter(x=>x.scope==='class').map(x=>x.reason);
+            if(family==='thermowell')thermowellReview=result.thermowellReview??[];
             for(const x of result.issues)if(x.row!=null){
                 issues.set(physicalMescKey(x),x.reason);
-                if(x.definitionCandidates)definitionIssues.set(physicalMescKey(x),x.definitionCandidates);
+                if(x.dynamicProposal)dynamicIssues.set(physicalMescKey(x),x.dynamicProposal);
+                if(x.nominalConflict)nominalIssues.set(physicalMescKey(x),x.nominalConflict);
+                if(x.definitionCandidates)definitionIssues.set(physicalMescKey(x),{definitionCandidates:x.definitionCandidates,...(x.definitionReviewKey?{definitionReviewKey:x.definitionReviewKey}:{})});
                 if(expand&&x.dn==null)issues.set(rangePositionKey(x),x.reason);
             }
             if(expand){
@@ -1524,13 +1818,72 @@ const CapsFamily = (() => {
             const incomplete=match?.derived?.incompleteBoltset===true;
             const missing=match?.fields.find(f=>f.basis==='unresolved'&&!(incomplete&&[6,7,9,24,28].includes(f.index)));
             if(!match||missing)return {...row,status:'held',
-                ...(definitionIssues.has(at)?{definitionCandidates:definitionIssues.get(at)}:{}),
+                ...(definitionIssues.get(at)??{}),...(dynamicIssues.has(at)?{dynamicProposal:dynamicIssues.get(at)}:{}),
+                ...(nominalIssues.has(at)?{nominalConflict:nominalIssues.get(at)}:{}),
                 reason:issues.get(at)??error??missing?.rule??(classIssues.join(' ')||'No uniquely qualified CAPS row from the selected earlier Word tables.')};
             accepted.push(match);
             return {...row,status:incomplete?'incomplete':'ready',fields:match.fields,cells:match.cells,context:match.context,
+                ...(match.derived?.logicalDefinition?{logicalDefinition:match.derived.logicalDefinition}:{}),
+                ...(match.derived?.valveAlphaNormalization?{valveAlphaNormalization:match.derived.valveAlphaNormalization}:{}),
+                ...(match.derived?.definitionReview?{definitionReview:match.derived.definitionReview}:{}),
+                ...(match.derived?.dynamicRule?{dynamicRule:match.derived.dynamicRule}:{}),
+                ...(match.derived?.boltLengthIn?.nominalReview?{nominalReview:match.derived.boltLengthIn.nominalReview}:{}),
                 ...(incomplete?{reason:'Exportable with blank fields: '+match.fields.filter(f=>f.basis==='unresolved').map(f=>columns[f.index]).join(', '),incompleteFields:match.fields.filter(f=>f.basis==='unresolved').map(f=>f.index)}:{})};
         });
-        return {...basis,rows,columns,accepted};
+        return {...basis,rows,columns,accepted,...(family==='thermowell'?{thermowellReview}:{})};
+    }
+
+    // Advisory series witnesses only. Never modify mapping qualification or approve a definition.
+    // Reconstruct from the complete current reducing source, with no saved material decisions
+    // and no scope/range filter, so hiding a contradictory witness cannot create a suggestion.
+    function reducerSeriesHints(source,discovery,selection,inchesPlaces,settings){
+        if(source.structure?.provenanceMode!=='audited-docx'||!source.revision||!source.htmlSha256)return [];
+        const full={...selection,matrixIds:discovery.matrices.reducing.map(m=>m.id),
+            contextIds:discovery.contexts.filter(c=>c.family==='reducing').map(c=>c.id),
+            mescExpandRanges:false,expandRanges:false,definitionReviews:{}};
+        for(const name of Object.values(sourceScopes))delete full[name+'Scope'];
+        const result=mescFirst(source,discovery,'reducing',full,inchesPlaces,settings);
+        const dialects=new Map(discovery.matrices.reducing.map(m=>[m.number,m.dialect??null]));
+        return groupReducerSeriesHints(result.rows,dialects,source.ledger);
+    }
+    function groupReducerSeriesHints(rows,dialects,ledger){
+        const scope=r=>JSON.stringify([r.at.section,dialects.get(r.at.table),r.component,r.wordCode.slice(0,6)]);
+        const series=new Map(),groups=new Map();
+        const validFact=f=>!!f?.id&&ledger?.has(f.id);
+        for(const r of rows){
+            if(!r.component||!/^\d{10}$/.test(r.wordCode)||!r.at||!dialects.has(r.at.table))continue;
+            const key=scope(r);
+            if(!series.has(key))series.set(key,[]);
+            series.get(key).push(r);
+            if(!r.definitionReviewKey||r.definitionCandidates?.length<2||!validFact(r.evidence?.mesc)||
+                !r.definitionCandidates.every(c=>validFact(c.materialSource)&&validFact(c.rangeSource)))continue;
+            const ids=r.definitionCandidates.map(c=>c.id).sort(), groupKey=JSON.stringify([key,ids]);
+            if(!groups.has(groupKey))groups.set(groupKey,{key:groupKey,scope:key,component:r.component,
+                prefix:r.wordCode.slice(0,6),section:r.at.section,dialect:dialects.get(r.at.table),
+                candidates:r.definitionCandidates,rows:[]});
+            groups.get(groupKey).rows.push({reviewKey:r.definitionReviewKey,mesc:r.wordCode,at:r.at});
+        }
+        for(const g of groups.values()){
+            const others=series.get(g.scope)??[], witnesses=[], blockers=[], literals=new Map();
+            for(const r of others)literals.set(r.wordCode,(literals.get(r.wordCode)??0)+1);
+            for(const r of others){
+                if(literals.get(r.wordCode)>1){blockers.push({mesc:r.wordCode,at:r.at,reason:'Repeated literal cannot establish an independent series witness'});continue;}
+                if(r.definitionReviewKey)continue; // The overlapping rows themselves are not witnesses.
+                const f=r.fields?.find(x=>x.index===28);
+                if(r.status!=='ready'||r.definitionReview||r.expandedRun||r.rangePending||f?.basis!=='source'||f.sources?.length!==1||
+                    !validFact(f.sources[0])||!validFact(r.evidence?.mesc)){
+                    blockers.push({mesc:r.wordCode,at:r.at,reason:r.reason??'Unqualified same-series occurrence'});continue;
+                }
+                witnesses.push({candidateId:f.sources[0].id,material:f.value,mesc:r.wordCode,at:r.at,source:r.evidence.mesc});
+            }
+            const unique=new Map(witnesses.map(w=>[physicalMescKey(w.at),w]));
+            g.witnesses=[...unique.values()];g.blockers=blockers;
+            const ids=new Set(g.witnesses.map(w=>w.candidateId));
+            g.suggestedCandidateId=g.witnesses.length>=2&&!blockers.length&&ids.size===1&&
+                g.candidates.some(c=>ids.has(c.id))?[...ids][0]:null;
+            g.authority='Same-series source pattern only; explicit material selection and reference required';
+        }
+        return [...groups.values()];
     }
 
     function map(source, discovery, family, selection, inchesPlaces, settings) {
@@ -1587,53 +1940,113 @@ const CapsFamily = (() => {
             for(const [size,entries] of scheduleRows)
                 if(entries.length===1&&!entries[0].value&&hasBlankScheduleCell(entries[0]))blankScheduleDns.add(size);
         }
-        const contexts=contextScopes.flatMap(t=>discovery.tables.get(t.id).map((row,i,grid)=>{
-            const dialect=t.dialects?(splitBranchCodes.has(val(row,0))?splitBranchDialect:splitReducingDialect):t.dialect;
+        const contexts=contextScopes.flatMap(t=>discovery.tables.get(t.id).map((physicalRow,i,grid)=>{
+            const logical=logicalDefinitionView(source.structure,t.id,grid,i);
+            if(logical?.invalid){issues.push({table:t.number,row:i+1,reason:logical.reason,source:physicalRow[0]?.fact??null});return null;}
+            const row=logical?.row??physicalRow;
+            const branchHeader=t.dialects?.includes(splitBranchDialect)&&discovery.matrices.reducing.some(m=>
+                m.dialect===splitBranchDialect&&m.definitionIds?.includes(t.id)&&m.components.includes(val(row,0)));
+            const dialect=t.dialects?(!Object.hasOwn(splitReducingCodes,val(row,0))&&(splitBranchCodes.has(val(row,0))||branchHeader)?
+                splitBranchDialect:splitReducingDialect):t.dialect;
             if(dialect===compactThermowellDialect){
                 const x=compactThermowellDefinition(row);
                 return x?{short:val(row,0),desc:val(row,1),lo:x.size,hi:x.size,mat:val(row,3),
-                    id:t.id,table:t.number,row:i+1,from:row,section:t.section,dialect,length:x.length,gasketDetails:[]}:null;
+                    id:t.id,table:t.number,row:i+1,from:row,section:t.section,dialect,length:x.length,gasketDetails:[],
+                    logical:logical?.continued.length?logical:null}:null;
             }
             const match=dialect?splitDefinitionRange(row):/^DN ([1-9]\d*)-([1-9]\d*)$/.exec(val(row,2));
             const hi=match?.[2]??match?.[1];
             if(!match||row.length!==4||!val(row,0)||!val(row,1)||!val(row,3)||+match[1]>+hi)return null;
             let trim=null, trimCandidates=[], gasketDetails=[];
+            const logicalD=logical?.columns[3].filter(f=>f.kind==='continuation'&&f.fact.id!==row[3]?.fact?.id).map(f=>f.fact);
+            const legacyD=()=>{const values=[];for(let j=i+1;valveContinuation(grid[j]);j++){
+                const fact=cell(grid[j],3)?.fact;if(fact?.id&&normalize(fact.raw))values.push(fact);
+            }return values;};
             if(dialect===splitMiscDialect){
                 if(!splitMiscDefinition(row))return null;
                 if(val(row,0)==='GKSW'){
-                    for(let j=i+1;valveContinuation(grid[j]);j++){
-                        const fact=cell(grid[j],3)?.fact;
-                        if(fact?.id&&normalize(fact.raw))gasketDetails.push(fact);
-                    }
+                    gasketDetails=logicalD??legacyD();
                 }
             }
             if(dialect===socketPlugDialect&&!socketPlugDefinition(row))return null;
             if(dialect===splitValveDialect){
                 if(!splitValveBody(row))return null;
-                for(let j=i+1;valveContinuation(grid[j]);j++){
-                    const fact=cell(grid[j],3)?.fact;
-                    if(fact?.id&&/^Trim:\s*\S/i.test(normalize(fact.raw)))trimCandidates.push(fact);
-                }
+                trimCandidates=(logicalD??legacyD()).filter(fact=>/^Trim:\s*\S/i.test(normalize(fact.raw)));
                 if(trimCandidates.length===1)trim=trimCandidates[0];
             }
             return {short:val(row,0),desc:val(row,1),lo:+match[1],hi:+hi,mat:val(row,3),
-                id:t.id,table:t.number,row:i+1,from:row,section:t.section,dialect,trim,trimCandidates,gasketDetails};
+                id:t.id,table:t.number,row:i+1,from:row,section:t.section,dialect,trim,trimCandidates,gasketDetails,
+                materialContinuation:logicalD??(dialect===splitValveDialect?legacyD():gasketDetails),
+                logical:logical?.continued.length?logical:null};
         }).filter(Boolean));
         if((!matrixScopes.length&&!(isBoltFamily(family)&&discovery.matrices[family].length))||!contextScopes.length)issues.push({reason:'Select at least one matching matrix and component definition table.'});
-        function emit({m,at,d,branch=null,mesc,matching,codeFact,descriptionFact,runFact,branchFact,derivation,thermowellInput=null}){
+        function emit({m,at,d,branch=null,mesc,matching,codeFact,descriptionFact,runFact,branchFact,derivation,thermowellInput=null,thermowellGeneric=null}){
             const issue=reason=>issues.push({...at,reason,source:codeFact??null});
+            let definitionReview=null;
+            const scopeFacts=m.kind==='thermowell'?[derivation?.title,derivation?.stemLength]:
+                branch===null?[descriptionFact,runFact]:[derivation?.componentHeader,branchFact,
+                    ...(runFact?[runFact]:[derivation?.runRange?.min,derivation?.runRange?.max,...(derivation?.expandedDns??[])])];
+            // One source-bound overlap review for any component schema reaching emit:
+            // wide legacy/split, reducing pair/range and thermowell length definitions.
+            // Bolt assembly and lap-use mappings have separate non-range identity contracts.
+            if(matching.length>1&&source.revision&&source.htmlSha256&&codeFact?.id&&
+                matching.every(x=>[0,1,2,3].every(j=>x.from[j]?.fact?.id)&&!x.logical?.ambiguous.length)&&
+                [codeFact,...scopeFacts,...matching.flatMap(x=>x.from.slice(0,4).map(c=>c.fact))].every(f=>f?.id&&source.ledger?.has(f.id))&&
+                (branch===null||runFact||derivation?.expandedDns?.length)){
+                const candidates=matching.map(x=>({component:x.short,description:x.desc,material:componentMaterial(x).value,lo:x.lo,hi:x.hi,
+                    table:x.table,row:x.row,materialSource:x.from[3].fact,rangeSource:x.from[2].fact,
+                    id:x.from[3].fact.id}));
+                const reviewKey=JSON.stringify([source.revision,source.htmlSha256,m.id,codeFact.id,mesc,+d,+branch,
+                    candidates.map(c=>[c.id,c.materialSource.raw,c.rangeSource.id,c.rangeSource.raw,c.component,c.description]).sort((a,b)=>a[0].localeCompare(b[0]))]);
+                const selected=Object.hasOwn(selection.definitionReviews??{},reviewKey)?selection.definitionReviews[reviewKey]:null;
+                const reference=normalize(selected?.reference),eligible=matching.filter(x=>x.from[3].fact.id===selected?.candidateId);
+                if(eligible.length===1&&reference&&reference.length<=240){
+                    definitionReview={reviewKey,candidateId:selected.candidateId,reference,
+                        alternatives:candidates,authority:'Explicit source-definition selection; no material inferred from MESC prefix',
+                        ...(selected.decisionMode==='category-dn-dropdown'?{decisionMode:selected.decisionMode,
+                            category:family,dn:+d,branchDn:branch===null?null:+branch,
+                            ...(derivation?.stemLengthMm!=null?{stemLengthMm:derivation.stemLengthMm}:{})}:{})};
+                    matching=eligible;
+                }else{
+                    issues.push({...at,reason:m.kind==='thermowell'?'Conflicting Word short-code definitions for the '+derivation.stemLengthMm+
+                        ' mm thermowell; select the exact Word definition.':'Multiple component definitions match this section and size; select the exact Word definition with a reference.',
+                        ...(m.kind==='thermowell'?{stemLengthMm:derivation.stemLengthMm,mesc,code:'thermowell-short-code-unresolved',
+                            notExported:[derivation.stemLength,codeFact,m.titleFact,...matching.flatMap(x=>[x.from[0]?.fact,x.from[1]?.fact])].filter(Boolean)}:{}),
+                        source:codeFact,mesc,definitionCandidates:candidates,definitionReviewKey:reviewKey});
+                    return;
+                }
+            }
             if(matching.length!==1){
                 const reason=matching.length?'Multiple component definitions match this section and size.':'No exact component definition in this section for this size.';
                 if(family==='fittings'&&matching.length>1){
                     issues.push({...at,reason,source:codeFact??null,definitionCandidates:matching.map(x=>({
-                        component:x.short,description:x.desc,material:x.mat,lo:x.lo,hi:x.hi,table:x.table,row:x.row,
+                        component:x.short,description:x.desc,material:componentMaterial(x).value,lo:x.lo,hi:x.hi,table:x.table,row:x.row,
                         materialSource:x.from[3]?.fact??null}))});
                 }else issue(reason);
                 return;
             }
-            const x=matching[0], description=derivation?.valveTypePrefixRecovery?.matrixDescription??x.desc,
-                bwComponent=hasButtWeld(description), needsSchedule=scheduleRule(family,description,m.dialect,x.short);
-            if(needsSchedule===null){issue('Schedule applicability is not mapped for this component description.');return;}
+            const x=matching[0];
+            if(definitionReview&&m.kind==='thermowell'&&m.dialect===compactThermowellDialect)descriptionFact=x.from[1]?.fact;
+            if(x.logical?.ambiguous.length){issue('Logical definition has multiple nonempty fragments in column '+x.logical.ambiguous.map(n=>String.fromCharCode(64+n)).join(', ')+'. Review before mapping this engineering value.');return;}
+            const description=derivation?.valveTypePrefixRecovery?.matrixDescription??x.desc,
+                bwComponent=hasButtWeld(description);
+            let needsSchedule=scheduleRule(family,description,m.dialect,x.short), dynamicRule=null;
+            if(needsSchedule===null){
+                // A conflicting known short name or description is a source mismatch, not a new rule.
+                const conflict=m.dialect===splitMiscDialect&&(isSplitMiscDescription(description)||Object.values(splitMiscDescriptions).includes(x.short))||
+                    m.dialect===splitBranchDialect&&splitBranchCodes.has(x.short);
+                const proposal=!conflict&&dynamicComponentDecision(source,selection,family,m,x,description,
+                    codeFact,descriptionFact??derivation?.componentHeader,at,mesc);
+                if(!proposal){issue('Schedule applicability is not mapped for this component description.');return;}
+                if(!proposal.decision||proposal.decision.schedule==='skip'){
+                    issues.push({...at,source:codeFact,reason:proposal.decision?'New component skipped for this Word file.':'New component detected; confirm schedule applicability.',
+                        ...(proposal.decision?{}:{dynamicProposal:proposal})});return;
+                }
+                needsSchedule=proposal.decision.schedule==='word';
+                dynamicRule={schema:dynamicSchema,key:proposal.key,definitionSignature:proposal.definitionSignature,scope:proposal.decision.scope,
+                    schedule:proposal.decision.schedule,wordSha:source.revision,htmlSha:source.htmlSha256,
+                    componentSource:x.from[0].fact,definitionSource:x.from[3].fact};
+            }
             // The recognized split BW rows use the class DN/Schedule table, not a
             // schedule selected from a later section or a different matrix layout.
             const compatible=m.dialect==='split-fittings/v1'?scheduleScope&&splitScheduleForFitting(scheduleScope,m):
@@ -1641,7 +2054,16 @@ const CapsFamily = (() => {
                 family==='valves'?(!scheduleScope?.dialect||scheduleScope.valveMatrixIds?.includes(m.id)):
                 ['fittings','reducing'].includes(family)?!scheduleScope?.dialect:
                 family==='pipe'&&scheduleScope?.dialect?m.dialect===scheduleScope.dialect&&m.section===scheduleScope.section:true;
-            const sch=compatible?schedule.get(d):null;
+            let sch=compatible?schedule.get(d):null;
+            if(dynamicRule&&needsSchedule&&m.dialect===splitMiscDialect){
+                const sibling=discovery.matrices.valves.find(v=>v.headerId===m.headerId&&v.number+1===m.number&&v.section===m.section);
+                const candidates=discovery.schedules.filter(s=>s.dialect==='split-pipe/v1'&&s.valveMatrixIds?.includes(sibling?.id));
+                sch=candidates.length===1?(discovery.tables.get(candidates[0].id)??[]).slice(candidates[0].start)
+                    .filter(r=>val(r,0)===d).map(r=>({value:val(r,1),from:cell(r,1)})):null;
+                if(sch?.length!==1||!scheduleToken(sch[0].value)||!sch[0].from?.fact?.id){
+                    issue('No unique source-backed Word schedule for this new component DN.');return;
+                }
+            }
             let bsch=branch===null?null:schedule.get(branch), branchScheduleInput=null, branchNeed=null, draftOnly=false;
             if(needsSchedule&&m.dialect===splitBranchDialect){
                 const listed=scheduleRows.get(branch);
@@ -1694,20 +2116,22 @@ const CapsFamily = (() => {
             const bw=typedWall?legacyScheduleWall(bv):{mm:bv,inches:bv,converted:false};
             if(!rw||!bw){issue('Numeric wall thickness must be positive and representable at 0.001 in.');return;}
             const preserveMaterial=family==='valves'||family==='misc'||family==='thermowell';
-            const material=preserveMaterial?x.from[3].text:x.mat;
+            const materials=componentMaterial(x,preserveMaterial),material=materials.value;
             const output=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
                 x.short,null,null,description,null,group,+d,npsByDn[d],branch===null?null:+branch,
                 branch===null?null:npsByDn[branch],rw.mm,rw.inches,bw.mm,bw.inches,null,null,null,null,null,null,mesc,null,material,null];
             const direct=[identity.sources.classId,identity.sources.classRevision,materialCell.headingFact,
-                thermowellInput?null:x.from[0]?.fact,x.from[3]?.fact,thermowellInput?null:(descriptionFact??x.from[1]?.fact),runFact,branchFact,
+                thermowellInput?null:x.from[0]?.fact,...materials.facts,thermowellInput?null:(descriptionFact??x.from[1]?.fact),runFact,branchFact,
                 m.kind!=='wide'?codeFact:null,needsSchedule?sch[0].from?.fact:null,
-                needsSchedule&&branch!==null&&!draftOnly?bsch[0].from?.fact:null].filter(f=>f&&f.raw&&(normalize(f.raw)===f.raw||preserveMaterial&&f===x.from[3].fact&&f.raw===material));
+                needsSchedule&&branch!==null&&!draftOnly?bsch[0].from?.fact:null].filter(f=>f&&f.raw&&(normalize(f.raw)===f.raw||materials.facts.includes(f)&&(materials.fragments.length>0||preserveMaterial&&f.raw===material)));
             const runFacts=[runFact,derivation?.runRange?.min,derivation?.runRange?.max,
                 ...(derivation?.expandedDns??[]),derivation?.title];
             const fields=[
                 ...commonFields(output,identity,materialCell.headingFact,rating,corrosion),
                 ...(thermowellInput?[{...field(output,6,'Confirmed thermowell short code | Reference: '+thermowellInput.reference,[],'input'),
-                    input:thermowellInput}]:[field(output,6,'Word component short name',[x.from[0]?.fact],'source')]),
+                    input:thermowellInput}]:[thermowellGeneric?
+                    {...field(output,6,'Exact generic Word DN definition applies to this listed thermowell length',[x.from[0]?.fact],'source'),
+                        review:thermowellGeneric}:field(output,6,'Word component short name',[x.from[0]?.fact],'source')]),
                 {...(thermowellInput?field(output,9,'Word thermowell title and exact stem length',
                     [m.titleFact,derivation.stemLength],'derived'):field(output,9,'Word component description',[descriptionFact??x.from[1]?.fact],'source')),
                     ...(derivation?.valveTypePrefixRecovery?{supporting:[{label:'Unique abbreviated Word valve definition',value:x.desc,source:x.from[1]?.fact}]}:{}),
@@ -1725,19 +2149,32 @@ const CapsFamily = (() => {
                             [i<18?sch[0].from?.fact:bsch[0].from?.fact],i%2===0?'source':'derived'):
                         field(output,i,'Schedule from the selected Word table',[i<18?sch[0].from?.fact:bsch[0].from?.fact],'source'))),
                 ...(draftOnly?[18,19].map(i=>field(output,i,'Schedule missing in source',[branchNeed.blankCell],'unresolved')):[]),
-                field(output,26,derivation?.valveAlphaApproval?'User approved this exact Word valve identifier':m.kind==='wide'?'Join the Word MESC stem and suffix':'Full MESC in Word',
+                field(output,26,derivation?.valveAlphaApproval?'User approved exact Word valve identifier; remove only the separator space':m.kind==='wide'?'Join the Word MESC stem and suffix':'Full MESC in Word',
                     [derivation?.stem,codeFact],m.kind==='wide'?'derived':'source'),
-                {...field(output,28,'Word component material',[x.from[3]?.fact],'source'),
-                    ...(x.trim?{supporting:[{label:'Valve trim (audit only; no CAPS field)',value:x.trim.raw,source:x.trim}]}:{}),
-                    ...(x.gasketDetails.length?{supporting:x.gasketDetails.map(source=>
-                        ({label:'Gasket ring details (audit only; no CAPS field)',value:source.raw,source}))}:{})}
+                {...field(output,28,materials.fragments.length?'Word component material: exact same-column continuations joined with newline':'Word component material',
+                    materials.facts,materials.fragments.length?'derived':'source'),
+                    ...(materials.fragments.length?{composition:'verbatim-word-fragments/v1'}:{}),
+                    ...(definitionReview?{review:definitionReview}:{}),
+                    ...(materials.fragments.length?{supporting:materials.fragments.map(source=>({
+                        label:(/^Trim:\s*/i.test(normalize(source.raw))?'Valve trim':
+                            x.gasketDetails.some(f=>f.id===source.id)?'Gasket ring details':'Word material continuation')+' (included in AC)',
+                        value:source.raw,source,includedInOutput:true}))}:{})}
             ];
+            if(x.logical){
+                const exportedIds=new Set(fields.flatMap(f=>f.sources.map(s=>s.id)));
+                const materialField=fields.find(f=>f.index===28), known=new Set((materialField.supporting??[]).map(f=>f.source.id));
+                for(const f of x.logical.continued){
+                    if(exportedIds.has(f.fact.id)||known.has(f.fact.id))continue;
+                    const target=fields.find(v=>v.index===(f.column===2?9:28))??materialField;
+                    target.supporting=[...(target.supporting??[]),{label:'Logical Word column '+String.fromCharCode(64+f.column)+' continuation (audit only; not exported)',value:f.fact.raw,source:f.fact}];
+                }
+            }
             if(m.dialect===splitValveDialect&&!x.trim)
-                issues.push({...at,reason:'No unique adjacent Word trim entry; body material exported, trim not inferred.',
-                    notExported:x.trimCandidates,mesc});
+                issues.push({...at,reason:x.trimCandidates.length>1?'Multiple explicit Word trim entries retained literally in AC; review their meaning, no trim selected.':'No unique adjacent Word trim entry; exact available material text exported, trim not inferred.',
+                    ...(x.trimCandidates.length>1?{sourceAlternatives:x.trimCandidates}:{notExported:x.trimCandidates}),mesc});
             (draftOnly?draftRows:rows).push({key,cells:output,at,fields,
                 context:{table:x.table,row:x.row,section:m.section},direct,
-                derived:{...derivation,range:x.from[2]?.fact,classMaterial:materialCell.headingFact,rating:rating.source,
+                derived:{...derivation,...(dynamicRule?{dynamicRule,scheduleRule:needsSchedule?'User confirmed exact Word schedule applicability':'User confirmed schedule not applicable'}:{}),...(definitionReview?{definitionReview}:{}),...(x.logical?{logicalDefinition:{primaryCellId:x.logical.recordId,continuations:x.logical.continued.map(f=>({row:f.row,column:f.column,source:f.fact}))}}:{}),range:x.from[2]?.fact,classMaterial:materialCell.headingFact,rating:rating.source,
                     corrosion:corrosion.source,schedule:needsSchedule?sch[0].from?.fact:null,
                     branchSchedule:needsSchedule&&branch!==null&&!draftOnly?bsch[0].from?.fact:null,
                     ...(draftOnly?{missingBranchSchedule:{key:branchNeed.key,source:branchNeed.blankCell}}:{}),
@@ -1780,29 +2217,28 @@ const CapsFamily = (() => {
                     .map(t=>[boltHeadingIdentity(t.mappingTitle??t.title),t])).values()];
                 const codeUnique=compact?assigned!==normalize(boltProfile.codes?.[m.group==='flange'?'spacer':'flange']):
                     selectedTitles.filter(matrix=>variantFor(matrix).variantCode===assigned).length===1;
-                const materialDefs=contextScopes.filter(t=>t.section===m.section&&(!compact||m.definitionIds.includes(t.id)))
-                    .flatMap(t=>discovery.tables.get(t.id).map((row,i)=>({row,table:t.number,i})))
+                const materialDefs=[...new Map(contextScopes.filter(t=>t.section===m.section&&(!compact||m.definitionIds.includes(t.id))).map(t=>[t.id,t])).values()]
+                    .flatMap(t=>discovery.tables.get(t.id).map((row,i,grid)=>boltDefinitionView(source,t,grid,i)).filter(Boolean))
                     .filter(({row})=>(incompleteBoltset&&!part?boltCode(val(row,0)):val(row,0)===part)&&(compact?compactDefinition(row):
                         row.length===4&&/^Studbolt with nuts$/i.test(val(row,1))&&val(row,2)==='-'&&val(row,3)));
                 for(const [i,row] of grid.slice(m.start).entries()){
-                    const pipe=val(row,0), count=val(row,1), diameter=compact?boltInch(val(row,2)):val(row,2), mm=val(row,4), mesc=val(row,5);
+                    const pipe=val(row,0), count=val(row,1), diameter=boltInch(val(row,2)), mm=val(row,4), mesc=val(row,5);
                     const lengths=compact?boltProfile.lengths:selection.boltLengths;
                     const specified=Object.hasOwn(lengths??{},mm)?lengths[mm]:null;
                     const reviewLength=compact&&boltProfile.reviewChoices?.[mm]&&specified;
                     const scopedNominalPolicy=reviewLength?{...policy,nominalDecisions:{}}:policy;
                     let nominal=resolveNominal(mm,scopedNominalPolicy,specified,identity?{classId:identity.classId,revision:identity.classRevision,
                         family,title:m.mappingTitle??m.title,pipe,mesc,count,diameter}:null);
-                    if((variant?.origin==='bolt-mapping-table'||incompleteBoltset)&&Object.hasOwn(policy.boltMappingNominals??{},mm)){
-                        const lookup=policy.boltMappingNominals[mm];
-                        if(lookup?.edited===true&&typeof lookup.value==='string'){
-                            const value=explicitInches(lookup.value);
-                            if(value||lookup.value==='')nominal={value,status:value?'resolved':'left-blank',
-                                rule:value?'Edited nominal bolt length in Boltset mapping':'Nominal bolt length cleared in Boltset mapping',
-                                reference:'Browser edit for this class and revision',authority:'user profile'};
-                        }else if(!policy.nominalMaster&&['lookup-not-selected','not-supplied'].includes(nominal.status)){
+                    if(variant?.origin==='bolt-mapping-table'||incompleteBoltset){
+                        const saved=nominalMappingReview(mm,policy,identity);
+                        const lookup=policy.boltMappingNominals?.[mm];
+                        if(saved)nominal=saved;
+                        else if(policy.boltMappingAuthority&&policy.boltMappingAuthority.status!=='available'&&nominal.preset)
+                            nominal={value:null,status:'left-blank',rule:'Current DB nominal catalogue is not available; unqualified preset left blank'};
+                        else if(!policy.nominalMaster&&(nominal.preset||['lookup-not-selected','not-supplied'].includes(nominal.status))){
                             const value=typeof lookup==='string'?explicitInches(lookup):null;
                             if(value)nominal={value,status:'resolved',rule:'Repository nominal bolt length table',
-                                reference:'Owner-supplied nominal mm to inch pairs in CAPS mapping JSON',authority:'mapping table'};
+                                reference:'DB nominal mm to inch pairs in CAPS mapping JSON',authority:'mapping table'};
                         }
                     }
                     const inch=nominal.value;
@@ -1816,29 +2252,34 @@ const CapsFamily = (() => {
                         !/^(?:[1-9]\d*|(?:[1-9]\d*)?[¼½¾⅛⅜⅝⅞])$/.test(diameter)){
                         issue('Pipe NPS or literal inch diameter is not supported by this profile.');continue;
                     }
+                    if(nominal.status==='authority-conflict'){
+                        issues.push({...at,source:fact??null,mesc,reason:nominal.rule,
+                            nominalConflict:{...nominal.nominalConflict,family,title:m.title,mesc,at,metricSource:row[4]?.fact,mescSource:fact}});
+                        continue;
+                    }
                     if(compact&&boltProfile.reviewHolds?.[mm]){issue('Nominal inch length left unresolved in boltset review for '+mm+' mm.');continue;}
                     if(incompleteBoltset){
                         if(![0,1,2,4,5].every(j=>cell(row,j)?.fact?.id)||!m.titleFact?.id){issue('Missing exact Word bolt dimensions, count or title evidence.');continue;}
                         if(nominal.status==='invalid-input'){issue(nominal.rule);continue;}
                         const key=boltKey(family,m.title,pipe,mesc);
                         if(classIssues.length){blockedByClass.push({at,key,source:fact??null});continue;}
-                        const qualifiedDefinitions=materialDefs.filter(({row})=>[0,1,3].every(j=>cell(row,j)?.fact?.id)&&
-                            (compact||draftCoating.test(val(row,3))===(family==='coated')));
+                        const qualifiedDefinitions=materialDefs.filter(({row,material})=>[0,1,3].every(j=>cell(row,j)?.fact?.id)&&
+                            (compact||draftCoating.test(material)===(family==='coated')));
                         const x=qualifiedDefinitions.length===1?qualifiedDefinitions[0]:null;
                         const short=x?val(x.row,0):null;
                         const cells=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
                             short,null,null,x?val(x.row,1):null,m.title,group,null,null,null,null,null,null,null,null,
-                            +pipe,npsByDn[pipe],diameter,+mm,inch,+count,mesc,null,x?x.row[3].text:null,null];
+                            +pipe,npsByDn[pipe],diameter,+mm,inch,+count,mesc,null,x?x.material:null,null];
                         const fields=[...commonFields(cells,identity,materialCell.headingFact,rating,corrosion),
                             field(cells,6,x?'Unique selected Word studbolt definition':'Word studbolt definition not uniquely resolved',x?[x.row[0].fact]:[],x?'source':'unresolved'),
                             field(cells,7,'CAPS variant code not selected; left blank',[m.titleFact],'unresolved'),
                             field(cells,9,x?'Word studbolt description':'Word description not uniquely resolved',x?[x.row[1].fact]:[],x?'source':'unresolved'),
                             field(cells,10,'Word boltset variant title',[m.titleFact],'source'),field(cells,20,'Pipe DN from Word',[row[0].fact],'source'),
-                            field(cells,21,'DN/NPS lookup',[row[0].fact]),field(cells,22,'Bolt diameter in inches from Word',[row[2].fact],'source'),
+                            field(cells,21,'DN/NPS lookup',[row[0].fact]),field(cells,22,'Bolt diameter in inches from Word',[row[2].fact],diameter===val(row,2)?'source':'derived'),
                             field(cells,23,'Bolt length in mm from Word',[row[4].fact],'source'),
                             {...field(cells,24,nominal.rule,[row[4].fact],inch?(nominal.preset?'rule':'input'):'unresolved'),...(nominal.reference?{reference:nominal.reference}:{})},
                             field(cells,25,'Bolt count from Word',[row[1].fact],'source'),field(cells,26,'Full MESC in Word',[fact],'source'),
-                            field(cells,28,x?'Word studbolt material':'Word material not uniquely resolved',x?[x.row[3].fact]:[],x?'source':'unresolved')];
+                            field(cells,28,x?'Word studbolt material':'Word material not uniquely resolved',x?x.facts:[],x?(x.facts.length>1?'derived':'source'):'unresolved')];
                         rows.push({key,cells,at,fields,context:x?{table:x.table,row:x.i+1,section:m.section}:null,
                             direct:fields.filter(f=>f.basis==='source').flatMap(f=>f.sources),derived:{incompleteBoltset:true,
                                 title:m.titleFact,variantCode:{value:null,authority:'unresolved'},boltLengthIn:{...nominal,millimetres:row[4].fact},
@@ -1855,7 +2296,7 @@ const CapsFamily = (() => {
                     }
                     const key=boltKey(family,m.title,pipe,mesc);
                     if(classIssues.length){blockedByClass.push({at,key,source:fact??null});continue;}
-                    const x=materialDefs[0], rawMaterial=x.row[3].text;
+                    const x=materialDefs[0], rawMaterial=x.material;
                     const cells=[identity.classId,classMaterial,Number(corrosion.sourceMm),corrosion.outputInches,rating.rating,identity.classRevision,
                         exportPart,assigned,null,val(x.row,1),m.title,group,null,null,null,null,null,null,null,null,
                         +pipe,npsByDn[pipe],diameter,+mm,inch,+count,mesc,null,rawMaterial,null];
@@ -1874,13 +2315,13 @@ const CapsFamily = (() => {
                         field(cells,10,'Word boltset variant title',[m.titleFact],'source'),
                         field(cells,20,'Pipe DN from Word',[row[0].fact],'source'),
                         field(cells,21,'DN/NPS lookup',[row[0].fact]),
-                        field(cells,22,'Bolt diameter in inches from Word',[row[2].fact],'source'),
+                        field(cells,22,'Bolt diameter in inches from Word',[row[2].fact],diameter===val(row,2)?'source':'derived'),
                         field(cells,23,'Bolt length in mm from Word',[row[4].fact],'source'),
                         {...field(cells,24,nominal.rule,[row[4].fact],inch?(nominal.preset?'rule':'input'):'unresolved'),
                             ...(lengthReference?{reference:lengthReference}:{})},
                         field(cells,25,'Bolt count from Word',[row[1].fact],'source'),
                         field(cells,26,'Full MESC in Word',[fact],'source'),
-                        field(cells,28,'Word studbolt material',[x.row[3].fact],'source')
+                        field(cells,28,'Word studbolt material',x.facts,x.facts.length>1?'derived':'source')
                     ];
                     rows.push({key,cells,at,fields,context:{table:x.table,row:x.i+1,section:m.section},direct,derived:{
                         title:m.titleFact,titleTable:m.titleTable,headerTable:m.headerTable,headers:m.headers,
@@ -1912,27 +2353,55 @@ const CapsFamily = (() => {
                     const matching=scoped.filter(x=>compact?x.length===+length:
                         x.desc.toLowerCase()===m.title.toLowerCase());
                     const generic=compact?scoped.filter(x=>x.length===null&&x.desc.toLowerCase()===m.title.toLowerCase()):[];
-                    const uniquePhysical=grid.slice(m.start).filter(r=>val(r,0)===length&&val(r,1)===mesc).length===1;
-                    const canConfirm=compact&&!matching.length&&generic.length===1&&uniquePhysical&&Boolean(codeFact?.id&&stemLength?.id);
+                    const uniquePhysical=grid.slice(m.start).filter(r=>val(r,0)===length).length===1&&
+                        grid.slice(m.start).filter(r=>val(r,1)===mesc).length===1;
+                    const canConfirm=compact&&!matching.length&&generic.length===1&&!generic[0].logical?.ambiguous.length&&uniquePhysical&&Boolean(codeFact?.id&&stemLength?.id);
                     const id=canConfirm?JSON.stringify([source.revision,codeFact.id,m.size,+length,mesc,generic[0].from[3]?.fact?.id]):null;
                     const entered=id&&Object.hasOwn(selection.thermowellInputs??{},id)?selection.thermowellInputs[id]:null;
                     const code=normalize(entered?.code),reference=normalize(entered?.reference);
                     const input=entered?.confirmed===true&&boltCode(code)&&reference&&reference.length<=240?{code,reference}:null;
+                    // The generic Word row is not a made-up length-specific code.
+                    // Apply it automatically only when the heading, exact DN, definition and physical MESC are all source-linked.
+                    // A repeated MESC anywhere in the authorized thermowell source cannot acquire eligibility by filtering.
+                    const globalMescUses=compact&&!matching.length?discovery.matrices.thermowell.reduce((n,v)=>
+                        n+(discovery.tables.get(v.id)??[]).slice(v.start).filter(r=>val(r,1)===mesc).length,0):0;
+                    const candidates=canConfirm&&source.structure?.provenanceMode==='audited-docx'&&source.revision&&source.htmlSha256&&
+                        generic[0].from.every(c=>c.fact?.id&&source.ledger.has(c.fact.id))&&
+                        [m.titleFact,codeFact,stemLength].every(f=>f?.id&&source.ledger.has(f.id))&&globalMescUses===1;
+                    const genericKey=candidates?JSON.stringify([source.revision,source.htmlSha256,id,
+                        generic[0].from[0].fact.id,generic[0].short,m.titleFact.id,stemLength.id]):null;
+                    const genericProposal=genericKey?{key:genericKey,code:generic[0].short,
+                        codeSource:generic[0].from[0].fact,definitionSource:generic[0].from[1].fact,
+                        materialSource:generic[0].from[3].fact,rangeSource:generic[0].from[2].fact,wordSha:source.revision,
+                        htmlSha:source.htmlSha256,policy:'Unique generic Word DN definition applies to every explicitly listed length without a named definition',authority:'automatic-exact-source-rule/v1'}:null;
+                    // Owner clarified the meaning of a DN-only definition: it is the source
+                    // definition for every explicitly listed length unless a named one exists.
+                    // Re-evaluate the qualified source on every conversion, never a saved approval.
+                    const automaticGeneric=genericProposal&&!input?genericProposal:null;
                     thermowellReview.push({id,at,mesc,length:+length,title:m.title,titleFact:m.titleFact,stemLength,codeFact,
                         materialFact:(matching.length===1?matching[0]:generic.length===1?generic[0]:null)?.from[3]?.fact,
                         definitionFact:matching.length===1?matching[0].from[0]?.fact:null,
-                        short:matching.length===1?matching[0].short:null,conflicting:matching.length>1,input});
-                    if(compact&&matching.length!==1&&!input){
+                        short:matching.length===1?matching[0].short:null,conflicting:matching.length>1,input,
+                        ...(genericProposal?{genericProposal,automaticGeneric:!!automaticGeneric}:{})});
+                    const namedOverlap=compact&&matching.length>1&&source.revision&&source.htmlSha256&&
+                        codeFact?.id&&[m.titleFact,stemLength,codeFact].every(f=>f?.id&&source.ledger?.has(f.id))&&matching.every(x=>x.from.slice(0,4).every(c=>c.fact?.id&&source.ledger?.has(c.fact.id))&&!x.logical?.ambiguous.length);
+                    const genericOverlap=compact&&!matching.length&&generic.length>1&&uniquePhysical&&globalMescUses===1&&
+                        source.revision&&source.htmlSha256&&codeFact?.id&&[m.titleFact,stemLength,codeFact].every(f=>f?.id&&source.ledger?.has(f.id))&&generic.every(x=>x.from.slice(0,4).every(c=>c.fact?.id&&source.ledger?.has(c.fact.id))&&!x.logical?.ambiguous.length);
+                    if(compact&&matching.length!==1&&!input&&!automaticGeneric&&!namedOverlap&&!genericOverlap){
                         issues.push({...at,stemLengthMm:+length,mesc,code:'thermowell-short-code-unresolved',
                             source:codeFact??null,notExported:[stemLength,codeFact,m.titleFact,
                                 ...matching.flatMap(x=>[x.from[0]?.fact,x.from[1]?.fact])].filter(Boolean),
-                            reason:(matching.length?'Conflicting Word short-code definitions':'No length-specific Word short code')+
-                                ' for the '+length+' mm thermowell; held from CSV.'});
+                            reason:(matching.length?'Conflicting Word short-code definitions':
+                                generic.length>1?'Multiple generic Word short-code definitions match the DN and heading':
+                                generic.length===1&&!uniquePhysical?'Repeated length or MESC in the Word table prevents a unique generic mapping':
+                                globalMescUses>1?'Repeated Word MESC prevents an automatic generic short code':
+                                'No length-specific Word short code')+' for the '+length+' mm thermowell; held from CSV.'});
                         continue;
                     }
-                    const resolved=input?[{...generic[0],short:input.code,desc:m.title+' L='+length+' mm'}]:matching;
-                    emit({m,at,d:String(m.size),mesc,matching:resolved,thermowellInput:input,
-                        codeFact,descriptionFact:compact?resolved[0].from[1]?.fact:m.titleFact,
+                    const resolved=input?[{...generic[0],short:input.code,desc:m.title+' L='+length+' mm'}]:
+                        automaticGeneric?[generic[0]]:genericOverlap?generic:matching;
+                    emit({m,at,d:String(m.size),mesc,matching:resolved,thermowellInput:input,thermowellGeneric:automaticGeneric,
+                        codeFact,descriptionFact:compact?resolved[0]?.from[1]?.fact:m.titleFact,
                         runFact:compact?m.titleFact:null,derivation:{title:m.titleFact,titleTable:m.titleTable,
                             headers:m.headers,headerTable:m.headerTable,stemLengthMm:Number(length),stemLength,
                             ...(compact?{dialect:m.dialect}:{})}});
@@ -2007,10 +2476,10 @@ const CapsFamily = (() => {
                                 component:matching.length===1?matching[0].short:null,source:codeFact??null,
                                 notExported:[cell(row,0)?.fact,cell(row,1)?.fact,codeFact,cell(dnHeader,col)?.fact,
                                     ...(matching.length===1?[matching[0].from[3]?.fact,matching[0].trim]:[])].filter(Boolean),
-                                reason:'Source valve has an alphanumeric identifier. The numeric CAPS export does not support it.'});
+                                reason:'Confirm the exact Word alphanumeric valve identifier; CAPS removes only the separator space.'});
                             continue;
                         }
-                        const mesc=alphaApproved?stemRaw+' '+code:wideMesc(stemRaw,code,m.dialect);
+                        const mesc=alphaApproved?stemRaw+code:wideMesc(stemRaw,code,m.dialect);
                         if(valveExcluded){
                             // Keep the precise source coordinate even when the whole bundle is excluded.
                             if(code)excluded.push({...at,code:'valve-user-scope',source:codeFact??null,
@@ -2023,7 +2492,7 @@ const CapsFamily = (() => {
                         }
                         emit({m,at,d,mesc,matching,
                             codeFact,descriptionFact:cell(row,0)?.fact,runFact:cell(dnHeader,col)?.fact,
-                            derivation:{stem:cell(row,1)?.fact,suffix:codeFact,...(valveTypePrefixRecovery?{valveTypePrefixRecovery}:{}),...(alphaApproved?{valveAlphaApproval:'User selected this Word row'}:{}),...(m.dialect?{dialect:m.dialect,
+                            derivation:{stem:cell(row,1)?.fact,suffix:codeFact,...(valveTypePrefixRecovery?{valveTypePrefixRecovery}:{}),...(alphaApproved?{valveAlphaApproval:'User selected this Word row',valveAlphaNormalization:{wordCode:stemRaw+' '+code,capsCode:mesc,rule:'Join exact stem and suffix without separator; no other character change'}}:{}),...(m.dialect?{dialect:m.dialect,
                                 dnHeaderTable:m.headerTable,dnHeader:cell(dnHeader,col)?.fact,
                                 scheduleTable:m.dialect==='split-pipe/v1'||m.dialect==='split-fittings/v1'?scheduleScope?.number??null:null,
                                 ...(m.dialect==='split-flanges/v1'?{scheduleRule:'No schedule specified in split flange matrix'}:{}),
@@ -2180,14 +2649,82 @@ const CapsFamily = (() => {
         if(isBoltFamily(family))return JSON.stringify(['bolt',...JSON.parse(row.key)]);
         return JSON.stringify(['component',c[6],c[12],c[14]??null,c[26]]);
     }
+    // Advisory source identity check across physical Word catalogue and assembly
+    // roles, not an inferred MESC substitution. Only positive, disjoint category
+    // labels participate; unknown abbreviations are deliberately not classified.
+    function sourceComponentRole(value){
+        const x=normalize(value).toLowerCase();
+        if(/^gasket\b/.test(x))return 'gasket';
+        if(/^pipe(?:$|\s+(?:l\s*=|smls?\b|wld\b|seamless\b|welded\b|be\b|pe\b))/.test(x))return 'pipe';
+        if(/^(?:wn|welding neck|blind|lap joint|slip on|socket weld|threaded)\s+flang(?:e|es)\b|^flang(?:e|es)\b/.test(x))return 'flange';
+        if(/^thermowell\b/.test(x))return 'thermowell';
+        if(/^(?:studbolt|stud bolt|boltset|bolt set)\b/.test(x))return 'bolt';
+        if(/^(?:(?:gate|ball|globe|check|plug|butterfly)\s+)?valve\b/.test(x))return 'valve';
+        if(/^(?:elbow|tee|reducer|cap|coupling)\b/.test(x))return 'fitting';
+        return null;
+    }
+    function sourceDiscrepancies(source,discovery){
+        const structure=source.structure;
+        if(structure?.provenanceMode!=='audited-docx'||!Array.isArray(structure.blocks)||!Array.isArray(structure.occurrences)||!Array.isArray(structure.assemblyUses)||!source.revision||!source.htmlSha256)return [];
+        const facts=(row,i,id)=>{const f=cell(row,i)?.fact,l=source.ledger?.get(f?.id);
+            return id&&f?.id===id&&l?.kind==='cell'&&l.status==='preserved'&&l.part==='word/document.xml'?f:null;};
+        const numeric=x=>/^\d{10}$/.test(x), digits=x=>normalize(x).replace(/\s/g,'');
+        const blocks=new Map(structure.blocks.map(b=>[b.tableId,b])), slots=new Set(), uses=new Map(), catalogue=new Map(), bolts=new Map();
+        const put=(map,key,record)=>{const a=map.get(key)??[];a.push(record);map.set(key,a);};
+        const at=o=>({table:o.table,row:o.row,column:o.column??3});
+        for(const o of structure.occurrences){
+            if(!o.trusted||slots.has(o.cellId))continue;
+            const row=discovery.tables.get(o.tableId)?.[o.row-1], b=blocks.get(o.tableId);
+            const code=facts(row,o.column-1,o.cellId);
+            if(!code||normalize(code.raw)!==normalize(o.raw))continue;
+            if(o.kind==='wide-mesc'&&b?.kind==='wide-mesc'){
+                const stem=facts(row,1,o.stemCellId),desc=facts(row,0,o.descriptionCellId),role=sourceComponentRole(desc?.raw);
+                if(!stem||!desc||!role||!/^\d{6}$/.test(digits(stem.raw))||!/^\d{4}$/.test(digits(code.raw)))continue;
+                const mesc=digits(stem.raw)+digits(code.raw);
+                slots.add(o.cellId);put(catalogue,mesc,{at:at(o),description:desc.raw,role,code,stem,descriptionSource:desc});
+            }else if(o.kind==='boltset'&&b?.kind==='boltset'&&validBoltRow(row)&&numeric(digits(code.raw))){
+                const all=[0,1,2,3,4].map((i)=>facts(row,i,o.dimensionIds?.[i]));
+                const title=discovery.tables.get(b.titleTableId)?.[0]?.[0]?.headingFact;
+                if(all.some(x=>!x)||!title?.id||title.id!==b.titleId||source.ledger?.get(title.id)?.status!=='preserved'||!boltInch(all[2].raw))continue;
+                slots.add(o.cellId);put(bolts,digits(code.raw),{at:at(o),title:title.raw,dn:normalize(all[0].raw),quantity:normalize(all[1].raw),
+                    diameter:boltInch(all[2].raw),lengthMm:normalize(all[4].raw),code,titleSource:title,dimensionSources:all});
+            }
+        }
+        for(const u of structure.assemblyUses){
+            if(slots.has(u.cellId)||blocks.get(u.tableId)?.kind!=='assembly-use')continue;
+            const row=discovery.tables.get(u.tableId)?.[u.row-1], code=facts(row,2,u.cellId), desc=facts(row,0,u.descriptionCellId),qty=facts(row,1,u.quantityCellId);
+            if(!code||!desc||!qty||normalize(code.raw)!==normalize(u.raw)||normalize(desc.raw)!==normalize(u.description)||
+                normalize(qty.raw)!==normalize(u.quantity)||!numeric(digits(code.raw))||!dn(normalize(qty.raw)))continue;
+            // Keep all exact physical uses (including neutral descriptions). Compare only positive roles.
+            slots.add(u.cellId);put(uses,digits(code.raw),{at:at(u),description:desc.raw,role:sourceComponentRole(desc.raw),
+                quantity:normalize(qty.raw),code,descriptionSource:desc,quantitySource:qty});
+        }
+        const issues=[];
+        for(const [mesc,rows] of bolts){
+            if(new Set(rows.map(x=>x.diameter+'|'+x.lengthMm)).size>1)
+                issues.push({kind:'bolt-dimension-conflict',mesc,severity:'warning',uses:rows,
+                    message:'Same Word MESC has different bolt diameter or length. Preserve distinct assembly variants; verify catalogue identity from authoritative source.'});
+        }
+        for(const [mesc,rows] of uses){
+            const witnesses=catalogue.get(mesc)??[], roles=new Set([...rows,...witnesses].map(x=>x.role).filter(Boolean));
+            if(roles.size<2)continue;
+            const catRoles=new Set(witnesses.map(x=>x.role)), differing=catRoles.size===1?rows.filter(x=>x.role&&!catRoles.has(x.role)):[];
+            // At least two positive roles, not just differing spelling, count or attachment context.
+            issues.push({kind:'assembly-category-conflict',mesc,severity:'warning',uses:rows,catalogue:witnesses,differing,
+                message:'Same Word MESC has mutually different component categories in assembly use or catalogue. Retain source records; verify BOM identity before changing any code.'});
+        }
+        return issues;
+    }
+
     // Use the normal CAPS receiving identity, not a MESC-only key.
     // When several physical uses target one identity, retain and hold them.
     function mescBatch(source,discovery,selections,inchesPlaces,settings){
-        const entries=[],groups=new Map(),accepted=[],exports=[],conflicts=[];
+        const entries=[],groups=new Map(),accepted=[],exports=[],conflicts=[];let thermowellReview=[];
         const position=r=>JSON.stringify([r.runRange?rangePositionKey(r.at):physicalMescKey(r.at),r.kind??null,r.wordCode]);
         for(const family of mescFirstFamilies){
             const selection=selections[family]??{matrixIds:[],contextIds:[]};
             const result=mescFirst(source,discovery,family,selection,inchesPlaces,settings);
+            if(family==='thermowell')thermowellReview=result.thermowellReview??[];
             const full={...selection,matrixIds:discovery.matrices[family].map(m=>m.id),valveDn:null};
             for(const name of Object.values(sourceScopes))delete full[name+'Scope'];
             const selected=new Set(result.rows.map(position));
@@ -2197,7 +2734,7 @@ const CapsFamily = (() => {
             // A bad selection is a review issue, not a claim that every
             // occurrence was intentionally excluded.
             const invalid=result.notes.some(n=>n.includes('invalid saved'));
-            const outside=invalid?[]:mescBasis(discovery,family,full).rows.filter(r=>!selected.has(position(r)))
+            const outside=invalid?[]:mescBasis(discovery,family,full,source).rows.filter(r=>!selected.has(position(r)))
                 .map(r=>({...r,status:'excluded',reason:'Outside the selected Word matrix or DN/row scope.'}));
             const rows=result.rows.map(row=>({...row,family}));
             const byCells=new Map(rows.filter(r=>r.status==='ready'||r.status==='incomplete').map(r=>[r.cells,r]));
@@ -2228,6 +2765,9 @@ const CapsFamily = (() => {
             exports.push({csvRecord,family,mesc:seed.mesc,at:seed.at,evidence:seed.evidence,context:seed.context,fields:seed.fields,
                 ...(seed.status==='incomplete'?{status:'incomplete',incompleteFields:seed.incompleteFields}:{}),
                 ...(seed.expandedRun?{expandedRun:seed.expandedRun,runRange:seed.runRange}:{}),
+                ...(seed.valveAlphaNormalization?{valveAlphaNormalization:seed.valveAlphaNormalization}:{}),
+                ...(seed.definitionReview?{definitionReview:seed.definitionReview}:{}),
+                ...(seed.nominalReview?{nominalReview:seed.nominalReview}:{}),
                 ...(seed.lapUses?{lapUses:seed.lapUses}:{}),
                 ...(seed.instrumentUses?{instrumentUses:seed.instrumentUses,catalogueSource:seed.catalogueSource}:{})});
         }
@@ -2237,7 +2777,40 @@ const CapsFamily = (() => {
             for(const row of entry.rows)entry.counts[row.status]++;
             totals.ready+=entry.counts.ready;totals.incomplete+=entry.counts.incomplete;totals.held+=entry.counts.held;totals.excluded+=entry.counts.excluded;totals.notes+=entry.notes.length;
         }
-        return {columns,accepted,exports,entries,totals,conflicts,partial:totals.held>0||totals.incomplete>0||totals.notes>0};
+        const discrepancies=sourceDiscrepancies(source,discovery);
+        return {columns,accepted,exports,entries,totals,conflicts,thermowellReview,sourceDiscrepancies:discrepancies,partial:totals.held>0||totals.incomplete>0||totals.notes>0||discrepancies.length>0};
+    }
+
+    // Read-only partition of the current consolidated result. A row belongs to
+    // exactly one review group; this creates no mapping decisions or export records.
+    function mescReviewQueue(result){
+        const groups=new Map(), notes=[];
+        const position=x=>JSON.stringify([x.at?.table,x.at?.row,x.at?.column,x.wordCode??x.mesc,x.at?.dn,x.lengthMm??x.length]);
+        const generic=new Set((result.thermowellReview??[]).filter(x=>x.genericProposal&&!x.automaticGeneric&&!x.input).map(position));
+        const add=(key,label,action,row)=>{
+            if(!groups.has(key))groups.set(key,{key,label,action,rows:[]});
+            groups.get(key).rows.push(row);
+        };
+        for(const entry of result.entries){
+            for(const note of entry.notes)notes.push({family:entry.family,note});
+            for(const row of entry.rows){
+                if(row.status==='ready'||row.status==='excluded')continue;
+                if(row.status==='incomplete')add('incomplete:'+entry.family,families[entry.family].title+' – incomplete', 'family:'+entry.family,row);
+                else if(row.nominalConflict)add('nominal','Saved nominal length / DB authority','nominal',row);
+                else if(row.definitionReviewKey&&row.definitionCandidates?.length>1)add('definition','Overlapping Word definitions','definition',row);
+                else if(row.rangePending)add('range','Unexpanded Word DN ranges','range',row);
+                else if(row.valveAlphaKey)add('valve','Alphanumeric valve identifiers','valve',row);
+                else if(row.kind==='thermowell'&&generic.has(position(row)))add('thermowell','Generic thermowell short codes','thermowell',row);
+                else if(row.kind==='instrument-bolt')add('instrument','Instrument boltsets','instrument',row);
+                else if(row.kind==='lap')add('lap','Lap-joint flange DN','lap',row);
+                else if(row.dynamicProposal)add('dynamic','New component rules','dynamic',row);
+                else add('other:'+entry.family,families[entry.family].title+' – other unresolved rows','family:'+entry.family,row);
+            }
+        }
+        const order=['valve','definition','nominal','thermowell','range','instrument','lap','dynamic'];
+        const rank=g=>order.includes(g.key)?order.indexOf(g.key):order.length;
+        return {groups:[...groups.values()].sort((a,b)=>rank(a)-rank(b)||a.key.localeCompare(b.key)),notes,
+            held:result.totals.held,incomplete:result.totals.incomplete,excluded:result.totals.excluded};
     }
 
     function consolidate(entries){
@@ -2269,5 +2842,5 @@ const CapsFamily = (() => {
         const additional=reducing.draftRows.filter(row=>!existing.has(batchIdentity('reducing',row)));
         return additional.length?{columns,accepted:[...ready.accepted,...additional],additional:additional.length,draft:true}:null;
     }
-    return {valvesNeedSchedule,benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescFirstFamilies,lapCatalogueKey,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,variantMasterKey,compileBoltMappings,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,mergeReviewedMaster,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,explicitInches,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltHeadingMatch,parseBoltShortNameReferences,boltShortNameOptions,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
+    return {nominalReviewSchema,nominalMappingReview,dynamicPolicySchema:dynamicSchema,reducerSeriesHints,groupReducerSeriesHints,valvesNeedSchedule,benchmarkEvidence,savedCompactProfile,families,columns,discover,map,mescFirst,mescBasis,mescBatch,mescReviewQueue,sourceDiscrepancies,mescFirstFamilies,lapCatalogueKey,lapReferenceKey,lapReferenceChoice,exportPolicy,parseNominalMaster,nominalMasterColumns,parseVariantMaster,variantMasterColumns,variantMasterKey,compileBoltMappings,resolveBoltVariant,parseInstrumentMaster,instrumentMasterColumns,instrumentCatalogue,parseNominalReferencePairs,buildMasterDraft,compileMasterDraft,mergeReviewedMaster,draftExport,valveBundles,valveAlphaReview,sourceScopes,resolveNominal,explicitInches,nominalBoltLengths,npsByDn,isLapItem:lapItem,instrumentDecision,instrumentDefinitions,rowKey,inchPrecisions,corrosionDecision,miscSchedule,isSplitMiscDescription,isBoltFamily,boltFamilyForTitle,boltHeadingMatch,parseBoltShortNameReferences,boltShortNameOptions,boltKey,compactBoltGroup,compactBoltSource,compactKey,boltInch,missingBoltLengths,schedulesFor,consolidate,scheduleToken};
 })();

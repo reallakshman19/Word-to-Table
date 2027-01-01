@@ -23,6 +23,9 @@ jobs:
       - run: node tests/caps_exact_original_link.cjs
       - run: python -m unittest discover -s tests -p test_pages_bundle.py
       - run: python scripts/build_pages.py --output .pages-site
+      - run: node tests/caps_html_resolver_browser.cjs
+        env:
+          XY_SITE_ROOT: .pages-site
       - run: node tests/caps_explicit_browser.cjs
         env:
           XY_SITE_ROOT: .pages-site
@@ -57,9 +60,21 @@ jobs:
       - run: node tests/caps_split_pipe_browser.cjs
         env:
           XY_SITE_ROOT: .pages-site
+      - run: node tests/caps_category_dn_overlap_browser.cjs
+        env:
+          XY_SITE_ROOT: .pages-site
       - run: node tests/caps_lap_joint_browser.cjs
         env:
           XY_SITE_ROOT: .pages-site
       - run: node tests/caps_instrument_bolt_browser.cjs
+        env:
+          XY_SITE_ROOT: .pages-site
+      - run: node tests/caps_generic_only_thermowell_browser.cjs
+        env:
+          XY_SITE_ROOT: .pages-site
+      - run: node tests/caps_dynamic_policy_browser.cjs
+        env:
+          XY_SITE_ROOT: .pages-site
+      - run: node tests/caps_nominal_authority_browser.cjs
         env:
           XY_SITE_ROOT: .pages-site

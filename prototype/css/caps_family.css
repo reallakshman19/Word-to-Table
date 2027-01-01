@@ -67,3 +67,129 @@
 .caps-simple-bolt-mapping [data-nominal-bolt-mm] input { inline-size: min(100%, 10rem); }
 .caps-simple-bolt-mapping th[scope="rowgroup"] { border-block: 1px solid GrayText; padding-block: .65rem; }
 #mesc-bolt-special-tools { margin-block: 0.65rem; }
+
+/* New-component confirmations are narrow, accessible and scoped to one policy. */
+[data-dynamic-component-review],[data-lap-reference-review]{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem .65rem;padding:.7rem .85rem;margin:.75rem 0;border:1px solid var(--border);border-radius:8px;background:var(--bg-surface)}
+dialog:is([data-dynamic-component-dialog],[data-valve-identifier-dialog],[data-lap-reference-dialog],[data-definition-dialog]){position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(610px,94vw);max-height:85vh;overflow:auto;padding:1.15rem;border:1px solid var(--border);border-radius:12px;background:var(--bg-surface);color:var(--text);box-shadow:0 20px 80px #0009;line-height:1.45}
+dialog:is([data-dynamic-component-dialog],[data-valve-identifier-dialog],[data-lap-reference-dialog],[data-definition-dialog])::backdrop{background:#0009}
+dialog:is([data-dynamic-component-dialog],[data-valve-identifier-dialog],[data-lap-reference-dialog],[data-definition-dialog]) h3{font-size:1.15rem;color:var(--text-bright);margin:0 0 .6rem}
+dialog:is([data-dynamic-component-dialog],[data-valve-identifier-dialog],[data-lap-reference-dialog],[data-definition-dialog]) p{margin:.5rem 0;color:var(--text)}
+dialog:is([data-dynamic-component-dialog],[data-valve-identifier-dialog],[data-lap-reference-dialog],[data-definition-dialog]) label{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;margin:1rem 0 .65rem;font-weight:600}
+dialog:is([data-dynamic-component-dialog],[data-valve-identifier-dialog],[data-lap-reference-dialog],[data-definition-dialog]) button,dialog:is([data-dynamic-component-dialog],[data-valve-identifier-dialog],[data-lap-reference-dialog],[data-definition-dialog]) select{font:inherit;padding:.5rem .7rem;border:1px solid var(--border);border-radius:6px;background:var(--bg-elevated);color:var(--text);max-width:100%}
+dialog:is([data-dynamic-component-dialog],[data-valve-identifier-dialog],[data-lap-reference-dialog],[data-definition-dialog]) button:disabled{opacity:.45}
+dialog:is([data-dynamic-component-dialog],[data-valve-identifier-dialog],[data-lap-reference-dialog],[data-definition-dialog]) footer{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem}
+dialog[data-dynamic-component-dialog] footer button:first-child:not(:disabled),dialog[data-valve-identifier-dialog] footer button:last-child:not(:disabled){background:#4267b8;color:#fff}
+
+dialog[data-valve-identifier-dialog]{width:min(1280px,97vw);max-height:92vh;padding:1rem}
+dialog[data-valve-identifier-dialog] .valve-identifier-tools{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;padding:.4rem 0 .6rem;border-bottom:1px solid var(--border)}
+dialog[data-valve-identifier-dialog] .valve-identifier-tools button{padding:.4rem .6rem}
+dialog[data-valve-identifier-dialog] .valve-identifier-table-scroll{max-height:57vh;overflow:auto;border:1px solid var(--border);border-radius:7px;margin-top:.55rem}
+dialog[data-valve-identifier-dialog] table{border-collapse:collapse;width:100%;min-width:780px;table-layout:fixed;font-size:.88rem}
+dialog[data-valve-identifier-dialog] th,dialog[data-valve-identifier-dialog] td{padding:.42rem .5rem;border-bottom:1px solid var(--border);text-align:start;vertical-align:top;overflow-wrap:anywhere}
+dialog[data-valve-identifier-dialog] thead th{position:sticky;top:0;z-index:1;background:var(--bg-elevated)}
+dialog[data-valve-identifier-dialog] th:nth-child(1){width:8%}
+dialog[data-valve-identifier-dialog] th:nth-child(2){width:6%}
+dialog[data-valve-identifier-dialog] th:nth-child(3),dialog[data-valve-identifier-dialog] th:nth-child(4){width:17%}
+dialog[data-valve-identifier-dialog] th:nth-child(5){width:37%}
+dialog[data-valve-identifier-dialog] th:nth-child(6){width:15%}
+dialog[data-valve-identifier-dialog] .valve-identifier-group th{font-weight:650;background:var(--bg-elevated);color:var(--text-bright)}
+dialog[data-valve-identifier-dialog] .valve-identifier-code{font-family:ui-monospace,monospace;font-size:.83rem}
+dialog[data-valve-identifier-dialog] .valve-identifier-material{white-space:pre-wrap}
+dialog[data-valve-identifier-dialog] td small{display:block;color:var(--text-muted);font-size:.75rem}
+dialog[data-valve-identifier-dialog] [data-review-state=held]{color:var(--text-muted)}
+dialog[data-valve-identifier-dialog] .valve-identifier-sources{margin:0;border:0;padding:0;min-width:0}
+dialog[data-valve-identifier-dialog] .valve-identifier-sources summary{cursor:pointer;font-weight:600}
+dialog[data-valve-identifier-dialog] .valve-identifier-sources button{display:block;text-align:start;max-width:100%;font-size:.75rem;padding:.25rem .35rem;margin:.2rem 0}
+dialog[data-valve-identifier-dialog] .valve-identifier-footer{position:sticky;bottom:-1rem;padding:.7rem 0;background:var(--bg-surface);border-top:1px solid var(--border)}
+
+dialog[data-thermowell-generic-dialog]{width:min(900px,94vw)}
+dialog[data-thermowell-generic-dialog] .thermowell-generic-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:.6rem}
+dialog[data-thermowell-generic-dialog] fieldset{min-width:0}
+dialog[data-thermowell-generic-dialog] fieldset{padding:.65rem;border:1px solid var(--border);margin:.6rem 0;border-radius:7px}
+dialog[data-thermowell-generic-dialog] legend{font-weight:650}
+dialog[data-thermowell-generic-dialog] label{font-weight:400;margin:.35rem 0}
+dialog[data-thermowell-generic-dialog] li{margin:.22rem 0;display:flex;align-items:center;flex-wrap:wrap;gap:.35rem}
+dialog[data-thermowell-generic-dialog] li button{padding:.25rem .5rem;font-size:.8rem}
+
+[data-reducer-series-hints]{margin:.6rem 0;padding:.7rem;border:1px solid var(--border);border-radius:8px;background:var(--bg-surface)}
+[data-reducer-series-hints]>button{margin:.25rem .35rem .25rem 0}
+[data-reducer-series-hints] table{width:100%}
+[data-definition-review]>details{margin:.55rem 0}
+
+[data-category-dn-overlap] select{display:block;width:100%;min-width:15rem;max-width:42rem;padding:.45rem;border:1px solid var(--border);border-radius:5px;background:var(--bg-elevated);color:var(--text)}
+[data-category-dn-overlap] td{vertical-align:top}
+[data-category-dn-overlap] td>div{margin-top:.25rem;font-size:.82rem;color:var(--text-muted)}
+[data-definition-review]>label>input{margin:.5rem;width:min(40rem,100%);padding:.4rem;border:1px solid var(--border);border-radius:5px;background:var(--bg-elevated);color:var(--text)}
+[data-definition-review]>button{margin:.3rem .4rem .3rem 0}
+
+/* Instrument review keeps immutable source values together and gives each editable field room. */
+.caps-instrument-draft-table { table-layout: auto; width: 100%; min-width: 62rem; border-collapse: collapse; }
+.caps-instrument-draft-table th, .caps-instrument-draft-table td { padding: .45rem; vertical-align: top; overflow-wrap: normal; word-break: normal; }
+.caps-instrument-draft-table th:first-child { min-width: 12rem; }
+.caps-instrument-draft-table td:nth-child(2) { min-width: 10rem; }
+.caps-instrument-draft-table input[type="text"], .caps-instrument-draft-table select { box-sizing: border-box; min-inline-size: 5rem; max-inline-size: 10rem; width: 100%; }
+.caps-instrument-draft-table input[data-draft-reference] { min-inline-size: 10rem; }
+.caps-instrument-draft-table td small { max-width: 15rem; font-size: .77rem; line-height: 1.35; overflow-wrap: anywhere; margin-block-start: .3rem; }
+
+/* Flange DN review: the connection header is a clue, not the selected size. */
+dialog[data-lap-reference-dialog]{width:min(940px,94vw)}
+dialog[data-lap-reference-dialog] table{width:100%;border-collapse:collapse;font-size:.85rem}
+dialog[data-lap-reference-dialog] th,dialog[data-lap-reference-dialog] td{padding:.55rem;text-align:start;vertical-align:top;border-bottom:1px solid var(--border)}
+dialog[data-lap-reference-dialog] td button{font-size:.78rem;padding:.25rem .4rem;margin:.1rem}
+dialog[data-lap-reference-dialog] label{display:grid;grid-template-columns:minmax(10rem,35%) minmax(0,1fr);gap:.6rem;margin:.55rem 0}
+dialog[data-lap-reference-dialog] input{font:inherit;min-width:0;padding:.5rem .7rem;border:1px solid var(--border);border-radius:6px;background:var(--bg-elevated);color:var(--text)}
+dialog[data-lap-reference-dialog] footer button:first-child{background:#4267b8;color:#fff}
+@media(max-width:600px){dialog[data-lap-reference-dialog] label{grid-template-columns:1fr;gap:.25rem}dialog[data-lap-reference-dialog] table{min-width:550px}}
+
+/* Consolidated review queue: navigation only, separates unresolved data from source warnings. */
+[data-mesc-review-queue]{padding:.85rem;margin:.8rem 0;border:1px solid var(--border);border-radius:8px;background:var(--bg-surface)}
+[data-mesc-review-queue] h3{margin:.1rem 0 .4rem;color:var(--text-bright)}
+[data-mesc-review-queue] p{margin:.35rem 0}
+[data-mesc-review-queue] table{width:100%;border-collapse:collapse}
+[data-mesc-review-queue] td,[data-mesc-review-queue] th{padding:.45rem .6rem;text-align:start;vertical-align:top;border-bottom:1px solid var(--border)}
+[data-mesc-review-queue] td:first-child{width:55%}
+[data-mesc-review-queue] td small{display:block;margin-top:.25rem;color:var(--text-muted)}
+[data-mesc-review-queue] ul{padding-inline-start:1.15rem}
+[data-mesc-review-queue] li{margin:.4rem 0;overflow-wrap:anywhere}
+[data-mesc-review-queue] details{margin-top:.3rem}
+[data-mesc-review-queue] .family-scroll{max-height:none;overflow:visible}
+[data-mesc-review-queue] ul{max-height:18rem;overflow:auto}
+@media(max-width:650px){
+  [data-mesc-review-queue] table,[data-mesc-review-queue] tbody{display:block;width:100%;min-width:0}
+  [data-mesc-review-queue] thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  [data-mesc-review-queue] tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.25rem .55rem;padding:.6rem 0;border-bottom:1px solid var(--border)}
+  [data-mesc-review-queue] td,[data-mesc-review-queue] td:first-child{border:0;padding:.1rem .2rem;width:auto;min-width:0}
+  [data-mesc-review-queue] td:last-child{grid-column:1/-1}
+  [data-mesc-review-queue] td:last-child button{max-width:100%;white-space:normal;text-align:left}
+}
+
+
+[data-source-discrepancies] section{border-top:1px solid var(--border);padding:.6rem .35rem}
+[data-source-discrepancies] h4{margin:.2rem 0;color:var(--text-bright)}
+[data-source-discrepancies] p{margin:.4rem 0;overflow-wrap:anywhere}
+[data-source-discrepancies] button{margin:.12rem .3rem .12rem 0}
+
+dialog[data-definition-dialog]{width:min(1320px,96vw);max-height:92vh}
+dialog[data-definition-dialog] .family-scroll{max-height:50vh;border:1px solid var(--border);border-radius:7px}
+dialog[data-definition-dialog] table{width:100%;min-width:980px;white-space:normal;border-collapse:collapse;table-layout:fixed;font-size:.88rem}
+dialog[data-definition-dialog] th,dialog[data-definition-dialog] td{text-align:start;vertical-align:top;padding:.55rem;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+dialog[data-definition-dialog] th{position:sticky;top:0;background:var(--bg-elevated);z-index:1}
+dialog[data-definition-dialog] th:nth-child(1){width:19%}
+dialog[data-definition-dialog] th:nth-child(2){width:12%}
+dialog[data-definition-dialog] th:nth-child(3){width:30%}
+dialog[data-definition-dialog] th:nth-child(4){width:24%}
+dialog[data-definition-dialog] th:nth-child(5){width:15%}
+dialog[data-definition-dialog] select{min-width:0;max-width:100%}
+dialog[data-definition-dialog] td button{font-size:.78rem;padding:.25rem .4rem;margin:.15rem 0}
+dialog[data-definition-dialog] input{box-sizing:border-box;flex:1;min-width:min(13rem,100%);padding:.45rem;border:1px solid var(--border);border-radius:5px;background:var(--bg-elevated);color:var(--text)}
+dialog[data-definition-dialog] footer{position:sticky;bottom:-1.15rem;background:var(--bg-surface);padding:.6rem 0;align-items:center;border-top:1px solid var(--border)}
+dialog[data-definition-dialog] footer p{margin-right:auto}
+dialog[data-definition-dialog] footer button:last-child:not(:disabled){background:#4267b8;color:#fff}
+
+.caps-conflict-alternatives{display:grid;gap:.45rem}
+.caps-conflict-alternatives>[data-conflict-candidate]{padding:.35rem .45rem;border:1px solid var(--border);border-radius:5px;background:var(--bg-elevated);overflow-wrap:anywhere}
+.caps-conflict-alternatives small{display:block;color:var(--text-muted);font-size:.78rem;margin:.2rem 0}
+dialog[data-definition-dialog] td>[data-conflict-alternatives],dialog[data-definition-dialog] td>.caps-conflict-alternatives{color:var(--text);font-size:.88rem}
+.caps-conflict-alternatives>[data-conflict-candidate]>div:first-child{white-space:pre-wrap;color:var(--text)}
+.caps-conflict-alternatives>[data-conflict-candidate]>small{display:inline;margin-right:.4rem}
+dialog[data-definition-dialog] .caps-conflict-alternatives button{padding:.12rem .3rem;font-size:.72rem}

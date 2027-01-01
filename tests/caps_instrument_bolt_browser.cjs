@@ -91,10 +91,15 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  assert.equal(await mapping.getByText(/Ambiguous Word heading/).count(),1);
  const out=page.locator('#mesc-first-export'), status=page.locator('#mesc-first-status');
  assert.equal(await out.isDisabled(),false);
- assert.match(await status.innerText(),/1 incomplete/);
+ assert.match(await status.innerText(),/^0 ready · 2 incomplete/);
  const blank=await dl(out);assert.match(blank,/8000000050/);assert.doesNotMatch(blank,/TREF/);
- const blankAudit=JSON.parse(await dl(page.locator('#mesc-first-audit')));const incomplete=blankAudit.rows.find(r=>r.status==='incomplete');
- assert.equal(incomplete.cells[7],null);assert.equal(incomplete.cells[26],'8000000050');
+ const blankAudit=JSON.parse(await dl(page.locator('#mesc-first-audit')));
+ const incomplete=blankAudit.rows.filter(r=>r.status==='incomplete');
+ // Both literal ASCII 7/8 and Unicode ⅞ now normalize exactly. Distinct physical
+ // DN50 and DN80 bolt rows with the same MESC must not be silently collapsed.
+ assert.deepEqual(incomplete.map(r=>[r.cells[20],r.cells[22],r.cells[7],r.cells[26]]),[
+  [50,'⅞',null,'8000000050'],[80,'⅞',null,'8000000050']]);
+ assert.deepEqual(incomplete.map(r=>r.fields.find(f=>f.index===22).sources[0].raw),['7/8','⅞']);
  await orifice.selectOption(JSON.stringify(['@new','STBT']));
  await mapping.getByLabel('Edit CAPS short name for Std boltset orifice flg').fill('TREF');
  assert.equal(await out.isDisabled(),false);
@@ -103,19 +108,22 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  await page.locator('[data-mesc-family=standard]').click();
  assert.equal(await out.isDisabled(),false);
  await btn.click();
- assert.match(await status.innerText(),/^1 ready/);
+ assert.match(await status.innerText(),/^2 ready/);
  const mapped=await dl(out);assert.match(mapped,/[,"]TREF[,"]/);assert.doesNotMatch(mapped,/8000000051/);
+ const mappedAudit=JSON.parse(await dl(page.locator('#mesc-first-audit')));
+ assert.deepEqual(mappedAudit.rows.filter(r=>r.status==='ready').map(r=>[r.cells[20],r.cells[22],r.cells[7],r.cells[26]]),
+  [[50,'⅞','TREF','8000000050'],[80,'⅞','TREF','8000000050']]);
  await page.locator('#mesc-first-query').fill('no match');
- assert.match(await status.innerText(),/^1 ready/);assert.equal(await dl(out),mapped);
+ assert.match(await status.innerText(),/^2 ready/);assert.equal(await dl(out),mapped);
  await page.locator('#mesc-first-query').fill('');
  await page.locator('[data-mesc-family=coated]').click();
  assert.equal(await out.isDisabled(),true);
  await page.locator('[data-mesc-family=standard]').click();
- assert.match(await status.innerText(),/^1 ready/);assert.equal(await dl(out),mapped);
+ assert.match(await status.innerText(),/^2 ready/);assert.equal(await dl(out),mapped);
  assert.equal(await orifice.inputValue(),JSON.stringify(['TREF','STBT']));
  const length=mapping.getByRole('textbox',{name:'Nominal bolt length (in) for 160 mm'});
  assert.equal(await length.inputValue(),'6½');
- const withY=(value)=>mapped.replace('160,"6½",8','160,"'+value+'",8');
+ const withY=(value)=>mapped.replaceAll('160,"6½",8','160,"'+value+'",8');
  assert.notEqual(withY('6¼'),mapped);
  await length.fill('6 1/4');
  assert.equal(await dl(out),mapped);
@@ -125,6 +133,22 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  assert.equal(await length.inputValue(),'6 1/4');
  assert.equal(await dl(out),mapped);
  await btn.click();
+ const reconcileOverride=async()=>{
+  assert.equal(await out.isDisabled(),false);
+  assert.equal(await dl(out),mapped);
+  const held=JSON.parse(await dl(page.locator('#mesc-first-audit')));
+  const affected=held.rows.filter(r=>r.kind==='bolt'&&String(r.lengthMm)==='160');
+  assert.equal(affected.length,2);assert(affected.every(r=>r.status==='ready'&&r.cells[24]==='6½'&&r.nominalReview?.choice==='db-default'));
+  await mapping.getByRole('button',{name:'Review / override nominal values',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Nominal bolt length conflict review'});
+  const select=dialog.getByRole('combobox');
+  assert.equal(await select.inputValue(),'');
+  await select.selectOption('override');
+  assert(await dialog.getByRole('button',{name:'Confirm nominal selections'}).isDisabled());
+  await dialog.getByRole('textbox',{name:'Nominal override engineering reference'}).fill('Disposable test engineering authority for exact edit');
+  await dialog.getByRole('button',{name:'Confirm nominal selections'}).click();
+ };
+ await reconcileOverride();
  assert.equal(await dl(out),withY('6¼'));
  const editedAudit=JSON.parse(await dl(page.locator('#mesc-first-audit')));
  assert.match(editedAudit.rows.find(r=>r.status==='ready').fields.find(f=>f.index===24).reference,/Browser edit/);
@@ -140,6 +164,7 @@ const root=path.resolve(process.env.XY_SITE_ROOT||'prototype');
  assert.equal(await length.inputValue(),'');
  await length.fill('6 1/4');
  await btn.click();
+ await reconcileOverride();
  assert.equal(await dl(out),withY('6¼'));
 
  // Screenshot regression: a valid coated heading with no coated Word definition

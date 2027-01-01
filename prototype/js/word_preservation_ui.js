@@ -274,7 +274,7 @@ const WordPreservationUI = (() => {
         close.onclick=()=>dialog.close();
         audit.onclick=()=>{dialog.close();if(current===run)openAudit?.();};
         dialog.addEventListener('close',()=>{dialog.remove();if(sourcePreview===dialog)sourcePreview=null;},{once:true});
-        document.body.append(dialog);sourcePreview=dialog;dialog.showModal();
+        document.body.append(dialog);sourcePreview=dialog;CapsModalLayer.open(dialog,{initialFocus:close});
         if(highlighted){highlighted.scrollIntoView({block:'center',inline:'nearest'});}
     }
     return {get:()=>current,prepare,selected:()=>selectedFile,sourceLocation,humanReason,focusOccurrence,previewOccurrence};

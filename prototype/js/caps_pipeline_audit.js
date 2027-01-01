@@ -163,9 +163,15 @@ const CapsPipelineAudit = (() => {
                 // derived values remain traceable in the audit without painting
                 // their operands as verbatim output.
                 const exact=fields.filter(f=>f.basis==='source'&&f.sources.length===1&&
-                    f.value!=null&&String(f.value)===f.sources[0].raw).flatMap(f=>f.sources);
+                    f.value!=null&&String(f.value)===f.sources[0].raw||
+                    f.composition==='verbatim-word-fragments/v1'&&f.sources.length>1&&
+                    f.sources.every(s=>s?.id&&typeof s.raw==='string')&&
+                    f.value===f.sources.map(s=>s.raw).join('\n')).flatMap(f=>f.sources);
                 (x.state==='exported'?exported:notExported).push(...exact);
-                notExported.push(...fields.flatMap(f=>(f.supporting??[]).map(d=>d.source).filter(Boolean)));
+                const exactIds=new Set(exact.map(s=>s.id));
+                notExported.push(...fields.flatMap(f=>(f.supporting??[]).filter(d=>
+                    !(x.state==='exported'&&d.includedInOutput===true&&exactIds.has(d.source?.id)))
+                    .map(d=>d.source).filter(Boolean)));
                 if(x.state==='ready')notExported.push(...fields.flatMap(f=>f.sources));
             }else if(x.stage==='csv'&&x.state==='conflict'){
                 notExported.push(...x.contributors.flatMap(c=>(c.fields??[]).flatMap(f=>f.sources)));
